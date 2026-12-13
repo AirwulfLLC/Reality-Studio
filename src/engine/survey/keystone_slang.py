@@ -5,8 +5,9 @@ D3D12, in process and without PyTorch. Same steps as ``keystone_worker.py``
 (``keystone_survey.run_group``); one device, command recorder, kernel library and SceneState
 serve every scene of the survey.
 
-The reduced camera system is solved densely (``engine.sfm.bundle.MAX_DENSE`` parameters, about
-670 photos at once): larger groups raise NotImplementedError."""
+Sizes follow Keystone's worker from the GPU's free memory (DXGI here, CUDA there): the share of
+tracks, the chunk size, and the largest reduced system solved densely; larger ones take the
+implicit conjugate gradients, so no number of photos is too many."""
 from __future__ import annotations
 
 import math
@@ -17,19 +18,16 @@ import numpy as np
 from engine.backend.compute.device import create_device
 from engine.backend.compute.gpu import CommandRecorder, GpuRuntime
 from engine.backend.compute.kernels import KernelLibrary
-from engine.sfm.bundle import MAX_DENSE
+from engine.backend.compute.memory import free_bytes
 from engine.sfm.refine import Options, bogus_images, configure, refine, squared_errors
 from engine.sfm.state import SceneState
 from engine.sfm.tracks import Tracks
 from engine.survey import keystone_survey as S
 
-DEFAULT_OBSERVATIONS = 2_000_000
-BYTES_PER_OBS = 1000
-MAX_PHOTOS = (MAX_DENSE - 64) // 6
-
-
-def _options(opts) -> Options:
-    return Options(**vars(opts))
+GB = 2 ** 30
+BYTES_PER_OBS = 9000  # Keystone's worker's sizes, so that both choose the same shares and solvers.
+BASE_BYTES = 3 * GB
+UNKNOWN_FREE_GB = 8.0
 
 
 class SlangAdjuster:
@@ -41,20 +39,26 @@ class SlangAdjuster:
         self.commands = CommandRecorder(GpuRuntime(self.device))
         self.kernels = KernelLibrary(self.device)
         self.state: SceneState | None = None
-        self.free_gb, self.stopped = float(memory_gb), stopped
-        self.timings: dict[str, float] = {}
+        self.stopped = stopped
+        free = free_bytes(self.device)
+        free = UNKNOWN_FREE_GB * GB if free is None else free
+        if memory_gb > 0:
+            free = min(free, memory_gb * GB)
+        self.free_gb, self.usable = free / GB, 0.9 * free
+        self.direct_max = int(math.sqrt(0.25 * self.usable / 32))  # Keystone's direct_max_size.
 
     def close(self) -> None:
         self.state = None
         self.device.close()
 
     def observations(self) -> int:
-        if self.free_gb > 0:
-            return int(max(5e4, (self.free_gb - 1.0) * 2 ** 30 / BYTES_PER_OBS))
-        return DEFAULT_OBSERVATIONS
+        return int(max(5e4, (self.usable - min(BASE_BYTES, 0.4 * self.usable)) / BYTES_PER_OBS))
 
     def photos(self) -> int:
-        return max(50, min(self.observations() // S.OBS_PER_PHOTO, MAX_PHOTOS))
+        return max(50, self.observations() // S.OBS_PER_PHOTO)
+
+    def _options(self, opts) -> Options:
+        return Options(**vars(opts), direct_max=self.direct_max)
 
     def peak_gb(self) -> float:
         return 0.0
@@ -83,7 +87,7 @@ class SlangAdjuster:
             else np.zeros((0, 2), np.int64)
         match_pair = np.repeat(np.arange(len(verified)), [len(m) for *_, m in verified])
         tracks = Tracks(self.state, keypoints, matches, match_pair, pair_images, scene["sizes"])
-        configure(tracks, _options(opts))
+        configure(tracks, self._options(opts))
         return tracks
 
     def error_of(self, tracks: Tracks) -> float:
@@ -103,7 +107,7 @@ class SlangAdjuster:
             if centre and lens and k.shape[1] == 8:
                 k = np.hstack([k, np.zeros((len(k), 4))])
             tracks = self.build(sv.scene(photos, chosen, r, p, k, cams), opts)
-            if not refine(tracks, lens, lens and centre, lens, _options(opts), S.RATIONAL_TERMS):
+            if not refine(tracks, lens, lens and centre, lens, self._options(opts), S.RATIONAL_TERMS):
                 raise RuntimeError("no points left after the adjustment")
             s = tracks.state
             r, k = s.rotations.copy(), s.params.copy()

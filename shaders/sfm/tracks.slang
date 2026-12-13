@@ -9,7 +9,7 @@
 
 #include "sfm/triangulate.slang"
 
-static const uint GROUP = 128;
+static const uint GROUP = 128;  // Kernels take the group grid's width as _groups_x.
 
 // counters
 static const uint CHANGED = 0;
@@ -21,26 +21,29 @@ static const uint STEP = 3;
 
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
-void fillUint(uint3 tid: SV_DispatchThreadID, RWStructuredBuffer<uint> values, uniform uint value,
-              uniform uint offset, uniform uint count)
+void fillUint(uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex, RWStructuredBuffer<uint> values, uniform uint value,
+              uniform uint offset, uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     if (tid.x < count) values[offset + tid.x] = value;
 }
 
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
-void copyDouble(uint3 tid: SV_DispatchThreadID, StructuredBuffer<double> source, RWStructuredBuffer<double> target,
-                uniform uint count)
+void copyDouble(uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex, StructuredBuffer<double> source, RWStructuredBuffer<double> target,
+                uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     if (tid.x < count) target[tid.x] = source[tid.x];
 }
 
 // Points ids[i] as SceneState's float pairs (hi, lo) about origin, and back.
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
-void exportPoints(uint3 tid: SV_DispatchThreadID, StructuredBuffer<double> xyz, StructuredBuffer<uint> ids,
-                  StructuredBuffer<double> origin, RWStructuredBuffer<float> points, uniform uint count)
+void exportPoints(uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex, StructuredBuffer<double> xyz, StructuredBuffer<uint> ids,
+                  StructuredBuffer<double> origin, RWStructuredBuffer<float> points, uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint i = tid.x;
     if (i >= count) return;
     for (uint c = 0; c < 3; c++)
@@ -54,9 +57,10 @@ void exportPoints(uint3 tid: SV_DispatchThreadID, StructuredBuffer<double> xyz, 
 
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
-void importPoints(uint3 tid: SV_DispatchThreadID, StructuredBuffer<float> points, StructuredBuffer<uint> ids,
-                  StructuredBuffer<double> origin, RWStructuredBuffer<double> xyz, uniform uint count)
+void importPoints(uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex, StructuredBuffer<float> points, StructuredBuffer<uint> ids,
+                  StructuredBuffer<double> origin, RWStructuredBuffer<double> xyz, uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint i = tid.x;
     if (i >= count) return;
     for (uint c = 0; c < 3; c++)
@@ -65,9 +69,10 @@ void importPoints(uint3 tid: SV_DispatchThreadID, StructuredBuffer<float> points
 
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
-void copyUint(uint3 tid: SV_DispatchThreadID, StructuredBuffer<uint> source, RWStructuredBuffer<uint> target,
-              uniform uint count)
+void copyUint(uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex, StructuredBuffer<uint> source, RWStructuredBuffer<uint> target,
+              uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     if (tid.x < count) target[tid.x] = source[tid.x];
 }
 
@@ -81,9 +86,10 @@ void storeTotal(uint3 tid: SV_DispatchThreadID, StructuredBuffer<uint> total, RW
 
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
-void observedFlag(uint3 tid: SV_DispatchThreadID, StructuredBuffer<int> point_of, RWStructuredBuffer<uint> flag,
-                  uniform uint count)
+void observedFlag(uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex, StructuredBuffer<int> point_of, RWStructuredBuffer<uint> flag,
+                  uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     if (tid.x < count) flag[tid.x] = point_of[tid.x] >= 0 ? 1u : 0u;
 }
 
@@ -153,7 +159,7 @@ double2 loadXY(StructuredBuffer<double> kp_xy, uint k) { return double2(kp_xy[2 
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void computeRays(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<float> params,
     StructuredBuffer<double> params64,
     StructuredBuffer<uint> kp_image,
@@ -162,8 +168,9 @@ void computeRays(
     RWStructuredBuffer<double> rays,
     RWStructuredBuffer<uint> ray_valid,
     uniform uint model,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count) return;
     uint camera = image_camera[kp_image[k]];
@@ -214,15 +221,16 @@ bool usableKeypoint(StructuredBuffer<uint> usable, StructuredBuffer<uint> kp_ima
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void referenceInit(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> selected,
     StructuredBuffer<uint> usable,
     StructuredBuffer<uint> kp_image,
     StructuredBuffer<uint> corr_ptr,
     StructuredBuffer<uint> corr_target,
     RWStructuredBuffer<uint> pending,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count) return;
     uint image = kp_image[k];
@@ -240,7 +248,7 @@ void referenceInit(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void waveClaim(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> usable,
     StructuredBuffer<uint> kp_image,
     StructuredBuffer<uint> corr_ptr,
@@ -248,8 +256,9 @@ void waveClaim(
     StructuredBuffer<int> point_of,
     RWStructuredBuffer<uint> pending,
     RWStructuredBuffer<uint> owner,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count || pending[k] == 0) return;
     bool own = point_of[k] < 0;
@@ -279,7 +288,7 @@ void waveClaim(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void waveWinners(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> usable,
     StructuredBuffer<uint> kp_image,
     StructuredBuffer<uint> corr_ptr,
@@ -289,8 +298,9 @@ void waveWinners(
     RWStructuredBuffer<uint> pending,
     RWStructuredBuffer<uint> winner,
     RWStructuredBuffer<uint> counters,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count) return;
     if (pending[k] == 0)
@@ -316,7 +326,7 @@ void waveWinners(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void waveContinue(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> usable,
     StructuredBuffer<uint> kp_image,
     StructuredBuffer<uint> corr_ptr,
@@ -331,8 +341,9 @@ void waveContinue(
     RWStructuredBuffer<uint> set_flag,
     RWStructuredBuffer<uint> counters,
     uniform double max_sq,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count) return;
     if (winner[k] == 0)
@@ -380,7 +391,7 @@ void waveContinue(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void waveFill(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> usable,
     StructuredBuffer<uint> kp_image,
     StructuredBuffer<uint> corr_ptr,
@@ -391,8 +402,9 @@ void waveFill(
     StructuredBuffer<uint> set_rank,
     RWStructuredBuffer<uint> set_ptr,
     RWStructuredBuffer<uint> members,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count || set_size[k] == 0) return;
     uint at = member_offset[k];
@@ -415,7 +427,7 @@ void waveFill(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void addPoints(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> set_ptr,
     StructuredBuffer<uint> members,
     StructuredBuffer<uint> inlier,
@@ -429,8 +441,9 @@ void addPoints(
     RWStructuredBuffer<uint> counters,
     uniform uint base,
     uniform uint min_remaining,
-    uniform uint num_sets)
+    uniform uint num_sets, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint s = tid.x;
     if (s >= num_sets) return;
     uint start = set_ptr[s], end = set_ptr[s + 1];
@@ -462,7 +475,7 @@ void addPoints(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void keepOutliers(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> set_ptr,
     StructuredBuffer<uint> members,
     StructuredBuffer<uint> inlier,
@@ -470,8 +483,9 @@ void keepOutliers(
     StructuredBuffer<uint> offset,
     RWStructuredBuffer<uint> next_ptr,
     RWStructuredBuffer<uint> next_members,
-    uniform uint num_sets)
+    uniform uint num_sets, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint s = tid.x;
     if (s >= num_sets) return;
     uint at = offset[s];
@@ -508,13 +522,14 @@ void offerBest(RWStructuredBuffer<uint> best, uint key, double error, uint index
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void pairTriangulated(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint2> matches,
     StructuredBuffer<uint> match_pair,
     StructuredBuffer<int> point_of,
     RWStructuredBuffer<uint> triangulated,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint m = tid.x;
     if (m >= count) return;
     int a = point_of[matches[m].x], b = point_of[matches[m].y];
@@ -527,14 +542,15 @@ void pairTriangulated(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void retriangulateInit(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> match_pair,
     StructuredBuffer<uint> triangulated,
     StructuredBuffer<uint> pair_total,
     StructuredBuffer<uint> pair_usable,
     RWStructuredBuffer<uint> pending,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint m = tid.x;
     if (m >= count) return;
     uint pair = match_pair[m];
@@ -548,7 +564,7 @@ void retriangulateInit(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void retriangulateWave(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint2> matches,
     StructuredBuffer<int> point_of,
     StructuredBuffer<double> poses,
@@ -562,8 +578,9 @@ void retriangulateWave(
     RWStructuredBuffer<uint> best,
     uniform double max_sq,
     uniform uint phase,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint m = tid.x;
     if (m >= count) return;
     if (phase == 0)
@@ -604,7 +621,7 @@ void retriangulateWave(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void retriangulateResolve(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint2> matches,
     StructuredBuffer<uint> state,
     StructuredBuffer<uint> owner,
@@ -613,8 +630,9 @@ void retriangulateResolve(
     RWStructuredBuffer<uint> pending,
     RWStructuredBuffer<uint> win,
     RWStructuredBuffer<uint> counters,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint m = tid.x;
     if (m >= count) return;
     uint2 ab = matches[m];
@@ -645,14 +663,15 @@ void retriangulateResolve(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void retriangulateSets(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint2> matches,
     StructuredBuffer<uint> win,
     StructuredBuffer<uint> rank,
     RWStructuredBuffer<uint> set_ptr,
     RWStructuredBuffer<uint> members,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint m = tid.x;
     if (m >= count || win[m] == 0) return;
     uint r = rank[m];
@@ -669,7 +688,7 @@ void retriangulateSets(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void completeOffer(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> frontier,
     StructuredBuffer<uint> usable,
     StructuredBuffer<uint> kp_image,
@@ -685,8 +704,9 @@ void completeOffer(
     uniform double max_sq,
     uniform uint model,
     uniform uint phase,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count || frontier[k] == 0) return;
     int p = point_of[k];
@@ -705,13 +725,14 @@ void completeOffer(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void completeAssign(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> best,
     RWStructuredBuffer<int> point_of,
     RWStructuredBuffer<uint> frontier,
     RWStructuredBuffer<uint> counters,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count) return;
     uint p = best[3 * k + 2];
@@ -728,11 +749,12 @@ void completeAssign(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void pointCount(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<int> point_of,
     RWStructuredBuffer<uint> length,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count || point_of[k] < 0) return;
     InterlockedAdd(length[point_of[k]], 1u);
@@ -742,13 +764,14 @@ void pointCount(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void pointFill(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<int> point_of,
     StructuredBuffer<uint> point_ptr,
     RWStructuredBuffer<uint> cursor,
     RWStructuredBuffer<uint> observed,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count || point_of[k] < 0) return;
     uint p = uint(point_of[k]);
@@ -762,7 +785,7 @@ void pointFill(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void markBad(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<int> point_of,
     StructuredBuffer<uint> kp_image,
     StructuredBuffer<double> kp_xy,
@@ -777,8 +800,9 @@ void markBad(
     uniform double max_sq,
     uniform uint model,
     uniform uint mode,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count) return;
     int p = point_of[k];
@@ -810,14 +834,15 @@ void markBad(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void killPoints(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> length,
     StructuredBuffer<uint> num_bad,
     RWStructuredBuffer<uint> alive,
     RWStructuredBuffer<uint> counters,
     uniform uint mode,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint p = tid.x;
     if (p >= count || alive[p] == 0) return;
     int n = int(length[p]), b = mode == 2 ? 0 : int(num_bad[p]);
@@ -838,15 +863,16 @@ void killPoints(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void removeObservations(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> alive,
     StructuredBuffer<uint> bad,
     RWStructuredBuffer<int> point_of,
     RWStructuredBuffer<uint> counters,
     uniform uint use_bad,
     uniform uint count_bad,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count) return;
     int p = point_of[k];
@@ -866,7 +892,7 @@ void removeObservations(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void angleKill(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> point_ptr,
     StructuredBuffer<uint> observed,
     StructuredBuffer<uint> kp_image,
@@ -875,8 +901,9 @@ void angleKill(
     RWStructuredBuffer<uint> alive,
     RWStructuredBuffer<uint> counters,
     uniform double cos2_min,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint p = tid.x;
     if (p >= count || alive[p] == 0) return;
     double3 x = loadD3(xyz, p);
@@ -898,15 +925,16 @@ void angleKill(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void trackAngle(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> point_ptr,
     StructuredBuffer<uint> observed,
     StructuredBuffer<uint> kp_image,
     StructuredBuffer<double> poses,
     StructuredBuffer<double> xyz,
     RWStructuredBuffer<float> angle,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint p = tid.x;
     if (p >= count) return;
     double3 x = loadD3(xyz, p);
@@ -954,7 +982,7 @@ bool allWithin(StructuredBuffer<uint> point_ptr, StructuredBuffer<uint> observed
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void mergeCandidates(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> active,
     StructuredBuffer<uint> corr_ptr,
     StructuredBuffer<uint> corr_target,
@@ -974,8 +1002,9 @@ void mergeCandidates(
     uniform double max_sq,
     uniform uint model,
     uniform uint capacity,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count) return;
     int pa = point_of[k];
@@ -1005,12 +1034,13 @@ void mergeCandidates(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void mergeFirst(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint2> accepted,
     RWStructuredBuffer<uint> first,
     StructuredBuffer<uint> counters,
-    uniform uint capacity)
+    uniform uint capacity, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint i = tid.x;
     if (i >= min(counters[ACCEPTED], capacity)) return;
     uint2 ab = accepted[i];
@@ -1025,14 +1055,15 @@ void mergeFirst(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void mergeChoose(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint2> accepted,
     StructuredBuffer<uint> first,
     RWStructuredBuffer<uint> partner,
     RWStructuredBuffer<uint> next_active,
     StructuredBuffer<uint> counters,
-    uniform uint capacity)
+    uniform uint capacity, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint i = tid.x;
     if (i >= min(counters[ACCEPTED], capacity)) return;
     uint2 ab = accepted[i];
@@ -1052,11 +1083,12 @@ void mergeChoose(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void mergeFlag(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> partner,
     RWStructuredBuffer<uint> flag,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint p = tid.x;
     if (p >= count) return;
     flag[p] = partner[p] != NONE && p < partner[p] ? 1u : 0u;
@@ -1066,7 +1098,7 @@ void mergeFlag(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void mergeApply(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> partner,
     StructuredBuffer<uint> flag,
     StructuredBuffer<uint> rank,
@@ -1077,8 +1109,9 @@ void mergeApply(
     RWStructuredBuffer<uint> new_id,
     RWStructuredBuffer<uint> next_active,
     uniform uint base,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint a = tid.x;
     if (a >= count || flag[a] == 0) return;
     uint b = partner[a];
@@ -1102,11 +1135,12 @@ void mergeApply(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void relabel(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> new_id,
     RWStructuredBuffer<int> point_of,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint k = tid.x;
     if (k >= count) return;
     int p = point_of[k];
@@ -1118,12 +1152,13 @@ void relabel(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void chainSum(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> chain,
     StructuredBuffer<uint> alive,
     RWStructuredBuffer<uint> counters,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint p = tid.x;
     if (p >= count || alive[p] == 0 || chain[p] == 0) return;
     InterlockedAdd(counters[CHANGED], chain[p]);
@@ -1134,14 +1169,15 @@ void chainSum(
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void compactPoints(
-    uint3 tid: SV_DispatchThreadID,
+    uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex,
     StructuredBuffer<uint> alive,
     StructuredBuffer<uint> rank,
     StructuredBuffer<double> xyz,
     RWStructuredBuffer<double> next_xyz,
     RWStructuredBuffer<uint> new_id,
-    uniform uint count)
+    uniform uint count, uniform uint _groups_x)
 {
+    uint3 tid = uint3((_group.y * _groups_x + _group.x) * GROUP + _lane, 0, 0);
     uint p = tid.x;
     if (p >= count) return;
     if (alive[p] == 0)

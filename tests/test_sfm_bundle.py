@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from engine.sfm import reference as ref
-from engine.sfm.bundle import bundle_adjust
+from engine.sfm import bundle
+from engine.sfm.bundle import BundleAdjustment, Options, bundle_adjust
 from engine.sfm.state import SceneState
 from test_sfm_camera import make_scene
 
@@ -123,3 +124,53 @@ def test_iterative_solver_reaches_the_minimum(gpu_device):
     cost = problem.evaluate((state.rotations, state.translations, state.params, state.read_points()))
     # Inexact steps (eta 0.1) stall once their decrease is below the float32 cost's resolution.
     assert summary["cg_iterations"] > 0 and cost - problem.evaluate(best) < 1e-4 * problem.evaluate(best)
+
+
+def _first_step(device, name, scene, free, constant, fixed, **options):
+    state = state_of(device, name, scene)
+    ba = BundleAdjustment(state, free, constant, fixed, None, Options(**options))
+    ba._evaluate(ba.sets[0], state._points)
+    delta_y, _ = ba._solve(ba.sets[0], 1e4)
+    return delta_y, ba
+
+
+@pytest.mark.parametrize("name", ["PINHOLE", "OPENCV"])
+def test_implicit_step_matches_keystones_conjugate_gradients(gpu_device, name):
+    scene = perturbed(name, 21)
+    constant = np.zeros(len(scene["rotations"]), bool)
+    constant[0] = True
+    fixed, free = [(1, 0)], FREE[name]
+    delta_y, ba = _first_step(gpu_device, name, scene, free, constant, fixed, solver="iterative")
+    problem = reference_problem(name, scene, free, constant, fixed)
+    values = (scene["rotations"], scene["translations"], scene["params"], scene["points"])
+    system = problem.normal_equations(*problem.evaluate(values, True)[1:])
+    expected, iterations = problem.pcg(system, 1e4)
+    assert ba.implicit and abs(ba.last_cg - iterations) <= 1
+    assert np.abs(delta_y - expected).max() < 1e-3 * np.abs(expected).max()
+
+
+def test_large_system_paths_give_the_same_step(gpu_device, monkeypatch):
+    """Grids split below D3D12's group limit and the global-memory substitution, forced small."""
+    name = "OPENCV"
+    scene = perturbed(name, 22)
+    constant = np.zeros(len(scene["rotations"]), bool)
+    constant[0] = True
+    args = (name, scene, FREE[name], constant, [(1, 0)])
+    plain, _ = _first_step(gpu_device, *args)
+    monkeypatch.setattr(bundle, "MAX_GROUPS", 3)
+    monkeypatch.setattr(bundle, "SHARED_SOLVE", 0)
+    split, ba = _first_step(gpu_device, *args)
+    assert not ba.implicit and ba.num_slots > 3
+    np.testing.assert_allclose(split, plain, rtol=0, atol=1e-12 * np.abs(plain).max())
+
+
+def test_above_direct_max_the_solve_is_implicit(gpu_device):
+    name = "PINHOLE"
+    scene = perturbed(name, 23)
+    constant = np.zeros(len(scene["rotations"]), bool)
+    constant[0] = True
+    direct = bundle_adjust(state_of(gpu_device, name, scene), FREE[name], constant, [(1, 0)], max_iterations=100)
+    summary = bundle_adjust(state_of(gpu_device, name, scene), FREE[name], constant, [(1, 0)], max_iterations=100,
+                            direct_max=10)
+    assert direct["cg_iterations"] == 0 and summary["cg_iterations"] > 0
+    assert abs(summary["final_cost"] - direct["final_cost"]) < 1e-3 * direct["final_cost"]

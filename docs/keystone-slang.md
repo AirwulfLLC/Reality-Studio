@@ -10,7 +10,7 @@ GPU runtime, so alignment runs on any Vulkan or Direct3D 12 GPU without PyTorch.
 | state | `src/engine/sfm/state.py`: poses, points, observations, segments by scan |
 | triangulation | `shaders/sfm/triangulate.slang`: two-view, RANSAC per track, 4×4 Jacobi eigen |
 | tracks | `shaders/sfm/tracks.slang`, `src/engine/sfm/tracks.py` with the engine's scan |
-| bundle | `shaders/sfm/bundle.slang`, `src/engine/sfm/bundle.py`: Schur, dense Cholesky or PCG, LM |
+| bundle | `shaders/sfm/bundle.slang`, `src/engine/sfm/bundle.py`: Schur, dense Cholesky or implicit PCG, LM |
 | refinement | `src/engine/sfm/refine.py`: the rounds |
 
 Precision: per-observation work in float32 with points kept near their cameras; the camera system
@@ -62,8 +62,8 @@ float64 and adding them to a Jacobi-scaled matrix in exact 64-bit fixed point (t
 with carry, as D3D12 here has no 64-bit atomics); a blocked float64 Cholesky and the two
 substitutions; the point steps and the model change. The host reads the cost, the largest
 gradient entry, the model change and the camera step, and updates poses and intrinsics in
-float64. `solver="iterative"` takes block-Jacobi PCG (Keystone's choice above ~25k parameters);
-the dense path takes at most 4,096 camera parameters.
+float64. Above `direct_max` camera parameters, or with `solver="iterative"`, the step comes from
+conjugate gradients on the implicit Schur complement instead (see "Any number of photos").
 
 The float64 Schur complement is needed, not optional: points seen twice have a nearly singular V,
 and U − W V⁻¹ Wᵀ then cancels below float32 (with float32 here the steps went astray and LM made
@@ -145,8 +145,8 @@ images without a pose is not ported: Aertak starts every photo from its GPS and 
 with Keystone's worker: track choice, chunks, rough and fine stages, all points, colours) in
 process on Vulkan or D3D12, with one device, kernel library, command recorder and `SceneState`
 (`reset`) for every scene. `Keystone.refine` uses it, so the survey no longer needs Keystone's
-PyTorch environment; a group too large for the dense solve (about 670 photos) goes to
-Keystone's worker when that is installed, otherwise the survey falls back to COLMAP.
+PyTorch environment, for any number of photos; Keystone's worker stays only as the reference
+of `scripts/sfm`.
 
 On Charlie - Gramsci (`scripts/sfm/rounds_parity.py`, against `keystone_worker.py`): the same
 88 photos, 96,068 adjusted observations at 0.6212 px, and 37,834 points at 0.6998 px on both
@@ -168,3 +168,37 @@ compiling the shaders (about 0.5 s while building the first scene) and creating 
 Keystone's process also spends about 1.8 s importing PyTorch (4.7 s wall). Warm, the
 bundle adjustments take 0.48 s against Keystone's 0.91 s and the track functions 0.12 s
 against 0.70 s.
+
+## Any number of photos
+
+Keystone has no photo limit: it sizes everything from the GPU's free memory, and above a dense
+size it solves the camera system iteratively. The port does the same, without CUDA.
+
+- Free memory: DXGI's budget minus usage for the device's adapter
+  (`engine.backend.compute.memory`, any vendor on Windows; 8 GB assumed elsewhere). From it, as
+  Keystone's worker: the tracks' share and the chunk size (photos adjusted at once), and
+  `direct_max = sqrt(usable / 128)` camera parameters (about 13k on 24 GB).
+- Up to `direct_max` (and at most 16,000, the dense buffers' 2 GiB): the dense Cholesky. Above
+  4,096 rows its substitutions keep the vector in global memory (`cholSolveGlobal`).
+- Above: Keystone's `_solve_iterative`. Conjugate gradients on the implicit Schur complement
+  `(U + D) x − W V⁻¹ Wᵀ x`, never formed (`schurPoint` per point, then the image parts' sums).
+  Block-Jacobi preconditioner as Ceres' SCHUR_JACOBI: a 6×6 block per pose and one per camera's
+  intrinsics, with W summed per point within a block (`blockPart`, `blockInvert`). Eta 0.1,
+  Ceres' Q-ratio stop, at most 200 steps, recorded 8 at a time between reads of the stop flag.
+  Memory grows with the observations, not with the square of the photos.
+- Dispatches over D3D12's 65,535 groups a dimension use two-dimensional grids (tracks kernels,
+  slot assembly) or grid-stride loops (dense clear and convert).
+
+`Keystone.refine` therefore no longer falls back to Keystone's PyTorch worker.
+
+On Charlie - Gramsci with the iterative solve forced on both sides (`rounds_parity.py
+--direct-max 1`): the same 96,069 adjusted observations and 37,833 points; mean errors within
+10⁻⁴ px; camera centres within 0.06 mm of Keystone's on D3D12, and within 5.3 mm (2.1 mm median)
+on Vulkan, where the inexact steps (eta 0.1) take a slightly different path. Time in seconds
+(RTX 4090):
+
+| | Keystone | Vulkan warm | D3D12 warm |
+|---|---|---|---|
+| bundle_adjust | 5.10 | 1.30 | 1.32 |
+| adjust | 6.23 | 1.66 | 1.61 |
+| total | 7.02 | 2.24 | 2.08 |

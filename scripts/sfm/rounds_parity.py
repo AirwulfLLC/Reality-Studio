@@ -30,12 +30,13 @@ FUNCTIONS = ("triangulate_images", "complete_tracks", "merge_tracks", "retriangu
              "filter_negative_depth")
 
 
-def keystone(job: Path, out: Path) -> dict:
+def keystone(job: Path, out: Path, direct_max: int) -> dict:
     folder = out / "keystone"
     if not (folder / "timings.json").exists():
         started = time.perf_counter()
-        subprocess.run([str(K.python()), "-P", "-X", "utf8", str(HERE / "keystone_rounds.py"), str(job), str(folder)],
-                       check=True)
+        extra = ["--direct-max", str(direct_max)] if direct_max else []
+        subprocess.run([str(K.python()), "-P", "-X", "utf8", str(HERE / "keystone_rounds.py"), str(job), str(folder),
+                        *extra], check=True)
         wall = time.perf_counter() - started
         timings = json.loads((folder / "timings.json").read_text())
         timings["steps"]["process wall"] = wall
@@ -96,12 +97,14 @@ class Timer:
         self.calls = 0
 
 
-def slang(job: Path, backend: str, timer: Timer) -> list[dict]:
+def slang(job: Path, backend: str, timer: Timer, direct_max: int) -> list[dict]:
     """Cold and warm runs on one device."""
     spec = json.loads(job.read_text(encoding="utf-8"))
     runs = []
     started = time.perf_counter()
     gpu = KS.SlangAdjuster(backend)
+    if direct_max:
+        gpu.direct_max = direct_max
     opened = time.perf_counter() - started
     try:
         for _ in range(2):
@@ -191,15 +194,17 @@ def main() -> None:
     parser.add_argument("photos", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--backends", default="vulkan,d3d12")
+    parser.add_argument("--direct-max", type=int, default=0,
+                        help="largest reduced system solved densely on both sides (1: conjugate gradients always)")
     args = parser.parse_args()
     job, _ = prepare(args.photos, args.out)
-    out = args.out / "rounds"
+    out = args.out / ("rounds" if not args.direct_max else f"rounds_direct_max_{args.direct_max}")
     out.mkdir(parents=True, exist_ok=True)
-    ref = keystone(job, out)
+    ref = keystone(job, out, args.direct_max)
     timer = Timer()
     results = {}
     for backend in args.backends.split(","):
-        runs = slang(job, backend, timer)
+        runs = slang(job, backend, timer, args.direct_max)
         for run in runs:
             run["comparison"] = compare(ref, run)
         np.savez(out / f"slang_{backend}.npz", **runs[0]["model"])

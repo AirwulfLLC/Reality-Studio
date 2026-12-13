@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from engine.sfm import reference as ref
+from engine.sfm import tracks as tracks_module
 from engine.sfm.state import SceneState
 from engine.sfm.tracks import Tracks
 from test_sfm_camera import HEIGHT, WIDTH, make_params
@@ -185,3 +186,15 @@ def test_create_points_with_sampled_pairs(gpu_device):
     assert gpu.create_points(set_ids, members) == cpu.create_points(set_ids, members) > 0
     assert_same(gpu, cpu)
     assert gpu.stream == cpu.stream > 1
+
+
+def test_grids_split_below_the_group_limit(gpu_device, monkeypatch):
+    """Dispatches of more groups than one dimension takes (D3D12: 65,535), forced small."""
+    monkeypatch.setattr(tracks_module, "MAX_GROUPS", 2)
+    scene = make_track_scene("OPENCV", 5)
+    gpu, cpu = gpu_tracks(gpu_device, scene), reference_tracks(scene)
+    images = np.ones(len(scene["rotations"]), bool)
+    for step in ("triangulate_images", "complete_tracks", "merge_tracks", "retriangulate", "filter_points"):
+        args = (images,) if step == "triangulate_images" else ()
+        assert getattr(gpu, step)(*args) == getattr(cpu, step)(*args), step
+    assert_same(gpu, cpu)

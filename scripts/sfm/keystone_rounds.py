@@ -35,7 +35,7 @@ def timed(table: dict, name: str, fn):
     return wrapped
 
 
-def main(job_path: str, out: str) -> None:
+def main(job_path: str, out: str, direct_max: int = 0) -> None:
     started = time.perf_counter()
     spec = importlib.util.spec_from_file_location("keystone_worker", WORKER)
     w = importlib.util.module_from_spec(spec)
@@ -51,6 +51,8 @@ def main(job_path: str, out: str) -> None:
     steps["start (imports, CUDA)"] = time.perf_counter() - started
     t = time.perf_counter()
     mem = w.Memory(float(job.get("memory_gb", 0.0)))
+    if direct_max:  # direct_max_size = sqrt(total * fraction)
+        w.bundle.DIRECT_MEMORY_FRACTION = direct_max ** 2 / torch.cuda.mem_get_info()[1]
     sv = w.Survey(job)
     steps["survey"] = time.perf_counter() - t
     calls = [0]
@@ -81,4 +83,4 @@ def main(job_path: str, out: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], int(sys.argv[4]) if sys.argv[3:4] == ["--direct-max"] else 0)

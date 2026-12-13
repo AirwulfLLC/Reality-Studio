@@ -256,6 +256,74 @@ class Problem:
         np.add.at(scatter, rows.ravel(), (wv @ g_x[self.obs_point][:, :, None])[:, :, 0].ravel())
         return s, -system["g_y"] + scatter[:-1], v_inv
 
+    def pcg(self, system, radius, max_iterations=200, eta=0.1):
+        """Keystone's _solve_iterative: conjugate gradients on the implicit Schur complement with
+        the block-Jacobi preconditioner and Ceres' Q-ratio test. Returns (delta_y, iterations)."""
+        n = self.size
+        damp_y = lm_diagonal(system["diag_y"]) / radius
+        v = system["v"] + np.einsum("pi,ij->pij", lm_diagonal(system["diag_x"]) / radius, np.eye(3))
+        observed = np.bincount(self.obs_point, minlength=self.num_points) > 0
+        v[~observed] = np.eye(3)
+        v_inv = inverse3(v)
+        v_inv[~observed] = 0
+        w, u, rows = system["w"], system["u_blocks"], self.obs_index
+        wv = w @ v_inv[self.obs_point]
+        scatter = np.zeros(n + 1)
+        np.add.at(scatter, rows.ravel(), (wv @ system["g_x"][self.obs_point][:, :, None])[:, :, 0].ravel())
+        rhs = -system["g_y"] + scatter[:-1]
+
+        def apply(x):
+            local = np.append(x, 0.0)[rows]
+            out = np.zeros(n + 1)
+            np.add.at(out, rows.ravel(), (u @ local[:, :, None])[:, :, 0].ravel())
+            wt = np.zeros((self.num_points, 3))
+            np.add.at(wt, self.obs_point, (w.transpose(0, 2, 1) @ local[:, :, None])[:, :, 0])
+            y = (v_inv @ wt[:, :, None])[:, :, 0]
+            np.add.at(out, rows.ravel(), -(w @ y[self.obs_point][:, :, None])[:, :, 0].ravel())
+            return out[:-1] + damp_y * x
+
+        blocks = []
+        image_rows = self.pose_index
+        camera_rows = self.camera_index
+        for owner, index, cols in ((self.obs_image, image_rows, slice(0, 6)),
+                                   (self.image_camera[self.obs_image], camera_rows, slice(6, u.shape[1]))):
+            for block in range(len(index)):
+                block_rows = index[block]
+                if not len(block_rows) or not (block_rows < n).any():
+                    continue
+                obs = np.flatnonzero(owner == block)
+                full = u[obs][:, cols, cols].sum(0)
+                for point in np.unique(self.obs_point[obs]):
+                    agg = w[obs[self.obs_point[obs] == point]][:, cols].sum(0)
+                    full -= agg @ v_inv[point] @ agg.T
+                valid = block_rows < n
+                full[np.diag_indices(len(block_rows))] += np.where(valid, damp_y[np.minimum(block_rows, n - 1)], 0)
+                full = np.where(valid[:, None] & valid[None, :], full, np.eye(len(block_rows)))
+                blocks.append((block_rows[valid], np.linalg.inv(full)[np.ix_(valid, valid)]))
+
+        def precondition(r):
+            out = np.zeros(n)
+            for block_rows, inverse in blocks:
+                out[block_rows] = inverse @ r[block_rows]
+            return out
+
+        x, r = np.zeros(n), rhs.copy()
+        z = precondition(r)
+        p, rz, q_previous = z.copy(), r @ z, 0.0
+        iterations = 0
+        for iterations in range(1, max_iterations + 1):
+            ap = apply(p)
+            alpha = rz / (p @ ap)
+            x, r = x + alpha * p, r - alpha * ap
+            q = float(-(x @ (rhs + r)))
+            if q != 0 and iterations * (q - q_previous) / q < eta:
+                break
+            q_previous = q
+            z = precondition(r)
+            rz_new = r @ z
+            p, rz = z + (rz_new / rz) * p, rz_new
+        return x, iterations
+
     def back_substitute(self, system, v_inv, delta_y):
         padded = np.append(delta_y, 0.0)
         wt_dy = (system["w"].transpose(0, 2, 1) @ padded[self.obs_index][:, :, None])[:, :, 0]

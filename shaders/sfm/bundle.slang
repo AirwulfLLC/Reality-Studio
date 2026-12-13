@@ -1,6 +1,7 @@
 // Bundle adjustment after Keystone (keystone_sfm.gpu.bundle, MIT): soft-L1 residuals and their
-// Jacobians, the normal equations, the Schur complement of the points, its dense Cholesky solve
-// (or block-Jacobi PCG).
+// Jacobians, the normal equations, the Schur complement of the points, and either its dense
+// Cholesky solve or, as Keystone above its dense size, conjugate gradients on the implicit Schur
+// complement with the block-Jacobi preconditioner.
 //
 // Observations are sorted by point. A camera-side column of an observation is one of its pose
 // (w, t about the pivot) or free intrinsics; its row in the reduced system is in pose_rows /
@@ -170,7 +171,8 @@ static const uint PART_GROUP = 64;
 groupshared real _sums[PART_GROUP * MAX_D * 2];
 
 // Workgroup q reduces over part q, at most PART_GROUP * k observations of one image: its D column
-// sums of J^T t, and of J_k^2 in mode 0, where t is the residual (mode 0) or Jp V^-1 g_x (mode 1).
+// sums of J^T t, and of J_k^2 in mode 0, where t is the residual (mode 0), Jp V^-1 g_x (mode 1) or
+// f (mode 2, the implicit Schur product).
 [shader("compute")]
 [numthreads(PART_GROUP, 1, 1)]
 void partReduce(
@@ -183,6 +185,7 @@ void partReduce(
     StructuredBuffer<float> jc,
     StructuredBuffer<float> jp,
     StructuredBuffer<real> y,
+    StructuredBuffer<real> f,
     RWStructuredBuffer<real> partial,
     uniform uint free_count,
     uniform uint mode)
@@ -202,6 +205,8 @@ void partReduce(
         real2 t;
         if (mode == 0u)
             t = real2(real(res[o].x), real(res[o].y));
+        else if (mode == 2u)
+            t = real2(f[2 * o], f[2 * o + 1]);
         else
         {
             real3 yp = loadVector(y, obs_index[2 * o + 1]);
@@ -349,9 +354,11 @@ void pointSolve(
 
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
-void clearDense(uint3 tid: SV_DispatchThreadID, RWStructuredBuffer<uint> dense, uniform uint count)
+void clearDense(uint3 tid: SV_DispatchThreadID, RWStructuredBuffer<uint> dense, uniform uint count,
+                uniform uint stride)
 {
-    if (tid.x < count) dense[tid.x] = 0u;
+    for (uint k = tid.x; k < count; k += stride)
+        dense[k] = 0u;
 }
 
 real3x3 loadInverse(StructuredBuffer<real> v_inv, uint p)
@@ -407,9 +414,12 @@ void assembleSlots(
     StructuredBuffer<float> scale,
     RWStructuredBuffer<uint> dense,
     uniform uint free_count,
-    uniform uint size)
+    uniform uint size,
+    uniform uint num_slots,
+    uniform uint groups_x)
 {
-    uint slot = gid.x;
+    uint slot = gid.y * groups_x + gid.x;
+    if (slot >= num_slots) return;
     uint width = 6u + free_count;
     uint first = slot_ptr[slot], last = slot_ptr[slot + 1];
     real acc[2] = { real(0.0), real(0.0) };
@@ -477,21 +487,23 @@ void convertDense(
     StructuredBuffer<float> damp_y,
     StructuredBuffer<float> scale,
     RWStructuredBuffer<real> s,
-    uniform uint size)
+    uniform uint size,
+    uniform uint stride)
 {
-    uint k = tid.x;
-    if (k >= size * size) return;
-    uint i = k / size, j = k % size;
-    real value = real(denseValue(dense, k) + denseValue(dense, j * size + i)) / real(DENSE_SCALE);
-    if (i == j)
-        value += real(damp_y[i]) * real(scale[i]) * real(scale[i]);
-    s[k] = value;
+    for (uint k = tid.x; k < size * size; k += stride)
+    {
+        uint i = k / size, j = k % size;
+        real value = real(denseValue(dense, k) + denseValue(dense, j * size + i)) / real(DENSE_SCALE);
+        if (i == j)
+            value += real(damp_y[i]) * real(scale[i]) * real(scale[i]);
+        s[k] = value;
+    }
 }
 
-// --- block-Jacobi preconditioned conjugate gradients, one workgroup --------------------------
+// --- shared helpers of the conjugate gradients ----------------------------------------------
 
 static const uint PCG_GROUP = 1024;
-static const uint MAX_DENSE = 4096;
+static const uint SHARED_SOLVE = 4096;
 groupshared real _red[PCG_GROUP];
 
 real groupSum(real value, uint lid)
@@ -517,7 +529,7 @@ int blockRow(StructuredBuffer<int> pose_rows, StructuredBuffer<int> camera_rows,
 }
 
 void applyPreconditioner(StructuredBuffer<int> pose_rows, StructuredBuffer<int> camera_rows,
-                         RWStructuredBuffer<real> blocks, RWStructuredBuffer<real> from,
+                         StructuredBuffer<real> blocks, RWStructuredBuffer<real> from,
                          RWStructuredBuffer<real> to, uint lid, uint num_blocks, uint num_images,
                          uint free_count)
 {
@@ -541,71 +553,193 @@ void applyPreconditioner(StructuredBuffer<int> pose_rows, StructuredBuffer<int> 
     }
 }
 
-// Solves S~ x = scale * rhs by PCG with the inverted diagonal blocks of S~ (one per pose, one per
-// camera; Ceres' SCHUR_JACOBI) and Ceres' Q-ratio test; writes delta_y = scale * x.
+// --- conjugate gradients on the implicit Schur complement (Keystone's _solve_iterative) -------
+// S x = (U + D) x - W V^-1 W^T x, never formed: per point t = sum Jp^T (Jc x), z = V^-1 t, and per
+// observation f = Jc x - Jp z, so that S x = sum Jc^T f + D x (summed by partReduce mode 2 over the
+// image parts, then per row in pcgStep, in a fixed order). Unscaled, as Keystone.
+
+// Per point: f of its observations for the vector `vec`.
 [shader("compute")]
-[numthreads(PCG_GROUP, 1, 1)]
-void pcg(
-    uint lid: SV_GroupIndex,
-    StructuredBuffer<real> s,
-    StructuredBuffer<real> rhs,
-    StructuredBuffer<float> scale,
+[numthreads(GROUP, 1, 1)]
+void schurPoint(
+    uint3 tid: SV_DispatchThreadID,
+    StructuredBuffer<uint> point_ptr,
     StructuredBuffer<int> pose_rows,
     StructuredBuffer<int> camera_rows,
+    StructuredBuffer<uint> obs_index,
+    StructuredBuffer<uint> image_camera,
+    StructuredBuffer<float> jc,
+    StructuredBuffer<float> jp,
+    StructuredBuffer<real> v_inv,
+    StructuredBuffer<real> vec,
+    RWStructuredBuffer<real> f,
+    StructuredBuffer<uint> flags,
+    uniform uint free_count,
+    uniform uint count)
+{
+    uint p = tid.x;
+    if (p >= count || flags[2] != 0u) return;
+    uint width = 6u + free_count;
+    real3 t = real3(0.0);
+    for (uint o = point_ptr[p]; o < point_ptr[p + 1]; o++)
+    {
+        Columns c = columnsOf(pose_rows, camera_rows, obs_index, image_camera, o, free_count);
+        real2 e = real2(0.0);
+        for (uint k = 0; k < width; k++)
+            if (c.rows[k] >= 0)
+                e += real2(real(jc[2 * o * width + k]), real(jc[(2 * o + 1) * width + k])) * vec[c.rows[k]];
+        f[2 * o] = e.x;
+        f[2 * o + 1] = e.y;
+        t += real3(real(jp[6 * o]), real(jp[6 * o + 1]), real(jp[6 * o + 2])) * e.x
+           + real3(real(jp[6 * o + 3]), real(jp[6 * o + 4]), real(jp[6 * o + 5])) * e.y;
+    }
+    real3 z = rmul(loadInverse(v_inv, p), t);
+    for (uint o = point_ptr[p]; o < point_ptr[p + 1]; o++)
+    {
+        f[2 * o] -= rdot(real3(real(jp[6 * o]), real(jp[6 * o + 1]), real(jp[6 * o + 2])), z);
+        f[2 * o + 1] -= rdot(real3(real(jp[6 * o + 3]), real(jp[6 * o + 4]), real(jp[6 * o + 5])), z);
+    }
+}
+
+// Diagonal blocks of S (Ceres' SCHUR_JACOBI, as Keystone's _block_jacobi): a pose block per image
+// and an intrinsics block per camera. Each block's observations, sorted by point, are cut into
+// parts at point boundaries; workgroup q sums over part q, one thread per block entry, the U terms
+// and -Wagg_k^T V^-1 Wagg_l with W summed over the observations of one point in the block.
+static const uint BLOCK_ENTRIES = MAX_BLOCK * MAX_BLOCK;
+
+[shader("compute")]
+[numthreads(BLOCK_ENTRIES, 1, 1)]
+void blockPart(
+    uint3 gid: SV_GroupID,
+    uint lid: SV_GroupIndex,
+    StructuredBuffer<uint> bpart_ptr,
+    StructuredBuffer<uint> bpart_block,
+    StructuredBuffer<uint> block_obs,
+    StructuredBuffer<uint> obs_index,
+    StructuredBuffer<float> jc,
+    StructuredBuffer<float> jp,
+    StructuredBuffer<real> v_inv,
+    RWStructuredBuffer<real> bpartial,
+    uniform uint num_images,
+    uniform uint free_count)
+{
+    uint q = gid.x;
+    uint b = bpart_block[q];
+    uint k = lid / MAX_BLOCK, l = lid % MAX_BLOCK;
+    uint bw = b < num_images ? 6u : free_count;
+    uint offset = b < num_images ? 0u : 6u;
+    uint width = 6u + free_count;
+    real acc = real(0.0);
+    if (k < bw && l < bw)
+    {
+        uint ck = offset + k, cl = offset + l;
+        real3 wk = real3(0.0), wl = real3(0.0);
+        uint last = bpart_ptr[q + 1];
+        for (uint i = bpart_ptr[q]; i < last; i++)
+        {
+            uint o = block_obs[i];
+            real3 p0 = real3(real(jp[6 * o]), real(jp[6 * o + 1]), real(jp[6 * o + 2]));
+            real3 p1 = real3(real(jp[6 * o + 3]), real(jp[6 * o + 4]), real(jp[6 * o + 5]));
+            real2 jk = real2(real(jc[2 * o * width + ck]), real(jc[(2 * o + 1) * width + ck]));
+            real2 jl = real2(real(jc[2 * o * width + cl]), real(jc[(2 * o + 1) * width + cl]));
+            acc += rdot(jk, jl);
+            wk += p0 * jk.x + p1 * jk.y;
+            wl += p0 * jl.x + p1 * jl.y;
+            uint point = obs_index[2 * o + 1];
+            if (i + 1 == last || obs_index[2 * block_obs[i + 1] + 1] != point)
+            {
+                acc -= rdot(wk, rmul(loadInverse(v_inv, point), wl));
+                wk = real3(0.0);
+                wl = real3(0.0);
+            }
+        }
+    }
+    bpartial[q * BLOCK_ENTRIES + lid] = acc;
+}
+
+// Per block: the sum of its parts in order, the damping on the diagonal, then its inverse (rows
+// that are constant stay identity).
+[shader("compute")]
+[numthreads(GROUP, 1, 1)]
+void blockInvert(
+    uint3 tid: SV_DispatchThreadID,
+    StructuredBuffer<uint> block_part_ptr,
+    StructuredBuffer<real> bpartial,
+    StructuredBuffer<int> pose_rows,
+    StructuredBuffer<int> camera_rows,
+    StructuredBuffer<float> damp_y,
     RWStructuredBuffer<real> blocks,
+    uniform uint num_blocks,
+    uniform uint num_images,
+    uniform uint free_count)
+{
+    uint b = tid.x;
+    if (b >= num_blocks) return;
+    real m[MAX_BLOCK][MAX_BLOCK], inv[MAX_BLOCK][MAX_BLOCK];
+    int rows[MAX_BLOCK];
+    for (uint k = 0; k < MAX_BLOCK; k++)
+        rows[k] = blockRow(pose_rows, camera_rows, b, k, num_images, free_count);
+    for (uint k = 0; k < MAX_BLOCK; k++)
+        for (uint l = 0; l < MAX_BLOCK; l++)
+        {
+            real value = real(0.0);
+            for (uint q = block_part_ptr[b]; q < block_part_ptr[b + 1]; q++)
+                value += bpartial[q * BLOCK_ENTRIES + k * MAX_BLOCK + l];
+            if (k == l && rows[k] >= 0)
+                value += real(damp_y[rows[k]]);
+            bool valid = rows[k] >= 0 && rows[l] >= 0;
+            m[k][l] = valid ? value : real(k == l ? 1.0 : 0.0);
+            inv[k][l] = real(k == l ? 1.0 : 0.0);
+        }
+    for (uint k = 0; k < MAX_BLOCK; k++)
+    {
+        real d = real(1.0) / m[k][k];
+        for (uint l = 0; l < MAX_BLOCK; l++)
+        {
+            m[k][l] *= d;
+            inv[k][l] *= d;
+        }
+        for (uint i = 0; i < MAX_BLOCK; i++)
+        {
+            if (i == k) continue;
+            real g = m[i][k];
+            for (uint l = 0; l < MAX_BLOCK; l++)
+            {
+                m[i][l] -= g * m[k][l];
+                inv[i][l] -= g * inv[k][l];
+            }
+        }
+    }
+    for (uint k = 0; k < MAX_BLOCK; k++)
+        for (uint l = 0; l < MAX_BLOCK; l++)
+            blocks[(b * MAX_BLOCK + k) * MAX_BLOCK + l] = rows[k] >= 0 && rows[l] >= 0 ? inv[k][l] : real(0.0);
+}
+
+// cg: rz, q_previous. flags: [0] invalid, [1] iterations, [2] done.
+[shader("compute")]
+[numthreads(PCG_GROUP, 1, 1)]
+void pcgStart(
+    uint lid: SV_GroupIndex,
+    StructuredBuffer<real> rhs,
+    StructuredBuffer<int> pose_rows,
+    StructuredBuffer<int> camera_rows,
+    StructuredBuffer<real> blocks,
     RWStructuredBuffer<real> x,
     RWStructuredBuffer<real> r,
     RWStructuredBuffer<real> z,
     RWStructuredBuffer<real> p,
-    RWStructuredBuffer<real> delta_y,
+    RWStructuredBuffer<real> cg,
     RWStructuredBuffer<uint> flags,
     uniform uint size,
     uniform uint num_images,
     uniform uint num_blocks,
-    uniform uint free_count,
-    uniform uint max_iterations,
-    uniform float eta)
+    uniform uint free_count)
 {
-    for (uint b = lid; b < num_blocks; b += PCG_GROUP)
-    {
-        real m[MAX_BLOCK][MAX_BLOCK], inv[MAX_BLOCK][MAX_BLOCK];
-        int rows[MAX_BLOCK];
-        for (uint k = 0; k < MAX_BLOCK; k++)
-            rows[k] = blockRow(pose_rows, camera_rows, b, k, num_images, free_count);
-        for (uint k = 0; k < MAX_BLOCK; k++)
-            for (uint l = 0; l < MAX_BLOCK; l++)
-            {
-                bool valid = rows[k] >= 0 && rows[l] >= 0;
-                m[k][l] = valid ? s[uint(rows[k]) * size + uint(rows[l])] : real(k == l ? 1.0 : 0.0);
-                inv[k][l] = real(k == l ? 1.0 : 0.0);
-            }
-        for (uint k = 0; k < MAX_BLOCK; k++)
-        {
-            real d = real(1.0) / m[k][k];
-            for (uint l = 0; l < MAX_BLOCK; l++)
-            {
-                m[k][l] *= d;
-                inv[k][l] *= d;
-            }
-            for (uint i = 0; i < MAX_BLOCK; i++)
-            {
-                if (i == k) continue;
-                real f = m[i][k];
-                for (uint l = 0; l < MAX_BLOCK; l++)
-                {
-                    m[i][l] -= f * m[k][l];
-                    inv[i][l] -= f * inv[k][l];
-                }
-            }
-        }
-        for (uint k = 0; k < MAX_BLOCK; k++)
-            for (uint l = 0; l < MAX_BLOCK; l++)
-                blocks[(b * MAX_BLOCK + k) * MAX_BLOCK + l] = rows[k] >= 0 && rows[l] >= 0 ? inv[k][l] : real(0.0);
-    }
     for (uint i = lid; i < size; i += PCG_GROUP)
     {
         x[i] = real(0.0);
-        r[i] = rhs[i] * real(scale[i]);
+        r[i] = rhs[i];
+        z[i] = real(0.0);
     }
     AllMemoryBarrierWithGroupSync();
     applyPreconditioner(pose_rows, camera_rows, blocks, r, z, lid, num_blocks, num_images, free_count);
@@ -617,56 +751,99 @@ void pcg(
         partial += r[i] * z[i];
     }
     real rz = groupSum(partial, lid);
-    AllMemoryBarrierWithGroupSync();
-    real q_previous = real(0.0);
-    uint iterations = 0;
-    for (uint it = 1; it <= max_iterations; it++)
-    {
-        iterations = it;
-        real pap = real(0.0);
-        for (uint i = lid; i < size; i += PCG_GROUP)
-        {
-            real q = real(0.0);
-            uint row = i * size;
-            for (uint j = 0; j < size; j++)
-                q += s[row + j] * p[j];
-            z[i] = q;
-            pap += p[i] * q;
-        }
-        real alpha = rz / groupSum(pap, lid);
-        real qpart = real(0.0);
-        for (uint i = lid; i < size; i += PCG_GROUP)
-        {
-            x[i] += alpha * p[i];
-            r[i] -= alpha * z[i];
-            qpart += x[i] * (rhs[i] * real(scale[i]) + r[i]);
-        }
-        real q = -groupSum(qpart, lid);
-        if (!isfinite(float(q)) || !isfinite(float(alpha)))
-        {
-            if (lid == 0) flags[0] = 1u;
-            break;
-        }
-        if (q != real(0.0) && real(it) * (q - q_previous) / q < real(eta))
-            break;
-        q_previous = q;
-        AllMemoryBarrierWithGroupSync();
-        applyPreconditioner(pose_rows, camera_rows, blocks, r, z, lid, num_blocks, num_images, free_count);
-        AllMemoryBarrierWithGroupSync();
-        partial = real(0.0);
-        for (uint i = lid; i < size; i += PCG_GROUP)
-            partial += r[i] * z[i];
-        real rz_new = groupSum(partial, lid);
-        real beta = rz_new / rz;
-        rz = rz_new;
-        for (uint i = lid; i < size; i += PCG_GROUP)
-            p[i] = z[i] + beta * p[i];
-        AllMemoryBarrierWithGroupSync();
-    }
-    for (uint i = lid; i < size; i += PCG_GROUP)
-        delta_y[i] = x[i] * real(scale[i]);
     if (lid == 0)
-        flags[1] = iterations;
+    {
+        cg[0] = rz;
+        cg[1] = real(0.0);
+        flags[1] = 0u;
+        flags[2] = 0u;
+    }
+}
+
+// One iteration after schurPoint(p) and partReduce mode 2: ap = S p, then Keystone's update with
+// Ceres' Q-ratio test.
+[shader("compute")]
+[numthreads(PCG_GROUP, 1, 1)]
+void pcgStep(
+    uint lid: SV_GroupIndex,
+    StructuredBuffer<uint> row_ptr,
+    StructuredBuffer<uint> row_parts,
+    StructuredBuffer<uint> row_column,
+    StructuredBuffer<real> partial,
+    StructuredBuffer<float> damp_y,
+    StructuredBuffer<real> rhs,
+    StructuredBuffer<int> pose_rows,
+    StructuredBuffer<int> camera_rows,
+    StructuredBuffer<real> blocks,
+    RWStructuredBuffer<real> x,
+    RWStructuredBuffer<real> r,
+    RWStructuredBuffer<real> z,
+    RWStructuredBuffer<real> p,
+    RWStructuredBuffer<real> ap,
+    RWStructuredBuffer<real> cg,
+    RWStructuredBuffer<uint> flags,
+    uniform uint size,
+    uniform uint num_images,
+    uniform uint num_blocks,
+    uniform uint free_count,
+    uniform uint iteration,
+    uniform float eta)
+{
+    if (flags[2] != 0u) return;
+    uint width = 6u + free_count;
+    real rz = cg[0], q_previous = cg[1];
+    real pap = real(0.0);
+    for (uint row = lid; row < size; row += PCG_GROUP)
+    {
+        uint k = row_column[row];
+        real acc = real(0.0);
+        for (uint i = row_ptr[row]; i < row_ptr[row + 1]; i++)
+            acc += partial[2 * row_parts[i] * width + 2 * k];
+        acc += real(damp_y[row]) * p[row];
+        ap[row] = acc;
+        pap += p[row] * acc;
+    }
+    real alpha = rz / groupSum(pap, lid);
+    real qpart = real(0.0);
+    for (uint i = lid; i < size; i += PCG_GROUP)
+    {
+        x[i] += alpha * p[i];
+        r[i] -= alpha * ap[i];
+        qpart += x[i] * (rhs[i] + r[i]);
+    }
+    real q = -groupSum(qpart, lid);
+    if (!isfinite(float(q)) || !isfinite(float(alpha)))
+    {
+        if (lid == 0)
+        {
+            flags[0] = 1u;
+            flags[2] = 1u;
+        }
+        return;
+    }
+    if (lid == 0)
+        flags[1] = iteration;
+    if (q != real(0.0) && real(iteration) * (q - q_previous) / q < real(eta))
+    {
+        if (lid == 0)
+            flags[2] = 1u;
+        return;
+    }
+    AllMemoryBarrierWithGroupSync();
+    applyPreconditioner(pose_rows, camera_rows, blocks, r, z, lid, num_blocks, num_images, free_count);
+    AllMemoryBarrierWithGroupSync();
+    real partial_rz = real(0.0);
+    for (uint i = lid; i < size; i += PCG_GROUP)
+        partial_rz += r[i] * z[i];
+    real rz_new = groupSum(partial_rz, lid);
+    real beta = rz_new / rz;
+    for (uint i = lid; i < size; i += PCG_GROUP)
+        p[i] = z[i] + beta * p[i];
+    if (lid == 0)
+    {
+        cg[0] = rz_new;
+        cg[1] = q;
+    }
 }
 
 // --- dense Cholesky of S~, right-looking in BLOCK x BLOCK panels -----------------------------
@@ -798,7 +975,7 @@ void cholUpdate(
     s[r * size + c] -= acc;
 }
 
-groupshared real _z[MAX_DENSE];
+groupshared real _z[SHARED_SOLVE];
 
 // L L^T x = scale * rhs by forward and back substitution; writes delta_y = scale * x.
 [shader("compute")]
@@ -843,6 +1020,48 @@ void cholSolve(
         x[i] = _z[i];
         delta_y[i] = _z[i] * real(scale[i]);
     }
+}
+
+// cholSolve for systems above SHARED_SOLVE rows: the vector in x (global memory) instead.
+[shader("compute")]
+[numthreads(SOLVE_GROUP, 1, 1)]
+void cholSolveGlobal(
+    uint lid: SV_GroupIndex,
+    StructuredBuffer<real> s,
+    StructuredBuffer<real> inv_diag,
+    StructuredBuffer<real> rhs,
+    StructuredBuffer<float> scale,
+    RWStructuredBuffer<real> x,
+    RWStructuredBuffer<real> delta_y,
+    StructuredBuffer<uint> flags,
+    uniform uint size)
+{
+    if (flags[0] != 0u) return;
+    for (uint i = lid; i < size; i += SOLVE_GROUP)
+        x[i] = rhs[i] * real(scale[i]);
+    AllMemoryBarrierWithGroupSync();
+    for (uint k = 0; k < size; k++)
+    {
+        real value = x[k] * inv_diag[k];
+        AllMemoryBarrierWithGroupSync();
+        if (lid == 0)
+            x[k] = value;
+        for (uint i = k + 1 + lid; i < size; i += SOLVE_GROUP)
+            x[i] -= s[k * size + i] * value;
+        AllMemoryBarrierWithGroupSync();
+    }
+    for (uint k = size; k-- > 0;)
+    {
+        real value = x[k] * inv_diag[k];
+        AllMemoryBarrierWithGroupSync();
+        if (lid == 0)
+            x[k] = value;
+        for (uint i = lid; i < k; i += SOLVE_GROUP)
+            x[i] -= s[k * size + i] * value;
+        AllMemoryBarrierWithGroupSync();
+    }
+    for (uint i = lid; i < size; i += SOLVE_GROUP)
+        delta_y[i] = x[i] * real(scale[i]);
 }
 
 // --- back substitution and the step ---------------------------------------------------------

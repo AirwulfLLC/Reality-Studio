@@ -86,8 +86,6 @@ class Tracks:
         order = np.argsort(source, kind="stable")
         self.corr_ptr = np.searchsorted(source[order], np.arange(K + 1)).astype(np.uint32)
         self.num_edges = len(order)
-        if K >= MAX_GROUPS * GROUP * 2 or self.num_edges >= MAX_GROUPS * GROUP * 2:
-            raise NotImplementedError("too many keypoints or correspondences for one Tracks")
 
         self.b: dict[str, _Buffer] = {}
         self._static("kp_image", "uint", self.image_of.astype(np.uint32))
@@ -148,9 +146,9 @@ class Tracks:
         if threads <= 0:
             return
         groups = -(-threads // GROUP)
-        if groups > 65535:
-            raise NotImplementedError(f"{threads} threads in one dispatch")
-        self.commands.dispatch(kernel, "sfm_tracks", thread_count=[groups * GROUP, 1, 1], **self._args(kwargs))
+        gx = min(groups, MAX_GROUPS)
+        self.commands.dispatch(kernel, "sfm_tracks", thread_count=[gx * GROUP, -(-groups // gx), 1], _groups_x=gx,
+                               **self._args(kwargs))
 
     def _fill(self, buffer, value: int, count: int, offset: int = 0) -> None:
         self._run(self.k.fillUint, count, values=buffer, value=value, offset=offset, count=count)
