@@ -55,6 +55,7 @@ class SurveyOptions:
     aligner: str = "keystone"
     chunk_photos: int = K.CHUNK_PHOTOS
     memory_gb: float = 0.0
+    cg_precision: int = 1  # engine.sfm.align.CG_PRECISION
     exclude: tuple[str, ...] = ()
     cache: str = ""
     backend: str = "vulkan"
@@ -75,7 +76,8 @@ class SurveyEngine(threading.Thread):
         self.scene = self.work / "scene"
         self.database = keep / "database.db"
         self.keystone = K.Keystone(self.work, self.images, self.database, self.log,
-                                   options.chunk_photos, options.memory_gb, options.backend)
+                                   options.chunk_photos, options.memory_gb, options.backend,
+                                   options.cg_precision)
         self.photos = PhotoSet(video_stride=options.video_stride)
         self.frame: SiteFrame | None = None
         self.stage = ""

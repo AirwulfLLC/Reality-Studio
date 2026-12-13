@@ -493,6 +493,14 @@ class StudioPanels:
             link.set(free_noise=free)
         self._tip("The Ultrafast quality uses an NVIDIA noise file whose licence is for "
                   "non-commercial use. Turn this on for paid work.")
+        imgui.align_text_to_frame_padding()
+        imgui.text_unformatted("GPU API")
+        for value, label in (("vulkan", "Vulkan"), ("d3d12", "Direct3D 12")):
+            imgui.same_line()
+            if imgui.radio_button(f"{label}##gpu_api", s.get("gpu_api", "vulkan") == value):
+                link.set(gpu_api=value)
+        self._tip("What the next steps run on. Both give the same results; Direct3D 12 is a "
+                  "little faster on Windows.")
 
     # dialogs
 
@@ -901,6 +909,12 @@ class StudioPanels:
                 new = next(c for c in x["choices"] if str(c) == picked)
         elif x["kind"] == "bool":
             new = imgui.checkbox(f"##{key}", bool(value))[1]
+        elif x["kind"] == "int" and x.get("slider"):
+            low, high = int(x["minimum"]), int(x["maximum"])
+            names = x.get("names") or ()
+            at = min(max(int(value), low), high)
+            label = names[at - low] if at - low < len(names) else "%d"
+            new = imgui.slider_int(f"##{key}", at, low, high, label)[1]
         elif x["kind"] == "int":
             new = imgui.input_int(f"##{key}", int(value), 0)[1]
         elif x["kind"] == "float":

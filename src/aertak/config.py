@@ -16,7 +16,9 @@ DEFAULTS = {
     "free_noise": False,
     "basemap": "osm",
     "region_points": 90,
+    "gpu_api": "vulkan",  # or "d3d12": the graphics API every step runs on.
 }
+GPU_APIS = ("vulkan", "d3d12")
 
 
 def write_json(path: Path, data) -> None:
@@ -33,7 +35,7 @@ def write_json(path: Path, data) -> None:
 def read_json(path: Path, default=None):
     for _ in range(3):
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            return json.loads(path.read_text(encoding="utf-8-sig"))  # A BOM, as PowerShell 5 writes.
         except PermissionError:
             continue
         except (OSError, ValueError):
@@ -52,6 +54,11 @@ def swap(new: Path, old: Path, patience: float = 10.0) -> None:
             if time.time() > until:
                 raise
             time.sleep(0.1)
+
+
+def gpu_api() -> str:
+    api = settings()["gpu_api"]
+    return api if api in GPU_APIS else "vulkan"
 
 
 def settings() -> dict:

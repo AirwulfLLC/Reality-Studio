@@ -22,7 +22,8 @@ def _renderer(data: dict):
     from engine.frontend.cli import parse_args
     from engine.frontend.factory import create_training_device
     from engine.frontend.viewer.viewer import Viewer
-    device = create_training_device(parse_args(["--no-viewer"]))
+    from aertak import config
+    device = create_training_device(parse_args(["--no-viewer", "--backend", config.gpu_api()]))
     mip = data.get("filter_3d") is not None
     rest = data.get("features_rest")
     degree = 0 if rest is None or not rest.size else int(round((rest.shape[1] / 3 + 1) ** 0.5)) - 1

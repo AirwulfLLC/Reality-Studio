@@ -39,6 +39,8 @@ class Options:
     min_triangulation_angle: float = 1.5
     max_reprojection_error: float = 4.0
     direct_max: int = bundle.MAX_DENSE  # Larger reduced systems take the implicit conjugate gradients.
+    cg_max_iterations: int = 200  # Their stopping rule: Keystone's (Ceres') defaults.
+    eta: float = 0.1
 
 
 def free_indices(model: str, focal: bool, principal: bool, extra: bool, limit: int | None = None) -> list[int]:
@@ -113,7 +115,7 @@ class Refinement:
         t.export_points(ids)
         summary = bundle.bundle_adjust(s, free, constant_pose, fixed, constant_camera,
                                        max_iterations=o.ba_max_iterations, function_tolerance=o.ba_function_tolerance,
-                                       direct_max=o.direct_max)
+                                       direct_max=o.direct_max, cg_max_iterations=o.cg_max_iterations, eta=o.eta)
         t.import_points()
         self.bundles.append(summary)
         return summary

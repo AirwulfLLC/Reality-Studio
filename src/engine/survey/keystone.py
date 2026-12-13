@@ -54,9 +54,11 @@ def start_poses(photos: list[Photo], zone: int) -> tuple[np.ndarray, np.ndarray]
 
 class Keystone:
     def __init__(self, work: Path, images: Path, database: Path, log: Callable[[str], None],
-                 chunk_photos: int = CHUNK_PHOTOS, memory_gb: float = 0.0, backend: str = "vulkan") -> None:
+                 chunk_photos: int = CHUNK_PHOTOS, memory_gb: float = 0.0, backend: str = "vulkan",
+                 cg_precision: int = 1) -> None:
         self.work, self.images, self.database, self.log = Path(work), Path(images), Path(database), log
         self.chunk_photos, self.memory_gb, self.backend = chunk_photos, memory_gb, backend
+        self.cg_precision = cg_precision
         self.gpu: Gpu | None = None  # The survey's, else one of its own per alignment.
         self._stop = threading.Event()
 
@@ -95,7 +97,7 @@ class Keystone:
                  looks=looks)
         job = {"start": str(out / "start.npz"), "database": str(self.database),
                "images": str(self.images), "out": str(out / "models"),
-               "chunk_photos": self.chunk_photos, "memory_gb": self.memory_gb}
+               "chunk_photos": self.chunk_photos, "memory_gb": self.memory_gb, "cg_precision": self.cg_precision}
         try:
             models = self._slang(job)
         except NotImplementedError as error:

@@ -81,7 +81,8 @@ class Trainer:
         from engine.frontend.settings import LARGE, PRESET, SCENE_SIZE, SETTINGS_MAP, TrainingSetup
         self.job = job
         sys.argv = sys.argv[:1]
-        args = parse_args(["--no-viewer"])
+        from aertak import config
+        args = parse_args(["--no-viewer", "--backend", config.gpu_api()])
         self.setup = TrainingSetup.from_args(args)
         self.setup.set(SCENE_SIZE, LARGE)
         s = dict(job.settings)

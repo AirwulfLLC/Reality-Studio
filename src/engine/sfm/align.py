@@ -16,6 +16,7 @@ import numpy as np
 
 from engine.backend.compute.memory import free_bytes
 from engine.sfm import survey as S
+from engine.sfm.bundle import MAX_DENSE
 from engine.sfm.gpu import Gpu
 from engine.sfm.refine import Options, bogus_images, configure, refine, squared_errors
 from engine.sfm.state import SceneState
@@ -27,11 +28,19 @@ BASE_BYTES = 3 * GB
 UNKNOWN_FREE_GB = 8.0
 
 
+# Conjugate-gradient precision: (eta, iterations) per level. 1 is Keystone's; 3 placed every
+# photo of campogalliano (928) as the dense solve does, where 1 left two of them metres off.
+CG_PRECISION = {1: (0.1, 200), 2: (0.03, 350), 3: (0.01, 500)}
+
+
 class SlangAdjuster:
     """``survey.Adjuster`` on engine.sfm."""
 
-    def __init__(self, gpu: Gpu, memory_gb: float = 0.0, stopped: Callable[[], bool] = lambda: False) -> None:
+    def __init__(self, gpu: Gpu, memory_gb: float = 0.0, stopped: Callable[[], bool] = lambda: False,
+                 solver: str = "direct", cg_precision: int = 1) -> None:
         self.gpu, self.device, self.commands, self.kernels = gpu, gpu.device, gpu.commands, gpu.kernels
+        self.solver, self.solved_by = solver, ""
+        self.eta, self.cg_max_iterations = CG_PRECISION[min(max(int(cg_precision), 1), max(CG_PRECISION))]
         self.state: SceneState | None = None
         self.stopped = stopped
         free = free_bytes(self.device)
@@ -51,7 +60,8 @@ class SlangAdjuster:
         return max(50, self.observations() // S.OBS_PER_PHOTO)
 
     def _options(self, opts) -> Options:
-        return Options(**vars(opts), direct_max=self.direct_max)
+        return Options(**{**vars(opts), "eta": self.eta, "cg_max_iterations": self.cg_max_iterations},
+                       direct_max=0 if self.solver == "iterative" else self.direct_max)
 
     def peak_gb(self) -> float:
         return 0.0
@@ -97,6 +107,10 @@ class SlangAdjuster:
         chosen = sv.choose(photos, share)
         r, p, k = rot[photos], pos[photos], params[used]
         for opts, centre in stages:
+            # As the bundle chooses: camera parameters past direct_max take conjugate gradients.
+            size = 6 * len(photos) + k.size
+            iterative = self.solver == "iterative" or size > min(self.direct_max, MAX_DENSE)
+            self.solved_by = "conjugate gradients" if iterative else "dense Cholesky"
             if centre and lens and k.shape[1] == 8:
                 k = np.hstack([k, np.zeros((len(k), 4))])
             tracks = self.build(sv.scene(photos, chosen, r, p, k, cams), opts)
@@ -144,7 +158,8 @@ def run(job: dict, gpu: Gpu, say: Callable[[str], None] = S.say,
         sv = S.Survey(job)
     except SystemExit as error:
         raise RuntimeError(str(error)) from None
-    adjuster = SlangAdjuster(gpu, float(job.get("memory_gb", 0.0)), stopped)
+    adjuster = SlangAdjuster(gpu, float(job.get("memory_gb", 0.0)), stopped, job.get("solver", "direct"),
+                             int(job.get("cg_precision", 1)))
     try:
         return [S.run_group(sv, photos, adjuster, job, say) for photos in sv.groups]
     finally:

@@ -27,6 +27,7 @@ class Setting:
     maximum: float | None = None
     about: str = ""
     advanced: bool = False
+    slider: bool = False  # An int drawn as a slider from minimum to maximum, labelled by ``names``.
 
     @property
     def kind(self) -> str:

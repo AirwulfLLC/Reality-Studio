@@ -5,6 +5,15 @@ let timer = 0, visit = 0;
 let presets = null, tools = null, me = { user: "", permissions: [] };
 const can = what => me.permissions.includes(what);
 
+// An int setting as a slider, with the name of the chosen level beside it.
+function slider(s, value, set) {
+  const name = v => s.names[v - s.minimum] || String(v);
+  const shown = el("span", { class: "dim small" }, name(Number(value)));
+  const input = el("input", { type: "range", min: s.minimum, max: s.maximum, step: 1, value,
+    oninput: e => { shown.textContent = name(Number(e.target.value)); }, onchange: e => set(Number(e.target.value)) });
+  return el("div", {}, input, " ", shown);
+}
+
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -196,6 +205,7 @@ function stepForm(runOne) {
           const input = s.kind === "choice"
             ? el("select", { onchange: e => set(e.target.value) }, s.choices.map((c, i) => el("option", { value: c, selected: String(c) === String(value) }, s.names[i] || String(c))))
             : s.kind === "bool" ? el("input", { type: "checkbox", checked: value, onchange: e => set(e.target.checked) })
+              : s.slider ? slider(s, value, set)
               : el("input", { type: s.kind === "text" ? "text" : "number", step: s.kind === "float" ? "any" : "1", value, onchange: e => set(e.target.value) });
           return el("div", {}, el("label", {}, s.title), input, s.about ? el("div", { class: "dim small" }, s.about) : null);
         }));

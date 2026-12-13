@@ -554,3 +554,29 @@ def test_a_region_is_the_default_until_it_is_changed(tmp_path, monkeypatch):
     assert region.of(place, folder).half == pytest.approx(usual.half)
     (folder / "region.json").write_text('{"center": "nonsense"}')
     assert region.of(place, folder).half == pytest.approx(usual.half)
+
+
+def test_settings_written_with_a_bom_still_read(tmp_path, monkeypatch):
+    """PowerShell 5 writes UTF-8 with a BOM; reading must not fall back to the defaults."""
+    monkeypatch.setattr(config, "HOME", tmp_path)
+    (tmp_path / "settings.json").write_bytes(b'\xef\xbb\xbf{"region_points": 70, "gpu_api": "d3d12"}')
+    assert config.settings()["region_points"] == 70
+    assert config.gpu_api() == "d3d12"
+
+
+def test_an_unknown_gpu_api_falls_back_to_vulkan(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "HOME", tmp_path)
+    assert config.gpu_api() == "vulkan"
+    config.change(gpu_api="metal")
+    assert config.gpu_api() == "vulkan"
+
+
+def test_the_aligners_offer_the_solver_precision_as_a_slider():
+    from aertak.tools import tool
+    from engine.sfm.align import CG_PRECISION
+    for name in ("keystone", "global"):
+        s = next(x for x in tool(name).to_json()["settings"] if x["key"] == "cg_precision")
+        assert s["default"] == 1 and s["slider"] and s["kind"] == "int"
+        assert (s["minimum"], s["maximum"]) == (min(CG_PRECISION), max(CG_PRECISION))
+        assert len(s["names"]) == len(CG_PRECISION)
+    assert CG_PRECISION[1] == (0.1, 200)  # Fast is Keystone's own stopping rule.

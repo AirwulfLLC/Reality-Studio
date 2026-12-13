@@ -5,6 +5,13 @@ SETTINGS = (
     Setting("image_size", "Training photo size", 1600, minimum=800, maximum=6000, advanced=True,
             about="Longest side, in pixels, of the photos the model trains on."),
     Setting("video_stride", "Use every Nth video frame", 2, minimum=1, maximum=50, advanced=True),
+    Setting("cg_precision", "Large-survey solver precision", 1, minimum=1, maximum=3, advanced=True, slider=True,
+            names=("Fast", "Balanced", "Precise"),
+            about="Only for surveys too large to adjust in one exact solve (thousands of photos, or "
+                  "little GPU memory), which then solve iteratively. 1 (Fast, Keystone's setting) "
+                  "stops early: quickest, but a few weakly linked photos can be left metres off. "
+                  "3 solves more fully: about 1.5x the adjustment time, every photo where an exact "
+                  "solve puts it. 2 is in between. Smaller surveys are solved exactly either way."),
 )
 
 

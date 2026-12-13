@@ -256,7 +256,9 @@ def run_group(sv: Survey, photos: np.ndarray, gpu: Adjuster, job: dict,
         say(f"adjusting again with a simpler lens model ({error})")
         r, p, k, used, seen, err = gpu.adjust(sv, photos, rot, pos, sv.params, [(ROUGH, False), (FINE, False)], share)
     peak = f", {gpu.peak_gb():.1f} GB of GPU memory used" if gpu.peak_gb() > 0 else ""
-    say(f"adjusted in {time.time() - t:.1f} s: {int(seen.sum()):,} observations, {err:.2f} px{peak}")
+    by = getattr(gpu, "solved_by", "")
+    by = f", {by}" if by else ""
+    say(f"adjusted in {time.time() - t:.1f} s: {int(seen.sum()):,} observations, {err:.2f} px{peak}{by}")
     rot[photos], pos[photos] = r, p
     full = np.zeros((len(sv.params), k.shape[1]))
     full[used] = k
