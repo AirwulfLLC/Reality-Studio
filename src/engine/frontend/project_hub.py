@@ -239,7 +239,7 @@ class ProjectController:
             return False
         path = self.path
         if as_new or path is None:
-            chosen = self._ask_path("save", [("PERF-GS project", f"*{PROJECT_SUFFIX}")])
+            chosen = self._ask_path("save", [("Project", f"*{PROJECT_SUFFIX}")])
             if chosen is None:
                 return False
             path = project_path(chosen)
@@ -285,7 +285,7 @@ class ProjectController:
     def ask_open(self, path: Path | None = None) -> None:
         """Choose a project, confirming first if an unsaved model would be lost."""
         if path is None:
-            path = self._ask_path("open", [("PERF-GS project", f"*{PROJECT_SUFFIX}"),
+            path = self._ask_path("open", [("Project", f"*{PROJECT_SUFFIX}"),
                                            ("Gaussian model", "*.ply")])
             if path is None:
                 return

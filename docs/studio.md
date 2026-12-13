@@ -37,6 +37,14 @@ The buttons above the view choose what is shown, in Studio and in the browser:
   none, chosen at the top right). Its pictures come from the internet and are kept on this PC.
 - **Photos**: one at a time. Arrow keys or the strip below for another, scroll to zoom.
 
+**Big splats** (viewer tools) hides splats much larger than the model's typical one: haze, blobs and
+floaters. The slider sets how much larger, from 3 to 100 times; the default, 20, hides about one splat
+in 1,700 on a typical model, and works for small and large models alike. Only the view changes.
+
+On Studio's first page, **GPU API** chooses Vulkan or Direct3D 12 for every step. The alignment's
+advanced **Large-survey solver precision** (Fast, Balanced, Precise) matters only for surveys too large
+for an exact solve on the GPU: higher is slower and places weakly linked photos more exactly.
+
 Training again adds a model (GS 2, GS 3...) to the chunk and never replaces one.
 Older `.perfgs` projects and survey folders open with **Open...**.
 

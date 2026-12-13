@@ -82,9 +82,9 @@ class Project:
     @classmethod
     def from_json(cls, data: dict, base: Path) -> Project:
         if data.get("format") != PROJECT_FORMAT:
-            raise ValueError("not a PERF-GS project file")
+            raise ValueError("not a project file")
         if int(data.get("version", 0)) > PROJECT_VERSION:
-            raise ValueError(f"project version {data.get('version')} is newer than this PERF-GS")
+            raise ValueError(f"project version {data.get('version')} is newer than this program")
 
         def resolve(p: str) -> str:
             if not p:

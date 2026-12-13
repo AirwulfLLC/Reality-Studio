@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from engine.survey import keystone as K
+from engine.survey import aligner as K
 from engine.survey.engine import SurveyEngine, SurveyOptions
 from engine.survey.photos import Photo
 
@@ -44,25 +44,25 @@ def _engine(tmp_path, monkeypatch, refine):
     p = _photo()
     e.photos.photos, e.photos.look = {p.name: p}, {p.name: np.zeros(2)}
     e.frame = type("Frame", (), {"zone": 32})()
-    monkeypatch.setattr(e.keystone, "refine", refine)
+    monkeypatch.setattr(e.adjuster, "refine", refine)
     return e, log
 
 
-def test_keystone_is_the_default_aligner():
-    assert SurveyOptions().aligner == "keystone"
+def test_gps_is_the_default_aligner():
+    assert SurveyOptions().aligner == "gps"
     assert SurveyOptions().chunk_photos == 1000
 
 
-def test_a_failed_keystone_starts_from_the_matches_instead(tmp_path, monkeypatch):
+def test_a_failed_gps_alignment_starts_from_the_matches_instead(tmp_path, monkeypatch):
     def fail(*_a):
-        raise K.KeystoneError("out of memory")
+        raise K.AlignError("out of memory")
 
     e, log = _engine(tmp_path, monkeypatch, fail)
-    assert e._align_keystone(["a.jpg"], tmp_path / "sparse") is None
+    assert e._align_gps(["a.jpg"], tmp_path / "sparse") is None
     assert "starting from the matches" in log[-1]
 
 
-def test_a_rejected_keystone_model_leaves_nothing_behind(tmp_path, monkeypatch):
+def test_a_rejected_gps_model_leaves_nothing_behind(tmp_path, monkeypatch):
     e, _ = _engine(tmp_path, monkeypatch, lambda *_a: None)
 
     def place(_sparse):
@@ -71,7 +71,7 @@ def test_a_rejected_keystone_model_leaves_nothing_behind(tmp_path, monkeypatch):
         raise RuntimeError("the alignment does not agree with the photos' GPS")
 
     monkeypatch.setattr(e, "_place", place)
-    assert e._align_keystone(["a.jpg"], tmp_path / "sparse") is None
+    assert e._align_gps(["a.jpg"], tmp_path / "sparse") is None
     assert e.sites == [] and e.placed_names == []
 
 

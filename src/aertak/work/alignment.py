@@ -1,5 +1,5 @@
-"""Aligning a chunk's photos (GPU features and matches, then Keystone from the photos' poses or
-from the matches)."""
+"""Aligning a chunk's photos (GPU features and matches, then the GPU adjustment from the photos'
+poses or from the matches)."""
 from __future__ import annotations
 
 from pathlib import Path

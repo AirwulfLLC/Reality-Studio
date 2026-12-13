@@ -16,7 +16,7 @@ def _view(**values):
     return SimpleNamespace(**{**base, **values})
 
 
-def _survey(result=None, timings=None, aligner="keystone", stage="", **values):
+def _survey(result=None, timings=None, aligner="gps", stage="", **values):
     engine = SimpleNamespace(result=result or {}, timings=timings or {}, aligner=aligner, stage=stage)
     return SurveyStatus(engine, "photos", "out", **values)
 
@@ -60,7 +60,7 @@ def test_phases_name_what_does_the_work():
     rows = {stage: (tool, state) for stage, _, tool, state, _ in survey.phase_states()}
     assert rows["features"] == ("SIFT GPU", "done")
     assert rows["matching"] == ("SIFT GPU", "active")
-    assert rows["refining"] == ("Keystone GPU", "pending")
+    assert rows["refining"] == ("GPU", "pending")
     survey.engine.aligner = "global"
     assert dict((r[0], r[2]) for r in survey.phase_states())["mapping"] == "Matches + GPS"
 

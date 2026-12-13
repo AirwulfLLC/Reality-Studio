@@ -45,7 +45,8 @@ void binCount(
     uniform float3 clip_ax,
     uniform float3 clip_ay,
     uniform float3 clip_az,
-    uniform float3 clip_half)
+    uniform float3 clip_half,
+    uniform float max_log_scale)                       // larger splats are hidden (viewer only)
 {
     uint gid = dtid.x;
     if (gid >= max_splats) return;
@@ -102,6 +103,7 @@ void binCount(
         float3 local = float3(dot(d, clip_ax), dot(d, clip_ay), dot(d, clip_az));
         if (any(abs(local) > clip_half)) return;
     }
+    if (max(g.log_scale.x, max(g.log_scale.y, g.log_scale.z)) > max_log_scale) return;
 
     // bin_emit replays this exact walk, so its pairs match the scanned offsets.
     SplatTiles tiles;

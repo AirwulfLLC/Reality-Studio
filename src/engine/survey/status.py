@@ -18,7 +18,7 @@ PHASES = (
     ("features", "Find features", "SIFT GPU"),
     ("matching", "Match the photos", "SIFT GPU"),
     ("mapping", "Starting positions", "GPS + gimbal"),
-    ("refining", "Adjust the cameras", "Keystone GPU"),
+    ("refining", "Adjust the cameras", "GPU"),
     ("placing", "Place on the map", "GPS"),
     ("undistorting", "Undistort the photos", "CPU"),
     ("tiling", "Split into tiles", "CPU"),

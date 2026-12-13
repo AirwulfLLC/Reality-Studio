@@ -743,7 +743,7 @@ class StudioPanels:
             if not of:
                 continue
             s = given.get(step)
-            name = s["tool"] if s else next((t["name"] for t in of if t["name"] in ("keystone", "perfgs")),
+            name = s["tool"] if s else next((t["name"] for t in of if t["name"] in ("gps", "perfgs")),
                                             of[0]["name"])
             self.steps[step] = {"on": s is not None, "tool": name,
                                 "settings": {**{x["key"]: x["default"] for x in tools[name]["settings"]},
@@ -976,7 +976,7 @@ class StudioPanels:
     def _phases(self, st, s: dict) -> None:
         from engine.survey.status import phases
         done = s.get("timings") or {}
-        for stage, title, _ in phases(s.get("aligner", "keystone")):
+        for stage, title, _ in phases(s.get("aligner", "gps")):
             if stage in done:
                 st._dim(f"    {title}: {clock(done[stage])}", wrap=False)
             elif stage == s.get("stage"):

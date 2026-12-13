@@ -106,6 +106,9 @@ class MapState:
         self.size = float(data.get("size", 260.0))
 
 
+BIG_RATIO = 20.0  # Hides about 0.06 % of the splats of a typical survey model, of any size.
+
+
 class Workspace:
     def __init__(self, rig, *, read_means: Callable[[], np.ndarray | None] | None = None,
                  invalidate: Callable[[], None] = lambda: None,
@@ -117,6 +120,9 @@ class Workspace:
         self.clip = ClipBox()
         self.gizmo = ClipGizmo(self.clip)
         self.clip_edit = True
+        # Hide splats more than big_ratio times the model's median size (floaters, blobs).
+        self.hide_big = False
+        self.big_ratio = BIG_RATIO
         # The owner of the reconstruction region the clip box stands for, with a reset().
         self.region = None
         self.refine = RefineOptions()

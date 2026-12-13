@@ -1,8 +1,7 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""Turn a folder of images into a COLMAP dataset ``load_colmap`` can open, on the GPU without
-CUDA or COLMAP: SIFT features and matches (:mod:`engine.sfm.correspondences`), starting poses
-from the matches alone (:mod:`engine.sfm.mapper`), Keystone's rounds (:mod:`engine.sfm.align`),
+"""Turn a folder of images into a COLMAP dataset ``load_colmap`` can open, on the GPU: SIFT features and matches (:mod:`engine.sfm.correspondences`), starting poses
+from the matches alone (:mod:`engine.sfm.mapper`), the refinement rounds (:mod:`engine.sfm.align`),
 then undistortion to pinhole (:mod:`engine.sfm.undistort`). Source images are never modified."""
 from __future__ import annotations
 
@@ -83,7 +82,7 @@ def reconstruct(dataset_dir: str | Path, out_dir: str | Path, matcher: str = "ex
     from engine.sfm.correspondences import Correspondences
     from engine.sfm.gpu import Gpu
     from engine.sfm.undistort import undistort_model
-    from engine.survey.keystone import Keystone, KeystoneError
+    from engine.survey.aligner import AlignError, Aligner
 
     out, dataset = Path(out_dir), Path(dataset_dir)
     if classify_dataset(out) == "colmap":
@@ -117,13 +116,13 @@ def reconstruct(dataset_dir: str | Path, out_dir: str | Path, matcher: str = "ex
         found.match(pairs_for(names, matcher))
         found.close()
         progress("[stage] mapping")
-        keystone = Keystone(work, images, database, progress)
-        keystone.gpu = gpu
+        aligner = Aligner(work, images, database, progress)
+        aligner.gpu = gpu
         try:
-            got, rots, centres = keystone.start_from_matches(names)
+            got, rots, centres = aligner.start_from_matches(names)
             progress(f"[recon] {len(got)} of {len(names)} images joined by the matches")
-            keystone.refine(got, rots, centres, _looks(centres), sparse)
-        except (KeystoneError, RuntimeError) as error:
+            aligner.refine(got, rots, centres, _looks(centres), sparse)
+        except (AlignError, RuntimeError) as error:
             progress(f"[recon] mapping failed: {error}")
             return None
     finally:

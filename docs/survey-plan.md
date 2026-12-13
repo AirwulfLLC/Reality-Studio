@@ -10,7 +10,7 @@ photos ─► read GPS/XMP ─► site frame (UTM) ─► working copies ─► 
                                                                    │
           pairs from GPS look points (+ video neighbours) ─► matching (GPU)
                                                                    │
-                       Keystone: poses from GPS + gimbal ─► bundle adjustment (GPU)
+                       poses from GPS + gimbal ─► bundle adjustment (GPU)
                        (start from the matches when it cannot run)
                                                                    │
               one model per site ─► robust GPS fit (RANSAC) ─► undistort + merge
@@ -35,9 +35,10 @@ photos ─► read GPS/XMP ─► site frame (UTM) ─► working copies ─► 
    database: SIFT, 6,000 features per photo and never more than 9,000 (whole detail levels are
    kept, as COLMAP's SiftGPU does, so busy photos overshoot 6,000), then cross-checked matches
    and their two-view geometry for the chosen pairs.
-6. **Keystone** (default): starts from the photos' GPS and gimbal and adjusts poses, lenses and
+6. **GPS-guided adjustment** (default): starts from the photos' GPS and gimbal and adjusts poses, lenses and
    points on the GPU. Short of GPU memory it uses fewer feature tracks; above 1,000 photos it
-   works in overlapping chunks. campogalliano (928 photos): 43 s against 400 s for COLMAP.
+   works in overlapping chunks. campogalliano (928 photos): 67 s from the photos to the
+   undistorted scene ([details](alignment.md)).
    `--survey-aligner global`, missing gimbal angles or a failure start instead from rotations
    averaged over the matched pairs and the GPS positions (`engine.sfm.mapper`), then the same
    rounds.

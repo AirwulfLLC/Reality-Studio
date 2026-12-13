@@ -404,12 +404,12 @@ class WorkflowUI:
     def _aligner_choice(self) -> None:
         from imgui_bundle import imgui
         ws = self.ws
-        chosen = "global" if ws.survey_aligner in ("global", "colmap") else "keystone"
+        chosen = "global" if ws.survey_aligner in ("global", "colmap") else "gps"
         imgui.align_text_to_frame_padding()
         imgui.text_unformatted("Method")
         for value, label, tip in (
-                ("keystone", "Keystone", "Default. Finds and matches features, then adjusts the "
-                 "cameras from the photos' GPS and angles, all on the GPU (any GPU, no CUDA). "
+                ("gps", "From GPS", "Default. Finds and matches features, then adjusts the "
+                 "cameras from the photos' GPS and angles, all on the GPU. "
                  "Starts from the matches when the photos do not record the camera's angles."),
                 ("global", "From the matches", "Starts from the matches and GPS alone; for photos "
                  "whose recorded angles are wrong.")):

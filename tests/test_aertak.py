@@ -135,7 +135,7 @@ def test_presets_use_known_tools(home):
     for preset in presets().values():
         assert clean_steps(preset["steps"])
     with pytest.raises(ValueError):
-        clean_steps([{"tool": "ortho"}, {"tool": "keystone"}])
+        clean_steps([{"tool": "ortho"}, {"tool": "gps"}])
     with pytest.raises(ValueError):
         clean_steps([{"tool": "perfgs", "settings": {"quality": "nonsense"}}])
 
@@ -574,9 +574,24 @@ def test_an_unknown_gpu_api_falls_back_to_vulkan(tmp_path, monkeypatch):
 def test_the_aligners_offer_the_solver_precision_as_a_slider():
     from aertak.tools import tool
     from engine.sfm.align import CG_PRECISION
-    for name in ("keystone", "global"):
+    for name in ("gps", "global"):
         s = next(x for x in tool(name).to_json()["settings"] if x["key"] == "cg_precision")
         assert s["default"] == 1 and s["slider"] and s["kind"] == "int"
         assert (s["minimum"], s["maximum"]) == (min(CG_PRECISION), max(CG_PRECISION))
         assert len(s["names"]) == len(CG_PRECISION)
-    assert CG_PRECISION[1] == (0.1, 200)  # Fast is Keystone's own stopping rule.
+    assert CG_PRECISION[1] == (0.1, 200)
+
+
+def test_older_projects_tool_names_still_run():
+    from aertak.tools import tool
+    assert tool("keystone").name == "gps"
+    assert tool("colmap").name == "global"
+
+
+def test_studio_opens_a_project_named_on_its_command_line(tmp_path):
+    from aertak.studio import _path_argument
+    project = tmp_path / "site.aertak"
+    project.write_text("{}")
+    assert _path_argument([str(project), "--backend", "d3d12"]) == (str(project.resolve()), ["--backend", "d3d12"])
+    assert _path_argument(["--backend", "d3d12"]) == ("", ["--backend", "d3d12"])
+    assert _path_argument(["--out", str(tmp_path)]) == ("", ["--out", str(tmp_path)])

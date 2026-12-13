@@ -4,10 +4,10 @@
 
 All photos are aligned together in one pass: working copies at the feature size, SIFT features
 and matching of the pairs chosen from the photos' GPS look points (:mod:`engine.survey.pairs`)
-on the GPU (:mod:`engine.sfm.correspondences`, into COLMAP's database), then Keystone's GPU
-adjustment from the photos' own poses (:mod:`engine.survey.keystone`), or from poses found from the
+on the GPU (:mod:`engine.sfm.correspondences`, into COLMAP's database), then the GPU
+adjustment from the photos' own poses (:mod:`engine.survey.aligner`), or from poses found from the
 matches alone (:mod:`engine.sfm.mapper`) where the photos lack them. Undistortion is
-:mod:`engine.sfm.undistort`. The GPU work is Slang on Vulkan or D3D12: no CUDA, no COLMAP. When the photos
+:mod:`engine.sfm.undistort`. The GPU work is Slang on Vulkan or D3D12. When the photos
 cover separate sites there is one model per site; each is placed in the site frame
 by its GPS (:mod:`engine.survey.align`) and they are merged into one scene."""
 from __future__ import annotations
@@ -30,7 +30,7 @@ from engine.sfm.gpu import Gpu
 from engine.sfm.undistort import undistort_model
 from engine.survey import align as A
 from engine.survey import colmap_io as io
-from engine.survey import keystone as K
+from engine.survey import aligner as K
 from engine.survey.frame import SiteFrame
 from engine.survey.pairs import PhotoSet
 from engine.survey.photos import labelled, list_photos, read_photo
@@ -38,9 +38,9 @@ from engine.survey.photos import labelled, list_photos, read_photo
 Log = Callable[[str], None]
 
 def aligner_of(name: str) -> str:
-    """``keystone`` (from the photos' GPS and gimbal) or ``global`` (from the matches alone);
-    ``colmap`` is the older name of ``global``."""
-    return "global" if name in ("global", "colmap") else "keystone"
+    """``gps`` (from the photos' GPS and gimbal) or ``global`` (from the matches alone); older
+    projects call them ``keystone`` and ``colmap``."""
+    return "global" if name in ("global", "colmap") else "gps"
 
 
 STAGES = ("reading photos", "preparing photos", "features", "matching", "mapping",
@@ -52,7 +52,7 @@ MIN_MODEL = 8
 class SurveyOptions:
     image_size: int = 1600
     video_stride: int = 2
-    aligner: str = "keystone"
+    aligner: str = "gps"
     chunk_photos: int = K.CHUNK_PHOTOS
     memory_gb: float = 0.0
     cg_precision: int = 1  # engine.sfm.align.CG_PRECISION
@@ -75,7 +75,7 @@ class SurveyEngine(threading.Thread):
         self.images = keep / "images"
         self.scene = self.work / "scene"
         self.database = keep / "database.db"
-        self.keystone = K.Keystone(self.work, self.images, self.database, self.log,
+        self.adjuster = K.Aligner(self.work, self.images, self.database, self.log,
                                    options.chunk_photos, options.memory_gb, options.backend,
                                    options.cg_precision)
         self.photos = PhotoSet(video_stride=options.video_stride)
@@ -115,7 +115,7 @@ class SurveyEngine(threading.Thread):
 
     def stop(self) -> None:
         self._cancel.set()
-        self.keystone.stop()
+        self.adjuster.stop()
 
     def run(self) -> None:
         try:
@@ -140,11 +140,11 @@ class SurveyEngine(threading.Thread):
         return out
 
     def _run(self) -> None:
-        gpu = self.keystone.gpu = Gpu.create(self.opts.backend)
+        gpu = self.adjuster.gpu = Gpu.create(self.opts.backend)
         try:
             self._align(gpu)
         finally:
-            self.keystone.gpu = None
+            self.adjuster.gpu = None
             gpu.close()
 
     def _align(self, gpu: Gpu) -> None:
@@ -171,7 +171,7 @@ class SurveyEngine(threading.Thread):
         found.close()
         sparse = self.work / "sparse"
         shutil.rmtree(sparse, ignore_errors=True)
-        models = self._align_keystone(names, sparse) if self.aligner == "keystone" else None
+        models = self._align_gps(names, sparse) if self.aligner == "gps" else None
         if models is None:
             self.aligner = "global"
             models = self._align_global(names, sparse)
@@ -217,8 +217,8 @@ class SurveyEngine(threading.Thread):
         if done.returncode != 0:
             raise RuntimeError(f"preparing the photos failed: {done.stderr.strip()[-400:]}")
 
-    def _align_keystone(self, names: list[str], sparse: Path):
-        """The placed models from Keystone; None to start from the matches instead."""
+    def _align_gps(self, names: list[str], sparse: Path):
+        """The placed models from the photos' poses; None to start from the matches instead."""
         photos = [self.photos.photos[n] for n in names]
         if not K.can_start(photos):
             self.log("some photos do not record where the camera looked: starting from the matches")
@@ -226,12 +226,12 @@ class SurveyEngine(threading.Thread):
         try:
             rots, centres = self._step("mapping", lambda: K.start_poses(photos, self.frame.zone))
             looks = np.array([self.photos.look[n] for n in names])
-            self._step("refining", lambda: self.keystone.refine(names, rots, centres, looks, sparse))
+            self._step("refining", lambda: self.adjuster.refine(names, rots, centres, looks, sparse))
             return self._step("placing", lambda: self._place(sparse))
         except (RuntimeError, OSError, ValueError, KeyError) as error:
             if self._cancel.is_set():
                 raise
-            self.log(f"Keystone could not align these photos from their poses ({error}): "
+            self.log(f"could not align these photos from their poses ({error}): "
                      "starting from the matches")
             self.sites, self.placed_names = [], []
             self.eyes, self.dirs = np.zeros((0, 3)), np.zeros((0, 3))
@@ -241,11 +241,11 @@ class SurveyEngine(threading.Thread):
 
     def _align_global(self, names: list[str], sparse: Path):
         """The placed models from poses found from the matches alone: rotations averaged over the
-        pairs and turned into the GPS frame, positions from GPS, then Keystone's rounds."""
+        pairs and turned into the GPS frame, positions from GPS, then the refinement rounds."""
         gps = {n: self.photos.photos[n].xyz for n in names}
-        got, rots, centres = self._step("mapping", lambda: self.keystone.start_from_matches(names, gps))
+        got, rots, centres = self._step("mapping", lambda: self.adjuster.start_from_matches(names, gps))
         looks = np.array([self.photos.look[n] for n in got])
-        self._step("refining", lambda: self.keystone.refine(got, rots, centres, looks, sparse))
+        self._step("refining", lambda: self.adjuster.refine(got, rots, centres, looks, sparse))
         return self._step("placing", lambda: self._place(sparse))
 
     def _place(self, sparse: Path) -> list[tuple[Path, A.Fit]]:
@@ -372,7 +372,7 @@ class EngineProcess:
         e.photo_count, e.used, e.pair_count = result["photos"], result["used"], result["pairs"]
         e.looks, e.dirs, e.site_of, e.eyes = looks, dirs, site_of, eyes
         e.aligner = aligner_of(result.get("aligner") or (
-            "global" if e.timings.get("mapping", 0.0) > 2.0 else "keystone"))
+            "global" if e.timings.get("mapping", 0.0) > 2.0 else "gps"))
         e.done.set()
         return e
 

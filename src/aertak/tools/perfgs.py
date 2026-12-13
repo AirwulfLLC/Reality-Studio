@@ -1,4 +1,4 @@
-"""PERF-GS: trains the Gaussian splats."""
+"""Trains the Gaussian splats."""
 from aertak.tools.base import TRAIN, Setting, Tool
 
 
@@ -8,7 +8,7 @@ def _run(job) -> None:
 
 
 TOOL = Tool(
-    name="perfgs", title="PERF-GS", step=TRAIN, run=_run,
+    name="perfgs", title="Gaussian splatting", step=TRAIN, run=_run,
     about="Trains the Gaussian splat model, in tiles when there are more than 250 photos.",
     licence="BSD-3-Clause (Electronic Arts). The ultrafast quality uses NVIDIA's noise file, "
             "for non-commercial use, unless the free pattern is turned on.",

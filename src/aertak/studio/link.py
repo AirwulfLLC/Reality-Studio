@@ -250,10 +250,17 @@ class StudioLink:
             return
         self.runs, self.projects = found["runs"], found["projects"]
         self.connected, self.problem = True, ""
+        self._open_at_start()
         if wanted and wanted == self.project_id:
             self.project = found["project"]
             self._follow_runs(found["project"])
             self._read_log(found["log"])
+
+    def _open_at_start(self) -> None:
+        import aertak.studio as studio
+        path, studio.OPEN_AT_START = studio.OPEN_AT_START, ""
+        if path:
+            self.open_path(path)
 
     def _watch(self) -> str:
         """The run to ask for previews of the model it trains, now and then."""
@@ -444,7 +451,7 @@ class StudioLink:
         def ask(_client):
             from engine.frontend.project_hub import _dialog
             chosen = self.hub.app._viewer.call_on_main_thread(lambda: _dialog("open", [
-                ("Project", "*.aertak"), ("PERF-GS project", "*.perfgs"), ("Gaussian model", "*.ply")]))
+                ("Project", "*.aertak"), ("Older project", "*.perfgs"), ("Gaussian model", "*.ply")]))
             if chosen:
                 self.open_path(str(chosen))
         self.ask(ask)

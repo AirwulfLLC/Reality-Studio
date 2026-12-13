@@ -1,10 +1,8 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""Keystone (github.com/sithu31296/keystone, MIT) as the survey's aligner: the photos' GPS and
-gimbal angles give a rough start, and a GPU adjustment over the matches does the rest.
-
-The adjustment is :mod:`engine.sfm.align`, Keystone ported to Slang: in process, on Vulkan or
-D3D12, for any number of photos, without PyTorch or CUDA."""
+"""The survey's aligner: the photos' GPS and gimbal angles (or poses found from the matches)
+give a rough start, and the GPU adjustment of :mod:`engine.sfm.align` over the matches does the
+rest, on Vulkan or D3D12, for any number of photos."""
 from __future__ import annotations
 
 import math
@@ -26,7 +24,7 @@ OPENCV, FULL_OPENCV = 4, 6
 LOGGED = r"(adjust|chunk|not enough|[\d,]+ (photos|points))"
 
 
-class KeystoneError(RuntimeError):
+class AlignError(RuntimeError):
     pass
 
 
@@ -52,7 +50,7 @@ def start_poses(photos: list[Photo], zone: int) -> tuple[np.ndarray, np.ndarray]
     return np.array(rots), np.array(centres, dtype=float)
 
 
-class Keystone:
+class Aligner:
     def __init__(self, work: Path, images: Path, database: Path, log: Callable[[str], None],
                  chunk_photos: int = CHUNK_PHOTOS, memory_gb: float = 0.0, backend: str = "vulkan",
                  cg_precision: int = 1) -> None:
@@ -70,7 +68,7 @@ class Keystone:
         alone (:mod:`engine.sfm.mapper`); centres from ``gps`` when given."""
         from engine.sfm import mapper
         from engine.sfm import survey as S
-        out = self.work / "keystone_start"
+        out = self.work / "start"
         out.mkdir(parents=True, exist_ok=True)
         n = len(names)
         np.savez(out / "start.npz", names=np.array(names), rotations=np.tile(np.eye(3), (n, 1, 1)),
@@ -78,19 +76,19 @@ class Keystone:
         try:
             sv = S.Survey({"start": str(out / "start.npz"), "database": str(self.database)})
         except SystemExit as error:
-            raise KeystoneError(str(error)) from None
+            raise AlignError(str(error)) from None
         where = None if gps is None else np.array([gps[name] for name in sv.names], float)
         rot, pos, ok = mapper.start(sv, where, self.log, self._stop.is_set)
         shutil.rmtree(out, ignore_errors=True)
         if ok.sum() < 3:
-            raise KeystoneError("the matches do not join enough photos")
+            raise AlignError("the matches do not join enough photos")
         return [name for name, k in zip(sv.names, ok) if k], rot[ok], pos[ok]
 
     def refine(self, names: list[str], rotations, centres, looks, sparse: Path) -> None:
         """Adjust the photos from these poses; one COLMAP model per separate site in ``sparse``,
         the biggest first."""
         self._stop.clear()
-        out = self.work / "keystone"
+        out = self.work / "adjust"
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True)
         np.savez(out / "start.npz", names=np.array(names), rotations=rotations, centres=centres,
@@ -101,13 +99,13 @@ class Keystone:
         try:
             models = self._slang(job)
         except NotImplementedError as error:
-            raise KeystoneError(str(error)) from None
+            raise AlignError(str(error)) from None
         ids = {n: i + 1 for i, n in enumerate(names)}
         shutil.rmtree(sparse, ignore_errors=True)
         for k, z in enumerate(models):
             error = float(z["error"])
             if not error <= MAX_ERROR:
-                raise KeystoneError(f"the photos do not fit together ({error:.1f} px)")
+                raise AlignError(f"the photos do not fit together ({error:.1f} px)")
             cams = [(c + 1, FULL_OPENCV if len(p) == 12 else OPENCV, w, h, tuple(p)) for c, (p, (w, h))
                     in enumerate(zip(np.asarray(z["params"]).tolist(), np.asarray(z["sizes"]).tolist()))]
             got = [str(n) for n in z["names"]]
@@ -128,7 +126,7 @@ class Keystone:
                 gpu.close()
 
     def _run(self, align, job: dict, gpu: Gpu) -> list[dict]:
-        with (self.work / "keystone.log").open("a", encoding="utf-8") as f:
+        with (self.work / "adjust.log").open("a", encoding="utf-8") as f:
             def say(line: str) -> None:
                 f.write(line + "\n")
                 f.flush()

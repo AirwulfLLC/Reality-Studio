@@ -9,7 +9,7 @@ def _p(title: str, about: str, *steps) -> dict:
     return {"title": title, "about": about, "steps": [{"tool": t, "settings": s} for t, s in steps]}
 
 
-ALIGN = ("keystone", {})
+ALIGN = ("gps", {})
 BUILT_IN = {
     "fast-ortho": _p("Fast ortho", "Orthophoto, quickly.",
                      ALIGN, ("perfgs", {"quality": "ultrafast"}), ("ortho", {})),

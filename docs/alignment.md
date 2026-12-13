@@ -1,0 +1,92 @@
+# GPU alignment
+
+Photos to aligned cameras entirely on the GPU, in Slang over Vulkan or Direct3D 12: any recent
+NVIDIA, AMD or Intel GPU, no CUDA. Code: `src/engine/sfm` and `shaders/sfm`; the survey around it
+is `src/engine/survey`.
+
+| Part | Where |
+|---|---|
+| SIFT features | `shaders/sfm/sift.slang`, `src/engine/sfm/features.py` |
+| matching and geometric verification | `shaders/sfm/match.slang`, `src/engine/sfm/matching.py` |
+| match database (COLMAP format) | `src/engine/sfm/database.py`, `correspondences.py` |
+| start from GPS and gimbal angles | `src/engine/survey/aligner.py` |
+| start from the matches alone | `src/engine/sfm/mapper.py` |
+| cameras, residuals, Jacobians | `shaders/sfm/camera.slang`, `src/engine/sfm/state.py` |
+| triangulation and tracks | `shaders/sfm/triangulate.slang`, `tracks.slang`, `src/engine/sfm/tracks.py` |
+| bundle adjustment | `shaders/sfm/bundle.slang`, `src/engine/sfm/bundle.py` |
+| refinement rounds, large surveys | `src/engine/sfm/refine.py`, `survey.py`, `align.py` |
+| undistortion | `src/engine/sfm/undistort.py` |
+
+`src/engine/sfm/reference.py` is a float64 numpy version of the camera models, used by the tests.
+
+## Features and matches
+
+- SIFT: image doubled, 3 levels per octave, σ 1.6, up to two orientations, 128-byte L1-root
+  descriptors; whole levels from the coarsest until 6,000 features, at most 9,000. The pyramid,
+  detection and descriptors stay on the GPU; descriptors stay there for matching.
+- Matching: brute force on 8-bit dot products, ratio 0.8, cross-check. Each pair is verified by
+  RANSAC on the fundamental matrix and a homography (adaptive trials, 4 px), seeded by the pair,
+  so results repeat exactly whatever the batching.
+- Pairs come from the photos' GPS look points (and video neighbours), not from all pairs.
+- Any number of photos: at most 2 GiB of descriptors stay on the GPU; the rest is reloaded from
+  the database when a pair needs it. The database grows: photos and pairs already done are kept.
+
+## Start
+
+With GPS and gimbal angles (DJI XMP), each photo starts where it says it was and looked. Without
+them, or if that start fails, `mapper.py` finds one from the matches: relative poses per pair,
+rotations averaged over the pair graph (spanning tree, then reweighted least squares), centres from
+GPS, or without GPS from the tracks (LiGT). The rounds only use pixel and angle thresholds, so a
+rough start converges.
+
+## Refinement
+
+Rounds of triangulation, track completion and merging, filtering and bundle adjustment, on a share
+of the tracks chosen to fit the GPU's free memory, then every point triangulated at the end.
+
+- Per-observation work in float32, with points and centres stored as float pairs about the cameras'
+  mean, so precision holds at any distance; the camera system in float64 where the GPU has it.
+- Levenberg–Marquardt on the Schur complement. Up to `direct_max` camera parameters (from free
+  memory, about 13k on 24 GB) it is solved exactly (dense Cholesky). Above, by conjugate gradients
+  on the implicit Schur complement with a block-Jacobi preconditioner: memory grows with the
+  observations, not with the square of the photos.
+- Surveys past `chunk_photos` photos are adjusted whole on few tracks, then in overlapping chunks
+  on many, each laid back onto the whole by the photos they share.
+
+The **Large-survey solver precision** setting (alignment step, advanced) sets how far the
+conjugate gradients solve each step: Fast (relative residual 0.1, at most 200 iterations) is the
+default; Balanced and Precise solve further and take longer. Surveys small enough for the exact
+solve are not affected.
+
+## Undistortion
+
+The same pinhole camera as COLMAP's undistorter (largest view with no blank pixels), with a remap
+table per camera, run in threads; JPEG quality 98.
+
+## Results
+
+RTX 4090, through the Aertak service, photos from DJI drones.
+
+Charlie (88 photos), Balanced preset:
+
+| | Vulkan | Direct3D 12 |
+|---|---|---|
+| alignment | 8.6 s | 8.3 s |
+| of which features, matching | 2.3 s, 1.7 s | 1.8 s, 1.4 s |
+| photos aligned | 88 / 88 | 88 / 88 |
+| reprojection error | 0.70 px | 0.70 px |
+| whole preset (align, train, orthophoto, DSM) | 50.8 s | 47.9 s |
+
+Campogalliano (928 photos, five areas), alignment only, Direct3D 12: 67 s in all (features 15 s,
+matching 12 s, adjustment 26 s, undistortion 4 s), 928 / 928 photos, 0.55 px adjusted, 414,827
+points, 4.5 GB peak GPU memory for the whole card. Against a Metashape alignment of the same
+photos, after a similarity fit per area, camera centres agree to 0.11–0.17 m (median).
+
+| solver | adjustment | photos in the GPS fit | worst photo vs exact |
+|---|---|---|---|
+| exact (dense) | 19 s | 928 | |
+| conjugate gradients, Fast | 35 s | 926 | 6.6 m |
+| conjugate gradients, Precise | 53 s | 928 | 0.33 m |
+
+The exact solve is chosen whenever it fits in memory, so on this GPU the 928 photos took it; the
+rows below it force the iterative solve, which larger surveys or smaller GPUs need.

@@ -9,7 +9,6 @@ runtime/
 build/
 dist/
 outputs/
-.recon-tools/
 .stbn/
 *.ngfx-gputrace
 *.ply

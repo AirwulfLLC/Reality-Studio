@@ -274,6 +274,7 @@ def _model_changed(viewer) -> None:
     workspace = getattr(viewer, "workspace", None)
     if workspace is not None:
         workspace.model_changed()
+    viewer._big_median = None
 
 
 def _recent_projects() -> list[str]:
@@ -627,6 +628,21 @@ class Viewer:
         self.invalidate_scene()
 
 
+    def _big_limit(self) -> float | None:
+        """The largest log scale drawn while big splats are hidden: big_ratio times the model's
+        median splat size, sampled again at most once a second while the splats change."""
+        ws = self.workspace
+        if not ws.hide_big or self._pipeline is None:
+            return None
+        key, now = int(getattr(self, "_splat_count", 0) or 0), time.monotonic()
+        if getattr(self, "_big_median", None) is None or (
+                key != getattr(self, "_big_key", -1) and now - getattr(self, "_big_at", 0.0) > 1.0):
+            self._big_median = self._pipeline.rasterizer.median_log_scale()
+            self._big_key, self._big_at = key, now
+        if self._big_median is None:
+            return None
+        return self._big_median + math.log(max(1.0, float(ws.big_ratio)))
+
     def _shown_count(self) -> int:
         """Splats to draw at full detail: all of them, less the floaters when they are hidden."""
         n = int(getattr(self, "_splat_count", 0) or 0)
@@ -767,6 +783,7 @@ class Viewer:
             with self.runtime.queue_scope():
                 self._pipeline.rasterizer.set_frame_size(int(width), int(height))
                 self._pipeline.rasterizer.clip_box = ws.clip.raster(ws.vertical())
+                self._pipeline.rasterizer.max_log_scale = self._big_limit()
                 counter = self._pipeline.buffers.primitive.active_count.storage
                 shown = self._shown_count()
                 if shown < self._splat_count:
@@ -1535,6 +1552,7 @@ class Viewer:
                     ws = self.workspace
                     clip_box = ws.clip.raster(ws.vertical())
                     self._pipeline.rasterizer.clip_box = clip_box
+                    self._pipeline.rasterizer.max_log_scale = self._big_limit()
                     lod = self._lod_count(moving, camera)
                     self._drawn_splats = self._splat_count if lod is None else lod
                     counter = self._pipeline.buffers.primitive.active_count.storage

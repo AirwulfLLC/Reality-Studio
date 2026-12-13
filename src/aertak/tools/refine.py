@@ -1,4 +1,4 @@
-"""Detail refinement: PERF-GS continued on sharper photos."""
+"""Detail refinement: training continued on sharper photos."""
 from aertak.tools.base import REFINE, Setting, Tool
 
 
@@ -8,7 +8,7 @@ def _run(job) -> None:
 
 
 TOOL = Tool(
-    name="refine", title="PERF-GS refinement", step=REFINE, run=_run,
+    name="refine", title="Detail refinement", step=REFINE, run=_run,
     about="Continues a trained model on sharper copies of the original photos.",
     licence="BSD-3-Clause (Electronic Arts)", gpu_gb=lambda facts: 14.0,
     settings=(

@@ -1,9 +1,8 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""Keystone's alignment of a survey: its photos and tracks, the choice of tracks, the chunks of
-large surveys and the steps of one group, around any ``Adjuster`` (``engine.sfm.align``'s; the
-reference ``scripts/sfm/keystone_worker.py`` loads this file too, so it imports only numpy,
-scipy and OpenCV).
+"""The alignment of a survey: its photos and tracks, the choice of tracks, the chunks of large
+surveys and the steps of one group, around any ``Adjuster`` (``engine.sfm.align``'s). It imports
+only numpy, scipy and OpenCV.
 
 A survey that fits is adjusted in one go, on a share of its feature tracks. A larger one (past
 ``chunk_photos`` photos) is first adjusted whole on as few tracks as fit, which fixes its shape

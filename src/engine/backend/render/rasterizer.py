@@ -44,6 +44,7 @@ class Rasterizer(ComputePass):
         "forward": ("rasterize/tile_binned/forward.slang", "forwardRasterize"),
     }
     SH_KERNELS = {"sh_forward": ("rasterize/tile_binned/sh_forward.slang", "shForward")}
+    SIZE_KERNELS = {"sample_splat_sizes": ("rasterize/splat_sizes.slang", "sampleSplatSizes")}
     CULL_KERNELS = {
         "build_cluster_aabb": ("rasterize/cluster_cull.slang", "buildClusterAABB"),
         "cull_clusters_frustum": ("rasterize/cluster_cull.slang", "cullClustersFrustum"),
@@ -55,7 +56,7 @@ class Rasterizer(ComputePass):
                  scan: PrefixScan, sort: RadixSort, config: RasterConfig,
                  width: int, height: int, num_tiles_x: int, num_tiles_y: int,
                  capacity: int) -> None:
-        extra = []
+        extra = [self.SIZE_KERNELS]
         if sh is not None:
             extra.append(self.SH_KERNELS)
         if config.cluster_cull:
@@ -70,6 +71,7 @@ class Rasterizer(ComputePass):
         self.config = config
         self.natural_vignetting: float = 0.0  # Existing False/True map to flat/full strength.
         self.clip_box: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+        self.max_log_scale: float | None = None  # The viewer hides splats larger than this.
         self.width = width
         self.height = height
         self.num_tiles_x = num_tiles_x
@@ -83,6 +85,7 @@ class Rasterizer(ComputePass):
             label="camera_data",
         )
         self.sorted_values = sort.resources.values
+        self._size_samples: spy.Buffer | None = None
 
     def _clip_kwargs(self) -> dict:
         """bin_count's clip-box uniforms; a disabled box costs one branch per splat."""
@@ -95,6 +98,30 @@ class Rasterizer(ComputePass):
         f3 = lambda v: spy.float3(*(float(c) for c in np.asarray(v).reshape(3)))  # noqa: E731
         return dict(clip_enabled=1, clip_center=f3(center), clip_ax=f3(axes[0]),
                     clip_ay=f3(axes[1]), clip_az=f3(axes[2]), clip_half=f3(half))
+
+    def _size_limit(self) -> float:
+        return 3.0e38 if self.max_log_scale is None else float(self.max_log_scale)
+
+    def median_log_scale(self, samples: int = 65536) -> float | None:
+        """Median of the largest log scale of evenly spaced live splats; None with no splats."""
+        primitive = self._primitive
+        capacity = int(self._capacity)
+        if self._size_samples is None or self._size_samples.size < samples * 4:
+            self._size_samples = self.camera_buffer.device.create_buffer(
+                size=samples * 4, usage=spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access,
+                label="splat_size_samples")
+        # Its own submission, apart from any frame being recorded, waited for at once.
+        runtime = self._commands.runtime
+        batch = runtime.command_batch("sample_splat_sizes")
+        batch.dispatch(self._k.sample_splat_sizes, "sample_splat_sizes",
+                       thread_count=[samples, 1, 1],
+                       gaussians=primitive.values.storage,
+                       num_gaussians_counter=primitive.active_count.storage,
+                       sizes=self._size_samples, samples=samples, max_splats=capacity)
+        runtime.wait_for_submit(runtime.submit(batch))
+        sizes = self._size_samples.to_numpy().view(np.float32)[:samples]
+        sizes = sizes[np.isfinite(sizes)]
+        return float(np.median(sizes)) if sizes.size else None
 
     @property
     def num_tiles(self) -> int:
@@ -183,6 +210,7 @@ class Rasterizer(ComputePass):
                 kernel_size=config.kernel_size,
                 z_near=config.z_near_cull,
                 max_splats=capacity,
+                max_log_scale=self._size_limit(),
                 **self._clip_kwargs())
 
         if self._sh is not None:

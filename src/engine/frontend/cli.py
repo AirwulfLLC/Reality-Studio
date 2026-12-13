@@ -271,8 +271,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="keep every Nth frame of video-frame streams")
     survey.add_argument("--survey-exclude", action="append", default=[], metavar="FOLDER",
                         help="leave out subfolders with this name (glob, repeatable)")
-    survey.add_argument("--survey-aligner", choices=("keystone", "global", "colmap"), default="keystone",
-                        help="keystone: GPU alignment starting from the photos' GPS and gimbal "
+    survey.add_argument("--survey-aligner", choices=("gps", "global", "keystone", "colmap"), default="gps",
+                        help="gps: GPU alignment starting from the photos' GPS and gimbal "
                              "angles (from the matches when they lack them); global: starting "
                              "from the matches and GPS alone (colmap: its older name)")
     _shared(parser, "stream_every")

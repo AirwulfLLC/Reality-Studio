@@ -82,6 +82,15 @@ class SceneToolsUI:
     def _changed(self) -> None:
         self._invalidate()
 
+    def _tip(self, text: str) -> None:
+        from imgui_bundle import imgui
+        if imgui.is_item_hovered():
+            imgui.begin_tooltip()
+            imgui.push_text_wrap_pos(imgui.get_font_size() * 26.0)
+            imgui.text_unformatted(text)
+            imgui.pop_text_wrap_pos()
+            imgui.end_tooltip()
+
 
     def file_menu(self, view) -> None:
         """Project entries at the top of the File menu (hub only)."""
@@ -895,6 +904,7 @@ class SceneToolsUI:
         self._products_section(view)
         self._views_section()
         self._clip_section()
+        self._big_splats_section()
         self._georef_section()
 
     def _refine_section(self, view) -> None:
@@ -1466,6 +1476,32 @@ class SceneToolsUI:
         if not ws.views:
             st._dim("Press B in the viewport to bookmark the current view. Views are saved "
                     "with the project and can be played back as a fly-through.")
+
+    def _big_splats_section(self) -> None:
+        from imgui_bundle import imgui
+        st, ws = self.st, self.ws
+        if not st._section("Big splats", self._icon("EYE_SLASH"), default_open=False,
+                           summary="hidden" if ws.hide_big else ""):
+            return
+        changed, on = imgui.checkbox("Hide big splats", ws.hide_big)
+        if changed:
+            ws.hide_big = on
+            self._changed()
+        self._tip("Hides splats much larger than the model's typical one: haze, blobs and "
+                  "floaters, mostly in the sky and at the edges. Only the view changes.")
+        imgui.set_next_item_width(-1)
+        changed, ratio = imgui.slider_float("##bigratio", float(ws.big_ratio), 3.0, 100.0,
+                                            "larger than %.0f x typical", imgui.SliderFlags_.logarithmic.value)
+        if changed:
+            ws.big_ratio = ratio
+            ws.hide_big = True
+            self._changed()
+        self._tip("Lower hides more. 20 (the default) hides about 1 splat in 1,700 on a "
+                  "typical model; below 5 holes start to show in walls and ground.")
+        if st._button("Default", tooltip="Back to 20 x typical"):
+            from engine.frontend.viewer.workspace import BIG_RATIO
+            ws.big_ratio = BIG_RATIO
+            self._changed()
 
     def _clip_section(self) -> None:
         from imgui_bundle import imgui

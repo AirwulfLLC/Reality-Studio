@@ -190,7 +190,7 @@ function stepForm(runOne) {
       const options = tools.filter(t => t.step === step);
       if (!options.length) continue;
       const given = chosen.steps.find(s => options.some(t => t.name === s.tool));
-      const tool = options.find(t => given && t.name === given.tool) || options.find(t => t.name === "keystone") || options[0];
+      const tool = options.find(t => given && t.name === given.tool) || options.find(t => t.name === "gps") || options[0];
       state[step] = { on: !!given, tool: tool.name, settings: given ? { ...given.settings } : {} };
       const detail = el("div", { class: "settings", hidden: true });
       rows[step] = { title: el("span", {}, STEP[step]),

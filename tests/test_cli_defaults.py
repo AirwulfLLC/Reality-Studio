@@ -145,7 +145,7 @@ EXPECTED_DEFAULTS = {
     "survey_image_size": 1600,
     "survey_video_stride": 2,
     "survey_exclude": [],
-    "survey_aligner": "keystone",
+    "survey_aligner": "gps",
     # Evaluation and profiling are opt-in.
     "run_report": False,
     "save_test_renders": False,
