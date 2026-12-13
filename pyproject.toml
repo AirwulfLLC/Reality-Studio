@@ -1,0 +1,58 @@
+# Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
+
+[build-system]
+requires = ["setuptools>=70.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aertak-reality-studio"
+version = "0.1.0"
+description = "Aertak Reality Studio: drone photos to aligned cameras, Gaussian splat models, orthophotos and surface models, on any Vulkan or D3D12 GPU"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+keywords = ["photogrammetry", "3d-gaussian-splatting", "orthophoto", "drone", "slang", "vulkan", "d3d12"]
+dependencies = [
+    # The trainer uses the native NDBuffer API removed in SlangPy 0.43.
+    "slangpy==0.42.0",
+    "numpy",
+    # Photo decoding (engine.data.colmap.load_colmap_image). The HEADLESS
+    # build on purpose: we only use imread/cvtColor/resize, so the GUI variant
+    # would add Qt/libGL for nothing (and break on headless Linux).
+    "opencv-python-headless",
+    # Still used for writing PNGs (ground truths, previews).
+    "pillow",
+    "plyfile",
+    "scipy",
+    "imgui-bundle>=1.93",
+    # The studio's web pages and its API.
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "ruff",
+    # bdist_wheel moved into setuptools in 70.1 (needed by test_packaging.py).
+    "setuptools>=70.1",
+]
+
+[project.scripts]
+aertak = "aertak.cli:main"
+
+[project.urls]
+Repository = "https://github.com/MiroRavaProj/Aertak-Reality-Studio"
+
+[tool.setuptools]
+license-files = ["LICENSE", "NOTICE.md"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "gpu: requires a Vulkan or D3D12 GPU adapter",
+]
