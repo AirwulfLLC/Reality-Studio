@@ -76,13 +76,6 @@ def test_a_rejected_keystone_model_leaves_nothing_behind(tmp_path, monkeypatch):
     assert e.sites == [] and e.placed_names == []
 
 
-def test_without_keystone_installed_the_survey_uses_colmap(tmp_path, monkeypatch):
-    e, log = _engine(tmp_path, monkeypatch, lambda *_a: None)
-    monkeypatch.setattr(K, "python", lambda: None)
-    assert e._align_keystone(["a.jpg"], tmp_path / "sparse") is None
-    assert "not installed" in log[-1]
-
-
 def test_busy_photos_keep_their_largest_features(tmp_path, monkeypatch):
     import sqlite3
 

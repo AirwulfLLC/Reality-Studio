@@ -87,8 +87,6 @@ class SceneState:
                  origin: np.ndarray | None = None, *, commands: CommandRecorder | None = None,
                  kernels: KernelLibrary | None = None) -> None:
         self.device = device
-        self.model = model
-        self.info = model_info(model)
         self.commands = commands if commands is not None else CommandRecorder(GpuRuntime(device))
         self.kernels_library = kernels if kernels is not None else KernelLibrary(device)
         self.kernels = CameraKernels(self.commands, self.kernels_library)
@@ -103,6 +101,15 @@ class SceneState:
         self._j_camera = _Buffer(device, "float")
         self._j_point = _Buffer(device, "float")
         self.scratch: dict[str, _Buffer] = {}
+        self.reset(model, params, image_camera, rotations, translations, origin)
+        self.set_points(points)
+        self.set_observations(obs_image, obs_point, obs_xy)
+
+    def reset(self, model: str, params: np.ndarray, image_camera: np.ndarray, rotations: np.ndarray,
+              translations: np.ndarray, origin: np.ndarray | None = None) -> None:
+        """Another scene in the same buffers (no points or observations yet): repeated scenes
+        then skip the allocations of a new state."""
+        self.model, self.info = model, model_info(model)
         rotations = np.asarray(rotations, dtype=np.float64)
         translations = np.asarray(translations, dtype=np.float64)
         if origin is None:
@@ -112,10 +119,9 @@ class SceneState:
         self.origin = np.asarray(origin, dtype=np.float64)
         self.set_params(params)
         self.set_poses(rotations, translations)
-        self.set_points(points)
         self.image_camera = np.asarray(image_camera, dtype=np.int64)
         self._image_camera.write(self.image_camera.astype(np.uint32))
-        self.set_observations(obs_image, obs_point, obs_xy)
+        self.num_points = self.num_observations = 0
 
     def scratch_buffer(self, name: str, dtype: str) -> _Buffer:
         """A working buffer kept with the state, so repeated solvers reuse their allocations."""

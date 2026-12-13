@@ -203,9 +203,6 @@ class SurveyEngine(threading.Thread):
 
     def _align_keystone(self, names: list[str], sparse: Path):
         """The placed models from Keystone; None to align with COLMAP's mapper instead."""
-        if K.python() is None:
-            self.log("Keystone is not installed (python -m engine.survey.keystone): using COLMAP")
-            return None
         photos = [self.photos.photos[n] for n in names]
         if not K.can_start(photos):
             self.log("some photos do not record where the camera looked: using COLMAP")

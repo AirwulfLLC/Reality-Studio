@@ -22,7 +22,7 @@ Stages, each checked against Keystone on the same scenes:
 1. cameras and residuals;
 2. bundle adjustment;
 3. triangulation and tracks;
-4. the rounds, replacing `keystone_sfm` in `engine/survey/keystone_worker.py`;
+4. the rounds, replacing `keystone_sfm` in the survey (`engine/survey/keystone_slang.py`);
 5. alignment and training on Vulkan and on D3D12.
 
 Feature finding and matching in Slang come after.
@@ -129,3 +129,42 @@ Time (RTX 4090, sum over the 48 calls):
 A warm `triangulate_images` of all 97k keypoints (9 waves, 21.5k sets in the first) takes 27 ms
 against Keystone's 250 to 385 ms; the first call on a new `SceneState` adds ~50 ms of buffer
 allocation. Calls with little work cost about 1 ms each, mostly the readback of their counters.
+
+## The rounds (stage 4)
+
+`engine.sfm.refine` is Keystone's `refinement.py` on `Tracks` and `SceneState`: per round,
+triangulation of the registered images, then COLMAP's IterativeGlobalRefinement (completion,
+merging, re-triangulation, then up to three times: bundle adjustment, completion and merging,
+filtering, until under 0.1 % of the observations change), each connected component with its own
+gauge, shared cameras refined once per round over all. Before each bundle adjustment the host
+reads `point_of` and sorts the observations by point; the observed points go to the
+`SceneState` and come back after it on the GPU (`exportPoints`, `importPoints`). Registering
+images without a pose is not ported: Aertak starts every photo from its GPS and gimbal.
+
+`engine.survey.keystone_slang` runs the survey's steps (`keystone_survey.run_group`, shared
+with Keystone's worker: track choice, chunks, rough and fine stages, all points, colours) in
+process on Vulkan or D3D12, with one device, kernel library, command recorder and `SceneState`
+(`reset`) for every scene. `Keystone.refine` uses it, so the survey no longer needs Keystone's
+PyTorch environment; a group too large for the dense solve (about 670 photos) goes to
+Keystone's worker when that is installed, otherwise the survey falls back to COLMAP.
+
+On Charlie - Gramsci (`scripts/sfm/rounds_parity.py`, against `keystone_worker.py`): the same
+88 photos, 96,068 adjusted observations at 0.6212 px, and 37,834 points at 0.6998 px on both
+backends; camera centres within 0.16 mm (Vulkan) and 0.25 mm (D3D12) of Keystone's, rotations
+within 10⁻⁵°, focal length and principal point within 10⁻³ px, distortion within 2·10⁻⁷.
+
+Time in seconds (RTX 4090). Cold is the first alignment in a process; most of its extra time is
+compiling the shaders (about 0.5 s while building the first scene) and creating their pipelines.
+
+| step | Keystone | Vulkan cold | Vulkan warm | D3D12 cold | D3D12 warm |
+|---|---|---|---|---|---|
+| start (torch and CUDA, or device) | 0.17 | 0.26 | | 0.37 | |
+| survey (database, tracks) | 0.05 | 0.05 | 0.06 | 0.05 | 0.04 |
+| adjustment, rough + fine | 2.08 | 1.96 | 0.84 | 2.33 | 0.77 |
+| all points | 0.39 | 0.35 | 0.34 | 0.23 | 0.23 |
+| colours | 0.23 | 0.22 | 0.21 | 0.19 | 0.20 |
+| total | 2.92 | 2.84 | 1.45 | 3.17 | 1.25 |
+
+Keystone's process also spends about 1.8 s importing PyTorch (4.7 s wall). Warm, the
+bundle adjustments take 0.48 s against Keystone's 0.91 s and the track functions 0.12 s
+against 0.70 s.

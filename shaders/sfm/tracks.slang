@@ -35,6 +35,34 @@ void copyDouble(uint3 tid: SV_DispatchThreadID, StructuredBuffer<double> source,
     if (tid.x < count) target[tid.x] = source[tid.x];
 }
 
+// Points ids[i] as SceneState's float pairs (hi, lo) about origin, and back.
+[shader("compute")]
+[numthreads(GROUP, 1, 1)]
+void exportPoints(uint3 tid: SV_DispatchThreadID, StructuredBuffer<double> xyz, StructuredBuffer<uint> ids,
+                  StructuredBuffer<double> origin, RWStructuredBuffer<float> points, uniform uint count)
+{
+    uint i = tid.x;
+    if (i >= count) return;
+    for (uint c = 0; c < 3; c++)
+    {
+        double v = xyz[3 * ids[i] + c] - origin[c];
+        float hi = float(v);
+        points[6 * i + c] = hi;
+        points[6 * i + 3 + c] = float(v - double(hi));
+    }
+}
+
+[shader("compute")]
+[numthreads(GROUP, 1, 1)]
+void importPoints(uint3 tid: SV_DispatchThreadID, StructuredBuffer<float> points, StructuredBuffer<uint> ids,
+                  StructuredBuffer<double> origin, RWStructuredBuffer<double> xyz, uniform uint count)
+{
+    uint i = tid.x;
+    if (i >= count) return;
+    for (uint c = 0; c < 3; c++)
+        xyz[3 * ids[i] + c] = double(points[6 * i + c]) + double(points[6 * i + 3 + c]) + origin[c];
+}
+
 [shader("compute")]
 [numthreads(GROUP, 1, 1)]
 void copyUint(uint3 tid: SV_DispatchThreadID, StructuredBuffer<uint> source, RWStructuredBuffer<uint> target,

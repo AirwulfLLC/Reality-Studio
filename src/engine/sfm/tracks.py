@@ -39,7 +39,7 @@ _USAGE = spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access
 
 class TrackKernels(ComputePass):
     KERNELS = {name: (_TRACKS, name) for name in (
-        "fillUint", "copyDouble", "copyUint", "storeTotal", "observedFlag", "computeRays", "referenceInit",
+        "fillUint", "copyDouble", "copyUint", "exportPoints", "importPoints", "storeTotal", "observedFlag", "computeRays", "referenceInit",
         "waveClaim", "waveWinners", "waveContinue", "waveFill", "estimateSets", "addPoints", "keepOutliers",
         "pairTriangulated", "retriangulateInit", "retriangulateWave", "retriangulateResolve",
         "retriangulateSets", "completeOffer", "completeAssign", "pointCount", "pointFill", "markBad",
@@ -575,6 +575,41 @@ class Tracks:
         order = np.argsort(points, kind="stable")
         keypoints, points = keypoints[order], points[order]
         return keypoints, points, np.searchsorted(points, np.arange(self.num_points + 1))
+
+    def export_points(self, ids: np.ndarray) -> None:
+        """Points ``ids`` become the state's points (float pairs about its origin), on the GPU."""
+        s, n = self.state, len(ids)
+        s.num_points = n
+        self._static("point_ids", "uint", np.asarray(ids, np.uint32))
+        self._static("origin", "double", s.origin)
+        s._points.ensure(6 * n)
+        self._run(self.k.exportPoints, n, xyz=self.b["xyz"], ids=self.b["point_ids"], origin=self.b["origin"],
+                  points=s._points, count=n)
+
+    def import_points(self) -> None:
+        """The state's points back into the points of the last ``export_points``."""
+        n = self.state.num_points
+        self._run(self.k.importPoints, n, points=self.state._points, ids=self.b["point_ids"],
+                  origin=self.b["origin"], xyz=self.b["xyz"], count=n)
+
+    def read_point_of(self) -> np.ndarray:
+        self._wait()
+        return self.point_of.read(np.int32, self.num_keypoints).astype(np.int64)
+
+    def num_observations(self) -> int:
+        return int((self.read_point_of() >= 0).sum())
+
+    def live_points(self) -> int:
+        self._wait()
+        return int(self.b["alive"].read(np.uint32, self.num_points).sum()) if self.num_points else 0
+
+    def kill_short(self, min_length: int) -> None:
+        """Delete the points with fewer than ``min_length`` observations."""
+        point_of, xyz, alive = self.read()
+        observed = point_of >= 0
+        short = np.bincount(point_of[observed], minlength=len(xyz)) < min_length
+        point_of[observed & short[np.maximum(point_of, 0)]] = -1
+        self.load(point_of, xyz, alive & ~short)
 
     def max_track_angle(self) -> np.ndarray:
         """Largest triangulation angle per point (float precision), as Keystone's max_track_angle."""
