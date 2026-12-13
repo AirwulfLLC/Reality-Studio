@@ -57,9 +57,7 @@ class _Buffer:
         data = np.ascontiguousarray(data)
         storage = self.ensure(len(data))
         if len(data):
-            padded = np.zeros((self.buffer.shape[0], *data.shape[1:]), dtype=data.dtype)
-            padded[:len(data)] = data
-            self.buffer.copy_from_numpy(padded)
+            storage.copy_from_numpy(data)
         return storage
 
     def read(self, numpy_dtype, size: int) -> np.ndarray:
@@ -92,7 +90,8 @@ class SceneState:
         self.model = model
         self.info = model_info(model)
         self.commands = commands if commands is not None else CommandRecorder(GpuRuntime(device))
-        self.kernels = CameraKernels(self.commands, kernels if kernels is not None else KernelLibrary(device))
+        self.kernels_library = kernels if kernels is not None else KernelLibrary(device)
+        self.kernels = CameraKernels(self.commands, self.kernels_library)
         self._params = _Buffer(device, "float")
         self._poses = _Buffer(device, "float")
         self._points = _Buffer(device, "float")
@@ -103,6 +102,7 @@ class SceneState:
         self._valid = _Buffer(device, "uint")
         self._j_camera = _Buffer(device, "float")
         self._j_point = _Buffer(device, "float")
+        self.scratch: dict[str, _Buffer] = {}
         rotations = np.asarray(rotations, dtype=np.float64)
         translations = np.asarray(translations, dtype=np.float64)
         if origin is None:
@@ -113,8 +113,16 @@ class SceneState:
         self.set_params(params)
         self.set_poses(rotations, translations)
         self.set_points(points)
-        self._image_camera.write(np.asarray(image_camera, dtype=np.uint32))
+        self.image_camera = np.asarray(image_camera, dtype=np.int64)
+        self._image_camera.write(self.image_camera.astype(np.uint32))
         self.set_observations(obs_image, obs_point, obs_xy)
+
+    def scratch_buffer(self, name: str, dtype: str) -> _Buffer:
+        """A working buffer kept with the state, so repeated solvers reuse their allocations."""
+        buffer = self.scratch.get(name)
+        if buffer is None or buffer.dtype != dtype:
+            buffer = self.scratch[name] = _Buffer(self.device, dtype)
+        return buffer
 
     @property
     def num_params(self) -> int:
@@ -122,6 +130,7 @@ class SceneState:
 
     def set_params(self, params: np.ndarray) -> None:
         params = np.asarray(params, dtype=np.float64).reshape(-1, self.num_params)
+        self.params = params.copy()
         packed = np.zeros((len(params), PARAM_STRIDE), dtype=np.float32)
         packed[:, :self.num_params] = params
         self._params.write(packed.reshape(-1))
@@ -129,7 +138,9 @@ class SceneState:
     def set_poses(self, rotations: np.ndarray, translations: np.ndarray) -> None:
         """cam_from_world (R (N, 3, 3), t (N, 3)) in world coordinates."""
         rotations = np.asarray(rotations, dtype=np.float64)
-        centres = -np.einsum("nji,nj->ni", rotations, np.asarray(translations, dtype=np.float64))
+        translations = np.asarray(translations, dtype=np.float64)
+        self.rotations, self.translations = rotations.copy(), translations.copy()
+        centres = -np.einsum("nji,nj->ni", rotations, translations)
         packed = np.zeros((len(rotations), POSE_STRIDE), dtype=np.float32)
         packed[:, :9] = rotations.reshape(-1, 9)
         packed[:, 9:15] = split(centres - self.origin)
@@ -141,8 +152,16 @@ class SceneState:
         self.num_points = len(points)
         self._points.write(split(points - self.origin).reshape(-1))
 
+    def read_points(self) -> np.ndarray:
+        """The points (n, 3) in world coordinates, from the GPU."""
+        pairs = self._points.read(np.float32, 6 * self.num_points).reshape(-1, 6).astype(np.float64)
+        return pairs[:, :3] + pairs[:, 3:] + self.origin
+
     def set_observations(self, obs_image: np.ndarray, obs_point: np.ndarray, obs_xy: np.ndarray) -> None:
-        index = np.stack([np.asarray(obs_image), np.asarray(obs_point)], 1).astype(np.uint32)
+        self.obs_image = np.asarray(obs_image, dtype=np.int64)
+        self.obs_point = np.asarray(obs_point, dtype=np.int64)
+        self.obs_xy = np.asarray(obs_xy, dtype=np.float64)
+        index = np.stack([self.obs_image, self.obs_point], 1).astype(np.uint32)
         self.num_observations = len(index)
         self._obs_index.write(index.reshape(-1))
         self._obs_xy.write(np.asarray(obs_xy, dtype=np.float32).reshape(-1, 2))

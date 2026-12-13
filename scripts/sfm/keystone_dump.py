@@ -3,7 +3,8 @@
     python -P keystone_dump.py <job.json> <out.npz>
 
 Aligns the job's photos as ``engine/survey/keystone_worker.py`` does, then saves the final
-SceneState with Keystone's residuals and Jacobians over it, and their timings."""
+SceneState with Keystone's residuals and Jacobians over it, and their timings; every bundle
+adjustment of the alignment, its inputs, result and time, goes to ``<out>_bundles.npz``."""
 from __future__ import annotations
 
 import importlib.util
@@ -16,6 +17,7 @@ import numpy as np
 import torch
 
 import keystone_sfm.gpu.bundle as bundle
+import keystone_sfm.gpu.refinement as refinement
 
 WORKER = Path(__file__).resolve().parents[2] / "src" / "engine" / "survey" / "keystone_worker.py"
 
@@ -39,7 +41,51 @@ def timed(fn, repeats=20):
     return float(np.median(times))
 
 
+def cpu(t):
+    return t.detach().cpu().numpy()
+
+
+def capture_bundles(calls: list) -> None:
+    """Records each bundle_adjust of the refinement: inputs in Keystone's observation order, result
+    and GPU time."""
+    original = refinement.bundle_adjust
+
+    def wrapped(state, free_params, constant_pose, fixed_translation=(), constant_camera=None,
+                max_iterations=100, function_tolerance=1e-6, gradient_tolerance=1e-4):
+        if constant_camera is None:
+            constant_camera = torch.zeros(len(state.params), dtype=torch.bool, device=state.device)
+        problem = bundle.Problem(state, free_params, constant_pose, fixed_translation, constant_camera)
+        record = None
+        if problem.num_points:
+            rotation, translation, params, xyz = problem.get()
+            record = dict(model=state.model.name, params=cpu(params), image_camera=cpu(state.camera),
+                          rotations=cpu(rotation), translations=cpu(translation), points=cpu(xyz),
+                          obs_image=cpu(problem.images), obs_point=cpu(problem.point_index),
+                          obs_xy=cpu(state.xy[problem.keypoints]), free_params=np.asarray(free_params, np.int64),
+                          constant_pose=cpu(constant_pose), constant_camera=cpu(constant_camera),
+                          fixed=np.asarray(list(fixed_translation), np.int64).reshape(-1, 2),
+                          max_iterations=max_iterations, function_tolerance=function_tolerance,
+                          gradient_tolerance=gradient_tolerance)
+        torch.cuda.synchronize()
+        start = time.perf_counter()
+        summary = original(state, free_params, constant_pose, fixed_translation, constant_camera,
+                           max_iterations, function_tolerance, gradient_tolerance)
+        torch.cuda.synchronize()
+        seconds = time.perf_counter() - start
+        if record is not None:
+            record.update(out_rotations=cpu(state.rotation), out_translations=cpu(state.translation),
+                          out_params=cpu(state.params), out_points=cpu(state.xyz[problem.point_ids]),
+                          iterations=summary["iterations"], initial_cost=summary["initial_cost"],
+                          final_cost=summary["final_cost"], seconds=seconds)
+            calls.append(record)
+        return summary
+
+    refinement.bundle_adjust = wrapped
+
+
 def main(job_path: str, out_path: str) -> None:
+    calls = []
+    capture_bundles(calls)
     w = load_worker()
     job = json.loads(Path(job_path).read_text(encoding="utf-8"))
     states = []
@@ -81,7 +127,6 @@ def main(job_path: str, out_path: str) -> None:
 
     t_res = timed(lambda: problem.evaluate(values, jacobians=False))
     t_jac = timed(lambda: problem.evaluate(values, jacobians=True))
-    cpu = lambda t: t.detach().cpu().numpy()  # noqa: E731
     np.savez(out_path, model=state.model.name, params=cpu(state.params), image_camera=cpu(state.camera),
              rotations=cpu(state.rotation), translations=cpu(state.translation), points=cpu(xyz[problem.point_ids]),
              obs_image=cpu(problem.images), obs_point=cpu(problem.point_index), obs_xy=cpu(state.xy[problem.keypoints]),
@@ -89,6 +134,8 @@ def main(job_path: str, out_path: str) -> None:
              weighted=cpu(weighted), w_camera=cpu(w_camera), w_point=cpu(w_point), cost=float(cost),
              align_s=align_s, error=err, t_residuals=t_res, t_jacobians=t_jac,
              device=torch.cuda.get_device_name())
+    np.savez(str(Path(out_path).with_suffix("")) + "_bundles.npz", count=len(calls),
+             **{f"{i}_{k}": v for i, call in enumerate(calls) for k, v in call.items()})
 
 
 if __name__ == "__main__":
