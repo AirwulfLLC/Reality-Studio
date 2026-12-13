@@ -3,9 +3,10 @@
 """The survey engine: geotagged photos to one georeferenced, undistorted COLMAP scene.
 
 All photos are aligned together in one pass: working copies at the feature size, SIFT features
-on the GPU, matching of the pairs chosen from the photos' GPS look points
-(:mod:`engine.survey.pairs`), then Keystone's GPU adjustment from the photos' own poses
-(:mod:`engine.survey.keystone`), or COLMAP's global mapper where it cannot run. When the photos
+and matching of the pairs chosen from the photos' GPS look points (:mod:`engine.survey.pairs`)
+on the GPU (:mod:`engine.sfm.correspondences`, into COLMAP's database), then Keystone's GPU
+adjustment from the photos' own poses (:mod:`engine.survey.keystone`), or COLMAP's global mapper
+where it cannot run. The GPU work is Slang on Vulkan or D3D12: no CUDA. When the photos
 cover separate sites there is one model per site; each is placed in the site frame
 by its GPS (:mod:`engine.survey.align`) and they are merged into one scene."""
 from __future__ import annotations
@@ -23,13 +24,15 @@ from typing import Callable
 
 import numpy as np
 
+from engine.sfm.correspondences import FEATURE_SIZE, Correspondences
+from engine.sfm.gpu import Gpu
 from engine.survey import align as A
 from engine.survey import colmap_io as io
 from engine.survey import keystone as K
 from engine.survey.frame import SiteFrame
 from engine.survey.pairs import PhotoSet
 from engine.survey.photos import labelled, list_photos, read_photo
-from engine.survey.sfm import FEATURE_SIZE, Colmap
+from engine.survey.sfm import Colmap
 
 Log = Callable[[str], None]
 
@@ -49,6 +52,7 @@ class SurveyOptions:
     memory_gb: float = 0.0
     exclude: tuple[str, ...] = ()
     cache: str = ""
+    backend: str = "vulkan"
 
 
 class SurveyEngine(threading.Thread):
@@ -65,10 +69,11 @@ class SurveyEngine(threading.Thread):
         keep.mkdir(parents=True, exist_ok=True)
         self.images = keep / "images"
         self.scene = self.work / "scene"
+        self.database = keep / "database.db"
         self.colmap = Colmap(colmap_exe, self.images, self.work, self.log)
-        self.colmap.database = keep / "database.db"
-        self.keystone = K.Keystone(self.work, self.images, self.colmap.database, self.log,
-                                   options.chunk_photos, options.memory_gb)
+        self.colmap.database = self.database
+        self.keystone = K.Keystone(self.work, self.images, self.database, self.log,
+                                   options.chunk_photos, options.memory_gb, options.backend)
         self.photos = PhotoSet(video_stride=options.video_stride)
         self.frame: SiteFrame | None = None
         self.stage = ""
@@ -133,23 +138,35 @@ class SurveyEngine(threading.Thread):
         return out
 
     def _run(self) -> None:
+        gpu = self.keystone.gpu = Gpu.create(self.opts.backend)
+        try:
+            self._align(gpu)
+        finally:
+            self.keystone.gpu = None
+            gpu.close()
+
+    def _align(self, gpu: Gpu) -> None:
         self.work.mkdir(parents=True, exist_ok=True)
         self._step("reading photos", self._read)
         names = self.photos.kept
         if len(names) < 3:
             raise RuntimeError(f"only {len(names)} usable geotagged photos")
         self._step("preparing photos", lambda: self._shrink(names))
-        self._step("features", lambda: self.colmap.extract(
-            {n: self.photos.photos[n].camera for n in names}))
-        missing = self.colmap.missing(names)
+        found = Correspondences(gpu, self.database, self.images, progress=self._counted,
+                                stopped=self._cancel.is_set)
+        self._step("features", lambda: found.extract(
+            {n: self.photos.photos[n].camera for n in names},
+            {n: (self.photos.photos[n].lat, self.photos.photos[n].lon, self.photos.photos[n].alt) for n in names}))
+        missing = found.missing(names)
         if missing:
             self.log(f"{len(missing):,} of {len(names):,} photos gave no features "
-                     f"({', '.join(missing[:3])}...); see colmap.log")
+                     f"({', '.join(missing[:3])}...)")
         pairs = self.photos.pairs()
         self.pair_count = len(pairs)
         self.on_change()
         self.log(f"{len(pairs):,} photo pairs to match ({len(pairs) / len(names):.1f} per photo)")
-        self._step("matching", lambda: self.colmap.match(pairs))
+        self._step("matching", lambda: found.match(pairs))
+        found.close()
         sparse = self.work / "sparse"
         shutil.rmtree(sparse, ignore_errors=True)
         models = self._align_keystone(names, sparse) if self.opts.aligner == "keystone" else None

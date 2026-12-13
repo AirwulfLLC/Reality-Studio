@@ -59,8 +59,8 @@ def test_phases_name_what_does_the_work():
     survey = _survey(timings={"reading photos": 1.0, "features": 35.0}, stage="matching",
                      step="alignment")
     rows = {stage: (tool, state) for stage, _, tool, state, _ in survey.phase_states()}
-    assert rows["features"] == ("COLMAP GPU", "done")
-    assert rows["matching"] == ("COLMAP GPU", "active")
+    assert rows["features"] == ("SIFT GPU", "done")
+    assert rows["matching"] == ("SIFT GPU", "active")
     assert rows["refining"] == ("Keystone GPU", "pending")
     survey.engine.aligner = "colmap"
     assert dict((r[0], r[2]) for r in survey.phase_states())["refining"] == "COLMAP CPU"

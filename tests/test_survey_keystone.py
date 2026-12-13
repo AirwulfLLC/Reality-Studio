@@ -44,7 +44,6 @@ def _engine(tmp_path, monkeypatch, refine):
     p = _photo()
     e.photos.photos, e.photos.look = {p.name: p}, {p.name: np.zeros(2)}
     e.frame = type("Frame", (), {"zone": 32})()
-    monkeypatch.setattr(K, "python", lambda: Path("python"))
     monkeypatch.setattr(e.keystone, "refine", refine)
     return e, log
 
@@ -74,42 +73,6 @@ def test_a_rejected_keystone_model_leaves_nothing_behind(tmp_path, monkeypatch):
     monkeypatch.setattr(e, "_place", place)
     assert e._align_keystone(["a.jpg"], tmp_path / "sparse") is None
     assert e.sites == [] and e.placed_names == []
-
-
-def test_busy_photos_keep_their_largest_features(tmp_path, monkeypatch):
-    import sqlite3
-
-    import numpy as np
-
-    from engine.survey import sfm
-
-    monkeypatch.setattr(sfm, "HARD_MAX_FEATURES", 2)
-    colmap = sfm.Colmap("colmap", tmp_path, tmp_path, print)
-    db = sqlite3.connect(colmap.database)
-    db.execute("create table images (image_id integer, name text)")
-    for table in ("keypoints", "descriptors"):
-        db.execute(f"create table {table} (image_id integer, rows integer, cols integer, data blob)")
-    points = np.zeros((3, 6), np.float32)
-    points[:, 0] = [10, 11, 12]
-    points[:, 2] = points[:, 5] = [3, 1, 2]
-    described = np.repeat(np.array([[0], [1], [2]], np.uint8), 128, axis=1)
-    for image, name in ((1, "new.jpg"), (2, "matched.jpg")):
-        db.execute("insert into images values (?, ?)", (image, name))
-        db.execute("insert into keypoints values (?, 3, 6, ?)", (image, points.tobytes()))
-        db.execute("insert into descriptors values (?, 3, 128, ?)", (image, described.tobytes()))
-    db.commit()
-    db.close()
-
-    colmap._trim({"matched.jpg"})
-
-    db = sqlite3.connect(colmap.database)
-    rows, data = db.execute("select rows, data from keypoints where image_id = 1").fetchone()
-    assert rows == 2
-    assert np.frombuffer(data, np.float32).reshape(2, 6)[:, 0].tolist() == [10, 12]
-    rows, data = db.execute("select rows, data from descriptors where image_id = 1").fetchone()
-    assert np.frombuffer(data, np.uint8).reshape(rows, 128)[:, 0].tolist() == [0, 2]
-    assert db.execute("select rows from keypoints where image_id = 2").fetchone()[0] == 3
-    db.close()
 
 
 def test_the_cameras_file_waits_for_its_reader(tmp_path):

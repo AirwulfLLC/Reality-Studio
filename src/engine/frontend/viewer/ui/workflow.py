@@ -409,8 +409,8 @@ class WorkflowUI:
         imgui.align_text_to_frame_padding()
         imgui.text_unformatted("Method")
         for value, label, tip in (
-                ("keystone", "COLMAP + Keystone", "Default. COLMAP finds and matches features on "
-                 "the GPU, then Keystone adjusts the cameras on the GPU. Uses COLMAP throughout "
+                ("keystone", "Keystone", "Default. Finds and matches features, then adjusts the "
+                 "cameras, all on the GPU (any GPU, no CUDA). Uses COLMAP's mapper "
                  "when the photos do not record the camera's angles."),
                 ("colmap", "COLMAP only", "Slower, but needs no camera angles.")):
             imgui.same_line()

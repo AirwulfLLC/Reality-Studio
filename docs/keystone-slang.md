@@ -1,8 +1,10 @@
 # Keystone in Slang
 
-Keystone (MIT) refines camera poses and points with PyTorch on CUDA. Aertak keeps COLMAP for
-features and matches, and ports Keystone's GPU part (about 2,200 lines) to Slang on the engine's own
-GPU runtime, so alignment runs on any Vulkan or Direct3D 12 GPU without PyTorch.
+Keystone (MIT) refines camera poses and points with PyTorch on CUDA, over features and matches
+from COLMAP's CUDA build. Aertak ports all of the GPU work, from the photos to the aligned
+cameras, to Slang on the engine's own GPU runtime, so alignment runs on any Vulkan or Direct3D 12
+GPU without CUDA or PyTorch. Everything is in `src/engine/sfm` and `shaders/sfm`; the references
+and parity scripts are in `scripts/sfm`.
 
 | Keystone | Port |
 |---|---|
@@ -12,6 +14,10 @@ GPU runtime, so alignment runs on any Vulkan or Direct3D 12 GPU without PyTorch.
 | tracks | `shaders/sfm/tracks.slang`, `src/engine/sfm/tracks.py` with the engine's scan |
 | bundle | `shaders/sfm/bundle.slang`, `src/engine/sfm/bundle.py`: Schur, dense Cholesky or implicit PCG, LM |
 | refinement | `src/engine/sfm/refine.py`: the rounds |
+| survey steps, chunks | `src/engine/sfm/survey.py`, run by `src/engine/sfm/align.py` |
+| COLMAP SiftGPU | `shaders/sfm/sift.slang`, `src/engine/sfm/features.py` |
+| COLMAP matching, verification | `shaders/sfm/match.slang`, `src/engine/sfm/matching.py` |
+| COLMAP database | `src/engine/sfm/database.py`, filled by `src/engine/sfm/correspondences.py` |
 
 Precision: per-observation work in float32 with points kept near their cameras; the camera system
 in float64 where the device has it, solved densely as Keystone does at these sizes; a numpy
@@ -22,10 +28,9 @@ Stages, each checked against Keystone on the same scenes:
 1. cameras and residuals;
 2. bundle adjustment;
 3. triangulation and tracks;
-4. the rounds, replacing `keystone_sfm` in the survey (`engine/survey/keystone_slang.py`);
-5. alignment and training on Vulkan and on D3D12.
-
-Feature finding and matching in Slang come after.
+4. the rounds, replacing `keystone_sfm` in the survey (`engine/sfm/align.py`);
+5. any number of photos;
+6. features and matches, replacing COLMAP's extractor and matcher.
 
 ## Cameras (stage 1)
 
@@ -141,12 +146,13 @@ reads `point_of` and sorts the observations by point; the observed points go to 
 `SceneState` and come back after it on the GPU (`exportPoints`, `importPoints`). Registering
 images without a pose is not ported: Aertak starts every photo from its GPS and gimbal.
 
-`engine.survey.keystone_slang` runs the survey's steps (`keystone_survey.run_group`, shared
+`engine.sfm.align` runs the survey's steps (`engine.sfm.survey.run_group`, shared
 with Keystone's worker: track choice, chunks, rough and fine stages, all points, colours) in
 process on Vulkan or D3D12, with one device, kernel library, command recorder and `SceneState`
 (`reset`) for every scene. `Keystone.refine` uses it, so the survey no longer needs Keystone's
-PyTorch environment, for any number of photos; Keystone's worker stays only as the reference
-of `scripts/sfm`.
+PyTorch environment, for any number of photos. Keystone's worker
+(`scripts/sfm/keystone_worker.py`, in its own Python from `scripts/sfm/keystone_env.py`) is only
+the reference of the parity scripts.
 
 On Charlie - Gramsci (`scripts/sfm/rounds_parity.py`, against `keystone_worker.py`): the same
 88 photos, 96,068 adjusted observations at 0.6212 px, and 37,834 points at 0.6998 px on both
@@ -202,3 +208,45 @@ on Vulkan, where the inexact steps (eta 0.1) take a slightly different path. Tim
 | bundle_adjust | 5.10 | 1.30 | 1.32 |
 | adjust | 6.23 | 1.66 | 1.61 |
 | total | 7.02 | 2.24 | 2.08 |
+
+## Features and matches (stage 6)
+
+COLMAP's CUDA build is used by Keystone only for SiftGPU extraction and matching; verification
+runs on its CPU. The port does all three on the GPU, with COLMAP's settings, and writes COLMAP
+4.2's database (cameras, rigs, frames, GPS priors, keypoints, descriptors, matches, two-view
+geometries), so COLMAP's mapper and undistorter still read it.
+
+- SIFT (`sift.slang`): image doubled, 3 levels per octave, σ 1.6, peak 0.02/3, edge 10, up to two
+  orientations, 4×4×8 descriptors, L1-root bytes. As SiftGPU: whole levels from the coarsest until
+  6,000 features, then at most 9,000 by size; angles counter-clockwise with y up. The pyramid,
+  detection, orientations, selection and descriptors stay on the GPU; only the per-level counts
+  and the chosen keypoints are read back, and the descriptors stay on the GPU for matching.
+- Matching (`match.slang`): brute force on 8-bit dot products (`dot4add_u8packed`), ratio 0.8,
+  distance 0.7, cross-check. Verification per pair: F (7 points) and H (4 points) by RANSAC
+  with adaptive trials (100 to 10,000, confidence 0.999, 4 px), refined on the inliers; configs as
+  COLMAP's without intrinsics: UNCALIBRATED, PLANAR_OR_PANORAMIC or DEGENERATE. Not ported:
+  the calibrated (E) test and watermark detection; Keystone uses neither.
+- Camera: OPENCV, one per group of photos, focal length from the EXIF 35 mm equivalent
+  (`f35 · diagonal / 43.27`), else 1.2 × the longest side.
+- Any number of photos: at most 2 GiB of descriptors stay on the GPU (about 1,800 photos);
+  pairs are matched in id order, in blocks whose photos fit, reloading evicted descriptors from
+  the database. Each pair's RANSAC is seeded by its pair id, so results do not depend on blocks.
+- The database grows: photos with features and pairs already verified are kept; their stored
+  descriptors are uploaded only when a new pair needs them.
+
+On Charlie - Gramsci (88 photos, 1,519 pairs, RTX 4090): 376,207 raw matches and 355,295
+inliers, against COLMAP's 375,905 and 359,224; 1,076 pairs with at least 15 inliers against
+1,065. 74% of keypoints lie within 0.5 px of COLMAP's, descriptor cosine median 0.998.
+Aligned by Keystone in Slang on either database: all 88 photos, 0.70 px; camera centres within
+3.0 cm (median, 15 cm max) once the GPS frame is fitted, GPS residual 0.13 m. COLMAP's own mapper
+also reads the database (88 photos, GPS residual 0.20 m). Results repeat exactly run to run on each backend. Time
+in seconds of the survey's steps (RTX 4090):
+
+| | COLMAP (CUDA) | Vulkan | D3D12 |
+|---|---|---|---|
+| features | 3.6 | 2.2 | 1.8 |
+| matching | 2.4 | 1.6 | 1.0 |
+
+The whole alignment, from reading the photos to the undistorted scene, takes 7.8 s on Vulkan and
+7.1 s on D3D12. Vulkan is slower because slangpy reads host memory at about 220 MB/s there (0.4 s
+of descriptors here), against several GB/s on D3D12.

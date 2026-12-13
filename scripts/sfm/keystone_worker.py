@@ -1,12 +1,10 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
 """Keystone's own GPU refinement (PyTorch, CUDA) over a survey's COLMAP matches: the reference
-for ``keystone_slang.py`` and its fallback past the dense solver's size. Runs in Keystone's own
-Python environment (see :mod:`engine.survey.keystone`), so it imports nothing from the trainer.
+for ``engine.sfm.align``, only for the parity scripts here. Runs in Keystone's own Python
+(``keystone_env.py``), so it imports nothing from the engine but ``engine/sfm/survey.py``.
 
-    python -P keystone_worker.py <job.json>
-
-The survey's steps are ``keystone_survey.py``'s; this file only adjusts with ``keystone_sfm``."""
+    python -P keystone_worker.py <job.json>"""
 from __future__ import annotations
 
 import importlib.util
@@ -28,7 +26,8 @@ from keystone_sfm.gpu.state import SceneState
 
 
 def _shared():
-    spec = importlib.util.spec_from_file_location("keystone_survey", Path(__file__).with_name("keystone_survey.py"))
+    survey = Path(__file__).resolve().parents[2] / "src" / "engine" / "sfm" / "survey.py"
+    spec = importlib.util.spec_from_file_location("keystone_survey", survey)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

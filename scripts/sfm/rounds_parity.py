@@ -1,4 +1,4 @@
-"""Keystone's alignment in Slang (``engine.survey.keystone_slang``) against Keystone's worker.
+"""Keystone's alignment in Slang (``engine.sfm.align``) against Keystone's worker.
 
     python scripts/sfm/rounds_parity.py <photos folder> <output folder> [--backends vulkan,d3d12]
 
@@ -21,9 +21,10 @@ import numpy as np
 
 from engine.sfm import refine as R
 from engine.sfm.tracks import Tracks
-from engine.survey import keystone as K
-from engine.survey import keystone_slang as KS
-from engine.survey import keystone_survey as S
+from engine.sfm import align as KS
+from engine.sfm.gpu import Gpu
+from engine.sfm import survey as S
+import keystone_env  # noqa: E402  (next to this script)
 from keystone_parity import HERE, prepare
 
 FUNCTIONS = ("triangulate_images", "complete_tracks", "merge_tracks", "retriangulate", "filter_points",
@@ -35,7 +36,7 @@ def keystone(job: Path, out: Path, direct_max: int) -> dict:
     if not (folder / "timings.json").exists():
         started = time.perf_counter()
         extra = ["--direct-max", str(direct_max)] if direct_max else []
-        subprocess.run([str(K.python()), "-P", "-X", "utf8", str(HERE / "keystone_rounds.py"), str(job), str(folder),
+        subprocess.run([str(keystone_env.python()), "-P", "-X", "utf8", str(HERE / "keystone_rounds.py"), str(job), str(folder),
                         *extra], check=True)
         wall = time.perf_counter() - started
         timings = json.loads((folder / "timings.json").read_text())
@@ -102,7 +103,8 @@ def slang(job: Path, backend: str, timer: Timer, direct_max: int) -> list[dict]:
     spec = json.loads(job.read_text(encoding="utf-8"))
     runs = []
     started = time.perf_counter()
-    gpu = KS.SlangAdjuster(backend)
+    device = Gpu.create(backend)
+    gpu = KS.SlangAdjuster(device)
     if direct_max:
         gpu.direct_max = direct_max
     opened = time.perf_counter() - started
@@ -120,6 +122,7 @@ def slang(job: Path, backend: str, timer: Timer, direct_max: int) -> list[dict]:
                              adjusted=dict(timer.adjusted)))
     finally:
         gpu.close()
+        device.close()
     return runs
 
 
@@ -158,7 +161,7 @@ def compare(ref: dict, ours: dict) -> dict:
 def report(ref: dict, results: dict) -> str:
     lines = ["# Keystone's alignment in Slang against Keystone's worker", "",
              f"{ref['device']}. Keystone: `keystone_worker.py` in its own Python (PyTorch, CUDA). Slang: "
-             "`engine.survey.keystone_slang`, cold (first run in the process: device, shaders, pipelines) "
+             "`engine.sfm.align`, cold (first run in the process: device, shaders, pipelines) "
              "and warm (again on the same device).", ""]
     for backend, runs in results.items():
         c = runs[0]["comparison"]

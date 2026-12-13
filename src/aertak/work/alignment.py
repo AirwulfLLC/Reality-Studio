@@ -1,4 +1,4 @@
-"""Aligning a chunk's photos (COLMAP features and matches, then Keystone or COLMAP)."""
+"""Aligning a chunk's photos (GPU features and matches, then Keystone or COLMAP's mapper)."""
 from __future__ import annotations
 
 from pathlib import Path

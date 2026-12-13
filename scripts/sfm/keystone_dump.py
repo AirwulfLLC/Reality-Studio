@@ -2,7 +2,7 @@
 
     python -P keystone_dump.py <job.json> <out.npz>
 
-Aligns the job's photos as ``engine/survey/keystone_worker.py`` does, then saves the final
+Aligns the job's photos as ``keystone_worker.py`` does, then saves the final
 SceneState with Keystone's residuals and Jacobians over it, and their timings; every bundle
 adjustment of the alignment, its inputs, result and time, goes to ``<out>_bundles.npz``, and every
 call of a track function (triangulation, completion, merging, filters) to ``<out>_tracks/``:
@@ -24,7 +24,7 @@ import keystone_sfm.gpu.refinement as refinement
 TRACK_FUNCTIONS = ("triangulate_images", "complete_tracks", "merge_tracks", "retriangulate", "filter_points",
                    "filter_negative_depth")
 
-WORKER = Path(__file__).resolve().parents[2] / "src" / "engine" / "survey" / "keystone_worker.py"
+WORKER = Path(__file__).with_name("keystone_worker.py")
 
 
 def load_worker():

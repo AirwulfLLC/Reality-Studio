@@ -31,14 +31,15 @@ photos ─► read GPS/XMP ─► site frame (UTM) ─► working copies ─► 
 4. **Pairs**: each photo's look point (where the optical axis meets the ground) is matched with
    its 30 nearest look points within about one footprint, plus the next frames of its video.
    This follows what the photos show, not the order they were taken in.
-5. **Features and matches**: SIFT, 6,000 features per photo and never more than 9,000
-   (COLMAP's limit counts whole detail levels, so busy photos overshoot it).
+5. **Features and matches** on the GPU (`engine.sfm.correspondences`), written to a COLMAP
+   database: SIFT, 6,000 features per photo and never more than 9,000 (whole detail levels are
+   kept, as COLMAP's SiftGPU does, so busy photos overshoot 6,000), then cross-checked matches
+   and their two-view geometry for the chosen pairs.
 6. **Keystone** (default): starts from the photos' GPS and gimbal and adjusts poses, lenses and
    points on the GPU. Short of GPU memory it uses fewer feature tracks; above 1,000 photos it
    works in overlapping chunks. campogalliano (928 photos): 43 s against 400 s for COLMAP.
    `--survey-aligner colmap`, missing gimbal angles or a failure use COLMAP's global mapper,
    then rebuild every point and run one full bundle adjustment (`--no-survey-refine` skips it).
-   Install once with `python -m engine.survey.keystone`.
 7. **Placement**: every aligned model (one per separate site) gets a similarity to
    GPS, fitted on the cameras that agree (RANSAC). GPS only places the model and gives it its
    CRS: every registered photo is kept. Models that do not agree as a whole are left out.

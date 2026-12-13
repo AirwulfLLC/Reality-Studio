@@ -15,8 +15,8 @@ CAMERA = (0.35, 0.65, 1.0)
 PHASES = (
     ("reading photos", "Read GPS and angles", "Photos"),
     ("preparing photos", "Resize the photos", "CPU"),
-    ("features", "Find features", "COLMAP GPU"),
-    ("matching", "Match the photos", "COLMAP GPU"),
+    ("features", "Find features", "SIFT GPU"),
+    ("matching", "Match the photos", "SIFT GPU"),
     ("mapping", "Starting positions", "GPS + gimbal"),
     ("refining", "Adjust the cameras", "Keystone GPU"),
     ("placing", "Place on the map", "GPS"),

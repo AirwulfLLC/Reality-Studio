@@ -24,7 +24,7 @@ from engine.backend.compute.kernels import KernelLibrary
 from engine.sfm import reference as ref
 from engine.sfm.state import SceneState
 from engine.sfm.tracks import Tracks
-from engine.survey import keystone as K
+import keystone_env  # noqa: E402  (next to this script)
 from keystone_parity import HERE, prepare
 
 
@@ -33,7 +33,7 @@ def keystone(job: Path, out: Path) -> tuple[Path, float]:
     if (out / "keystone_state.npz").exists():
         return folder, 0.0
     started = time.perf_counter()
-    subprocess.run([str(K.python()), "-P", "-X", "utf8", str(HERE / "keystone_dump.py"), str(job),
+    subprocess.run([str(keystone_env.python()), "-P", "-X", "utf8", str(HERE / "keystone_dump.py"), str(job),
                     str(out / "keystone_state.npz")], check=True)
     return folder, time.perf_counter() - started
 

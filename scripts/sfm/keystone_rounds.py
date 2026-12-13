@@ -2,7 +2,7 @@
 
     python -P keystone_rounds.py <job.json> <out folder>
 
-Aligns the job's photos with ``engine/survey/keystone_worker.py`` and writes the first group's
+Aligns the job's photos with ``keystone_worker.py`` and writes the first group's
 model (``model.npz``) and the time of each step and refinement function (``timings.json``)."""
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ import torch
 import keystone_sfm.gpu.refinement as refinement
 import keystone_sfm.gpu.tracks as tracks
 
-WORKER = Path(__file__).resolve().parents[2] / "src" / "engine" / "survey" / "keystone_worker.py"
+WORKER = Path(__file__).with_name("keystone_worker.py")
 FUNCTIONS = ("triangulate_images", "complete_tracks", "merge_tracks", "retriangulate", "filter_points",
              "filter_negative_depth", "bundle_adjust")
 

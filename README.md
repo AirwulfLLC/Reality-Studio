@@ -4,9 +4,9 @@ Drone and camera photos to aligned cameras, Gaussian splat models, orthophotos a
 Use it in a window (Studio), from the command line, or from a browser on the local network.
 
 The GPU work runs on Python and Slang over Vulkan or Direct3D 12. Training is PERF-GS, from
-Electronic Arts. Alignment uses COLMAP for features and matches, then Keystone for poses and bundle
-adjustment. Keystone is being ported from PyTorch/CUDA to Slang, so that alignment needs no CUDA
-either ([plan](docs/keystone-slang.md)).
+Electronic Arts. Alignment is Keystone ported to Slang: SIFT features, matching and bundle
+adjustment all on the GPU, with no CUDA ([details](docs/keystone-slang.md)). COLMAP's mapper is the
+fallback, and COLMAP undistorts the photos, both on the CPU.
 
 ## Install (Windows)
 

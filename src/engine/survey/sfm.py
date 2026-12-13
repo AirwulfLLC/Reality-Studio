@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""COLMAP for surveys: one shared database that grows as photos arrive, matching only the
-pairs the planner chooses, and a GLOMAP-style global mapping per chunk.
+"""COLMAP for surveys, on the CPU: a GLOMAP-style global mapping where Keystone cannot run, the
+refinement of its models, and undistortion. Features and matches are
+:mod:`engine.sfm.correspondences`'s.
 
 Mapping settings trade the dense point count for speed (measured on 705 photos: 816 s with
 COLMAP's defaults, 81 s with these): the global positioner and bundle adjustment run on a few
@@ -12,20 +13,14 @@ from __future__ import annotations
 
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Callable
 
-import numpy as np
 
 Log = Callable[[str], None]
-
-FEATURE_SIZE = 2000
-MAX_FEATURES = 6000
-HARD_MAX_FEATURES = 9000
 
 
 PROGRESS = re.compile(rb"(?:Processed file|Processing block|Undistorting image) \[(\d+)/(\d+)\]")
@@ -89,81 +84,6 @@ class Colmap:
         path = self.work / name
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return path
-
-    def extract(self, cameras: dict[str, str]) -> float:
-        """Features of every photo in ``cameras`` (photo name -> camera key); COLMAP refuses
-        photos of different sizes under one camera, so each key gets a run of its own."""
-        before = self._with_features()
-        groups: dict[str, list[str]] = {}
-        for name, key in cameras.items():
-            groups.setdefault(key, []).append(name)
-        started = time.perf_counter()
-        self._total = len(cameras)
-        for names in groups.values():
-            self._extract(names)
-            self._before += len(names)
-        self._before = self._total = 0
-        self._trim(before)
-        return time.perf_counter() - started
-
-    def _with_features(self) -> set[str]:
-        if not self.database.exists():
-            return set()
-        db = sqlite3.connect(f"file:{self.database.as_posix()}?mode=ro", uri=True)
-        try:
-            return {row[0] for row in db.execute(
-                "select name from images join keypoints using (image_id) where rows > 0")}
-        except sqlite3.OperationalError:
-            return set()
-        finally:
-            db.close()
-
-    def missing(self, names: list[str]) -> list[str]:
-        """The photos without features."""
-        done = self._with_features()
-        return [n for n in names if n not in done]
-
-    def _trim(self, keep: set[str]) -> None:
-        """Cut photos over ``HARD_MAX_FEATURES`` down to their largest features: COLMAP counts
-        whole detail levels, so a busy photo overshoots its limit several times over. Photos in
-        ``keep`` may already be matched, and matches refer to features by position."""
-        db = sqlite3.connect(self.database)
-        try:
-            over = db.execute("select image_id, name, rows, cols, data from images "
-                              "join keypoints using (image_id) where rows > ?",
-                              (HARD_MAX_FEATURES,)).fetchall()
-            for image, name, rows, cols, data in over:
-                if name in keep or cols not in (4, 6):
-                    continue
-                points = np.frombuffer(data, np.float32).reshape(rows, cols)
-                size = (points[:, 2] if cols == 4 else
-                        np.abs(points[:, 2] * points[:, 5] - points[:, 3] * points[:, 4]))
-                best = np.sort(np.argsort(-size, kind="stable")[:HARD_MAX_FEATURES])
-                (blob,) = db.execute("select data from descriptors where image_id = ?",
-                                     (image,)).fetchone()
-                described = np.frombuffer(blob, np.uint8).reshape(rows, -1)
-                for table, kept in (("keypoints", points[best]), ("descriptors", described[best])):
-                    db.execute(f"update {table} set rows = ?, data = ? where image_id = ?",
-                               (len(best), kept.tobytes(), image))
-            db.commit()
-        finally:
-            db.close()
-
-    def _extract(self, names: list[str]) -> float:
-        lst = self._list("extract.txt", names)
-        return self.run(["feature_extractor", "--database_path", str(self.database),
-                         "--image_path", str(self.root), "--image_list_path", str(lst),
-                         "--ImageReader.camera_model", "OPENCV",
-                         "--ImageReader.single_camera", "1",
-                         "--FeatureExtraction.max_image_size", str(FEATURE_SIZE),
-                         "--SiftExtraction.max_num_features", str(MAX_FEATURES)],
-                        f"features for {len(names)} photos")
-
-    def match(self, pairs: list[tuple[str, str]]) -> float:
-        lst = self._list("pairs.txt", (f"{a} {b}" for a, b in pairs))
-        return self.run(["matches_importer", "--database_path", str(self.database),
-                         "--match_list_path", str(lst), "--match_type", "pairs"],
-                        f"matching {len(pairs)} pairs")
 
     def map(self, names: list[str], out: Path, dense: bool = False) -> float:
         out.mkdir(parents=True, exist_ok=True)

@@ -107,14 +107,14 @@ class Tracks:
     # Buffers ------------------------------------------------------------------------------------
 
     def _new(self, name: str, dtype: str, count: int) -> _Buffer:
-        buffer = self.b[name] = _Buffer(self.device, dtype)
+        buffer = self.b[name] = _Buffer(self.device, dtype, self.commands.runtime)
         buffer.ensure(count)
         return buffer
 
     def _static(self, name: str, dtype: str, data: np.ndarray) -> _Buffer:
         buffer = self.b.get(name)
         if buffer is None or buffer.dtype != dtype:
-            buffer = self.b[name] = _Buffer(self.device, dtype)
+            buffer = self.b[name] = _Buffer(self.device, dtype, self.commands.runtime)
         buffer.write(data if len(data) else np.zeros(1, data.dtype))
         return buffer
 
@@ -131,7 +131,7 @@ class Tracks:
         for name, dtype, width in (("xyz", "double", 3), ("alive", "uint", 1), ("chain", "uint", 1),
                                    ("active", "uint", 1)):
             old = self.b.get(name)
-            new = _Buffer(self.device, dtype)
+            new = _Buffer(self.device, dtype, self.commands.runtime)
             new.ensure(capacity * width)
             if old is not None and n:
                 copy = self.k.copyDouble if dtype == "double" else self.k.copyUint
@@ -210,8 +210,8 @@ class Tracks:
             self._params = s.params.copy()
         self._static("usable", "uint", self.usable_images().astype(np.uint32))
         if rays and (self._rays_params is None or not np.array_equal(self._rays_params, s.params)):
-            self.b.setdefault("rays", _Buffer(self.device, "double")).ensure(3 * self.num_keypoints)
-            self.b.setdefault("ray_valid", _Buffer(self.device, "uint")).ensure(self.num_keypoints)
+            self.b.setdefault("rays", _Buffer(self.device, "double", self.commands.runtime)).ensure(3 * self.num_keypoints)
+            self.b.setdefault("ray_valid", _Buffer(self.device, "uint", self.commands.runtime)).ensure(self.num_keypoints)
             self._run(self.k.computeRays, self.num_keypoints, params=s._params, params64=self.b["params64"],
                       kp_image=self.b["kp_image"], image_camera=s._image_camera, kp_xy=self.b["kp_xy"],
                       rays=self.b["rays"], ray_valid=self.b["ray_valid"], model=s.info.id,

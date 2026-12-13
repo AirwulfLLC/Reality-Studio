@@ -2,7 +2,7 @@
 
     python scripts/sfm/keystone_parity.py <photos folder> <output folder> [--backends vulkan,d3d12]
 
-Prepares the photos as the survey does (working copies, COLMAP features and matches, start poses
+Prepares the photos as the survey does (working copies, features and matches, start poses
 from GPS and gimbal) into ``<output>/_survey``, aligns them with Keystone in its own Python
 (``keystone_dump.py``), then evaluates the residuals and Jacobians of Keystone's final state with
 ``engine.sfm`` and writes ``parity.json`` and ``parity.md`` to the output folder."""
@@ -18,9 +18,12 @@ import numpy as np
 
 from engine.backend.compute.device import create_device
 from engine.frontend.reconstruction.tools import ReconTools
+from engine.sfm.correspondences import Correspondences
+from engine.sfm.gpu import Gpu
 from engine.sfm.state import SceneState, world_rotation_jacobian
 from engine.survey import keystone as K
 from engine.survey.engine import SurveyEngine, SurveyOptions
+import keystone_env  # noqa: E402  (next to this script)
 
 HERE = Path(__file__).resolve().parent
 
@@ -35,15 +38,23 @@ def prepare(photos: Path, out: Path) -> tuple[Path, dict]:
     engine._step("reading photos", engine._read)
     names = engine.photos.kept
     engine._step("preparing photos", lambda: engine._shrink(names))
-    engine._step("features", lambda: engine.colmap.extract({n: engine.photos.photos[n].camera for n in names}))
-    pairs = engine.photos.pairs()
-    engine._step("matching", lambda: engine.colmap.match(pairs))
+    gpu = Gpu.create()
+    try:
+        found = Correspondences(gpu, engine.database, engine.images)
+        shot = engine.photos.photos
+        engine._step("features", lambda: found.extract({n: shot[n].camera for n in names},
+                                                        {n: (shot[n].lat, shot[n].lon, shot[n].alt) for n in names}))
+        pairs = engine.photos.pairs()
+        engine._step("matching", lambda: found.match(pairs))
+        found.close()
+    finally:
+        gpu.close()
     chosen = [engine.photos.photos[n] for n in names]
     rots, centres = K.start_poses(chosen, engine.frame.zone)
     looks = np.array([engine.photos.look[n] for n in names])
     job.parent.mkdir(parents=True, exist_ok=True)
     np.savez(job.parent / "start.npz", names=np.array(names), rotations=rots, centres=centres, looks=looks)
-    job.write_text(json.dumps({"start": str(job.parent / "start.npz"), "database": str(engine.colmap.database),
+    job.write_text(json.dumps({"start": str(job.parent / "start.npz"), "database": str(engine.database),
                                "images": str(engine.images), "out": str(job.parent / "models"),
                                "chunk_photos": K.CHUNK_PHOTOS, "memory_gb": 0.0}), encoding="utf-8")
     info = {"photos": len(names), "pairs": len(pairs), "timings_s": engine.timings}
@@ -54,7 +65,7 @@ def prepare(photos: Path, out: Path) -> tuple[Path, dict]:
 def keystone(job: Path, dump: Path) -> float:
     if not dump.exists():
         started = time.perf_counter()
-        subprocess.run([str(K.python()), "-P", "-X", "utf8", str(HERE / "keystone_dump.py"), str(job), str(dump)],
+        subprocess.run([str(keystone_env.python()), "-P", "-X", "utf8", str(HERE / "keystone_dump.py"), str(job), str(dump)],
                        check=True)
         return time.perf_counter() - started
     return 0.0

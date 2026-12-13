@@ -1,29 +1,25 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
 """Keystone (github.com/sithu31296/keystone, MIT) as the survey's aligner: the photos' GPS and
-gimbal angles give a rough start, and a GPU adjustment over COLMAP's matches does the rest.
+gimbal angles give a rough start, and a GPU adjustment over the matches does the rest.
 
-The adjustment runs in process in Slang (:mod:`engine.survey.keystone_slang`), on Vulkan or
-D3D12, for any number of photos. Keystone's own PyTorch worker (``keystone_worker.py``,
-installed by ``python -m engine.survey.keystone``) serves only as the reference in
-``scripts/sfm``."""
+The adjustment is :mod:`engine.sfm.align`, Keystone ported to Slang: in process, on Vulkan or
+D3D12, for any number of photos, without PyTorch or CUDA."""
 from __future__ import annotations
 
 import math
 import re
 import shutil
-import subprocess
-import sys
 import threading
 from pathlib import Path
 from typing import Callable
 
 import numpy as np
 
+from engine.sfm.gpu import Gpu
 from engine.survey import colmap_io as io
 from engine.survey.photos import Photo
 
-ENV = Path(__file__).resolve().parents[3] / ".recon-tools" / "keystone"
 CHUNK_PHOTOS = 1000
 MAX_ERROR = 2.0
 OPENCV, FULL_OPENCV = 4, 6
@@ -32,12 +28,6 @@ LOGGED = r"(adjust|chunk|not enough|[\d,]+ (photos|points))"
 
 class KeystoneError(RuntimeError):
     pass
-
-
-def python() -> Path | None:
-    """Keystone's Python, or None when it is not installed."""
-    exe = ENV / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-    return exe if exe.is_file() else None
 
 
 def can_start(photos: list[Photo]) -> bool:
@@ -67,6 +57,7 @@ class Keystone:
                  chunk_photos: int = CHUNK_PHOTOS, memory_gb: float = 0.0, backend: str = "vulkan") -> None:
         self.work, self.images, self.database, self.log = Path(work), Path(images), Path(database), log
         self.chunk_photos, self.memory_gb, self.backend = chunk_photos, memory_gb, backend
+        self.gpu: Gpu | None = None  # The survey's, else one of its own per alignment.
         self._stop = threading.Event()
 
     def stop(self) -> None:
@@ -105,7 +96,15 @@ class Keystone:
         shutil.rmtree(out, ignore_errors=True)
 
     def _slang(self, job: dict) -> list[dict]:
-        from engine.survey import keystone_slang
+        from engine.sfm import align
+        gpu = self.gpu or Gpu.create(self.backend)
+        try:
+            return self._run(align, job, gpu)
+        finally:
+            if gpu is not self.gpu:
+                gpu.close()
+
+    def _run(self, align, job: dict, gpu: Gpu) -> list[dict]:
         with (self.work / "keystone.log").open("a", encoding="utf-8") as f:
             def say(line: str) -> None:
                 f.write(line + "\n")
@@ -113,20 +112,4 @@ class Keystone:
                 if re.match(LOGGED, line):
                     self.log(line)
 
-            return keystone_slang.run(job, say, self.backend, self._stop.is_set)
-
-
-def install() -> None:
-    """Keystone and the PyTorch it needs, in an environment of their own."""
-    ENV.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([sys.executable, "-m", "venv", str(ENV)], check=True)
-    pip = [str(python()), "-m", "pip", "install"]
-    subprocess.run([*pip, "torch==2.8.0", "--index-url", "https://download.pytorch.org/whl/cu128"],
-                   check=True)
-    subprocess.run([*pip, "numpy>=2", "scipy", "h5py", "pillow", "PyYAML", "opencv-python",
-                    "pycolmap>=4.2", "poselib>=2.0.5"], check=True)
-    subprocess.run([*pip, "--no-deps", "keystone_sfm==0.2.1"], check=True)
-
-
-if __name__ == "__main__":
-    install()
+            return align.run(job, gpu, say, self._stop.is_set)

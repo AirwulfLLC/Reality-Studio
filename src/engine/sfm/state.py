@@ -43,8 +43,9 @@ def world_rotation_jacobian(j_camera: np.ndarray, rotations: np.ndarray, origin:
 class _Buffer:
     """A growable structured buffer of ``dtype`` elements ("float", "uint" or "float2")."""
 
-    def __init__(self, device: spy.Device, dtype: str) -> None:
-        self.device, self.dtype = device, dtype
+    def __init__(self, device: spy.Device, dtype: str, runtime: GpuRuntime | None = None) -> None:
+        """``runtime``: the device's, to read small parts through a staging buffer."""
+        self.device, self.dtype, self.runtime = device, dtype, runtime
         self.buffer: spy.NDBuffer | None = None
 
     def ensure(self, count: int) -> spy.Buffer:
@@ -61,7 +62,22 @@ class _Buffer:
         return storage
 
     def read(self, numpy_dtype, size: int) -> np.ndarray:
-        return self.buffer.storage.to_numpy().view(numpy_dtype)[:size].copy()
+        """The first ``size`` elements; a small part goes through a staging buffer, as the
+        runtime reads whole buffers."""
+        nbytes = int(size) * np.dtype(numpy_dtype).itemsize
+        storage = self.buffer.storage
+        if nbytes == 0:
+            return np.zeros(0, numpy_dtype)
+        if self.runtime is None or 4 * nbytes >= storage.size:
+            return storage.to_numpy().view(numpy_dtype)[:size].copy()
+        capacity = 1 << (nbytes - 1).bit_length()
+        stage = getattr(self, "_stage", None)
+        if stage is None or stage.size < capacity:
+            stage = self._stage = self.device.create_buffer(size=capacity, usage=_USAGE)
+        batch = self.runtime.command_batch("sfm_read")
+        batch.encoder.copy_buffer(stage, 0, storage, 0, nbytes)
+        self.runtime.wait_for_submit(self.runtime.submit(batch))
+        return stage.to_numpy().view(np.uint8)[:nbytes].view(numpy_dtype).copy()
 
     @property
     def storage(self) -> spy.Buffer:
@@ -90,16 +106,16 @@ class SceneState:
         self.commands = commands if commands is not None else CommandRecorder(GpuRuntime(device))
         self.kernels_library = kernels if kernels is not None else KernelLibrary(device)
         self.kernels = CameraKernels(self.commands, self.kernels_library)
-        self._params = _Buffer(device, "float")
-        self._poses = _Buffer(device, "float")
-        self._points = _Buffer(device, "float")
-        self._image_camera = _Buffer(device, "uint")
-        self._obs_index = _Buffer(device, "uint")
-        self._obs_xy = _Buffer(device, "float2")
-        self._residual = _Buffer(device, "float2")
-        self._valid = _Buffer(device, "uint")
-        self._j_camera = _Buffer(device, "float")
-        self._j_point = _Buffer(device, "float")
+        self._params = _Buffer(device, "float", self.commands.runtime)
+        self._poses = _Buffer(device, "float", self.commands.runtime)
+        self._points = _Buffer(device, "float", self.commands.runtime)
+        self._image_camera = _Buffer(device, "uint", self.commands.runtime)
+        self._obs_index = _Buffer(device, "uint", self.commands.runtime)
+        self._obs_xy = _Buffer(device, "float2", self.commands.runtime)
+        self._residual = _Buffer(device, "float2", self.commands.runtime)
+        self._valid = _Buffer(device, "uint", self.commands.runtime)
+        self._j_camera = _Buffer(device, "float", self.commands.runtime)
+        self._j_point = _Buffer(device, "float", self.commands.runtime)
         self.scratch: dict[str, _Buffer] = {}
         self.reset(model, params, image_camera, rotations, translations, origin)
         self.set_points(points)
@@ -127,7 +143,7 @@ class SceneState:
         """A working buffer kept with the state, so repeated solvers reuse their allocations."""
         buffer = self.scratch.get(name)
         if buffer is None or buffer.dtype != dtype:
-            buffer = self.scratch[name] = _Buffer(self.device, dtype)
+            buffer = self.scratch[name] = _Buffer(self.device, dtype, self.commands.runtime)
         return buffer
 
     @property
@@ -225,12 +241,12 @@ class SceneState:
         """Pixels (n, 2), valid (n,), d pixel / d point (n, 2, 3), d pixel / d params (n, 2, P) of
         camera-frame points of ``cameras``."""
         n, p = len(camera_points), self.num_params
-        points = _Buffer(self.device, "float")
+        points = _Buffer(self.device, "float", self.commands.runtime)
         points.write(np.asarray(camera_points, dtype=np.float32).reshape(-1))
-        camera = _Buffer(self.device, "uint")
+        camera = _Buffer(self.device, "uint", self.commands.runtime)
         camera.write(np.asarray(cameras, dtype=np.uint32))
-        pixels, valid = _Buffer(self.device, "float2"), _Buffer(self.device, "uint")
-        d_point, d_params = _Buffer(self.device, "float"), _Buffer(self.device, "float")
+        pixels, valid = _Buffer(self.device, "float2", self.commands.runtime), _Buffer(self.device, "uint", self.commands.runtime)
+        d_point, d_params = _Buffer(self.device, "float", self.commands.runtime), _Buffer(self.device, "float", self.commands.runtime)
         pixels.ensure(n), valid.ensure(n), d_point.ensure(n * 6), d_params.ensure(n * 2 * p)
         self.kernels._dispatch(self.kernels._k.project, "sfm_project", thread_count=self._threads(n),
                                params=self._params.storage, camera_points=points.storage, camera=camera.storage,
@@ -243,11 +259,11 @@ class SceneState:
     def unproject(self, pixels: np.ndarray, cameras: np.ndarray):
         """Normalized camera coordinates (n, 2) of ``pixels`` and valid (n,)."""
         n = len(pixels)
-        source = _Buffer(self.device, "float2")
+        source = _Buffer(self.device, "float2", self.commands.runtime)
         source.write(np.asarray(pixels, dtype=np.float32).reshape(-1, 2))
-        camera = _Buffer(self.device, "uint")
+        camera = _Buffer(self.device, "uint", self.commands.runtime)
         camera.write(np.asarray(cameras, dtype=np.uint32))
-        normalized, valid = _Buffer(self.device, "float2"), _Buffer(self.device, "uint")
+        normalized, valid = _Buffer(self.device, "float2", self.commands.runtime), _Buffer(self.device, "uint", self.commands.runtime)
         normalized.ensure(n), valid.ensure(n)
         self.kernels._dispatch(self.kernels._k.unproject, "sfm_unproject", thread_count=self._threads(n),
                                params=self._params.storage, pixels=source.storage, camera=camera.storage,
