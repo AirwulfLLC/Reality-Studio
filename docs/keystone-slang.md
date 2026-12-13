@@ -9,7 +9,7 @@ GPU runtime, so alignment runs on any Vulkan or Direct3D 12 GPU without PyTorch.
 | camera models, cameras | `shaders/sfm/camera.slang`: project, unproject, Jacobians |
 | state | `src/engine/sfm/state.py`: poses, points, observations, segments by scan |
 | triangulation | `shaders/sfm/triangulate.slang`: two-view, RANSAC per track, 4×4 Jacobi eigen |
-| tracks | `shaders/sfm/tracks.slang` with the engine's sort and scan |
+| tracks | `shaders/sfm/tracks.slang`, `src/engine/sfm/tracks.py` with the engine's scan |
 | bundle | `shaders/sfm/bundle.slang`, `src/engine/sfm/bundle.py`: Schur, dense Cholesky or PCG, LM |
 | refinement | `src/engine/sfm/refine.py`: the rounds |
 
@@ -77,3 +77,55 @@ final costs within 1.3·10⁻⁸ relative of Keystone's, camera centres within 0
 each call; an iteration takes ~7.5 ms against ~25 ms, the rest is per-call setup and the first
 evaluation. Near a minimum float32 costs resolve about 2·10⁻⁶ of the cost, so a run can stop one
 step before or after the float64 one when the function tolerance is 10⁻⁶; Aertak uses 10⁻⁴.
+
+## Triangulation and tracks (stage 3)
+
+`engine.sfm.tracks.Tracks` holds the keypoints of all images, the correspondence graph (both
+directions, in Keystone's order), the point of every keypoint and the points (double, world
+coordinates) on the GPU, over the cameras of a `SceneState`. Its methods are Keystone's:
+`create_points`, `triangulate_images`, `retriangulate`, `complete_tracks`, `merge_tracks`,
+`filter_points`, `filter_negative_depth`, `max_track_angle`, `remove_dead`, `compact`, each
+returning the number of changed observations. `reference.TrackState` is the float64 numpy port of
+Keystone's functions, the test reference.
+
+They run in Keystone's waves. Triangulation (`shaders/sfm/triangulate.slang`) is one 32-lane
+workgroup per set: two-view DLT hypotheses, their support by angular error, the multi-view local
+optimization of the inliers, the cheirality and angle checks, all in double; the 4×4 eigenvector
+by cyclic Jacobi. Sets that wait (a lower reference claims a member), the ownership of keypoints
+and the choice among candidates (smallest error, ties in Keystone's order) use 32-bit atomic
+minima, lexicographic over the error's two words, so nothing needs sorting; new point ids come
+from the engine's prefix scan in set order, as Keystone's. The host reads a few counters per wave.
+
+DXIL here has no double sqrt or transcendental functions: square roots are a Newton-refined float
+rsqrt, the angular error is atan(|r × x| / r·x) by its series (exact up to 0.24 rad, above every
+threshold), and the angle tests compare cosines. Rays are a float undistortion polished by
+Newton steps in double.
+
+What differs from Keystone: sets above 15 members draw their 256 pairs from a hash of
+(seed, call, set, pair), not torch's generator, so such a set can end on another hypothesis with
+the same support; and merging re-evaluates rejected pairs instead of remembering them (they are
+rejected again, as their positions do not change). Everything else is the same computation.
+
+On Charlie - Gramsci (`scripts/sfm/tracks_parity.py`; `keystone_dump.py` records every track call
+of Keystone's alignment, 48 calls over ~97k keypoints and ~346k correspondences, each rerun from
+Keystone's state before it): the same results, observations and live points on all 48, and 100 %
+identical tracks (every Keystone track has the same set of keypoints) on Vulkan and D3D12. Point
+positions: median 5·10⁻⁹ m, 99th percentile 10⁻⁶ m, at most 7 µm (two-view points near the
+angle limit, Jacobi against cuSOLVER), but for one 18-observation set whose random pairs landed
+elsewhere (7 to 30 cm).
+
+Time (RTX 4090, sum over the 48 calls):
+
+| | calls | Keystone | Slang Vulkan | Slang D3D12 |
+|---|---|---|---|---|
+| triangulate_images | 4 | 0.766 s | 0.150 s | 0.142 s |
+| merge_tracks | 12 | 0.176 s | 0.098 s | 0.102 s |
+| filter_points | 8 | 0.072 s | 0.023 s | 0.022 s |
+| complete_tracks | 12 | 0.064 s | 0.033 s | 0.033 s |
+| retriangulate | 4 | 0.011 s | 0.010 s | 0.010 s |
+| filter_negative_depth | 8 | 0.008 s | 0.013 s | 0.026 s |
+| total | 48 | 1.10 s | 0.33 s | 0.34 s |
+
+A warm `triangulate_images` of all 97k keypoints (9 waves, 21.5k sets in the first) takes 27 ms
+against Keystone's 250 to 385 ms; the first call on a new `SceneState` adds ~50 ms of buffer
+allocation. Calls with little work cost about 1 ms each, mostly the readback of their counters.

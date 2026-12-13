@@ -4,7 +4,9 @@
 
 Aligns the job's photos as ``engine/survey/keystone_worker.py`` does, then saves the final
 SceneState with Keystone's residuals and Jacobians over it, and their timings; every bundle
-adjustment of the alignment, its inputs, result and time, goes to ``<out>_bundles.npz``."""
+adjustment of the alignment, its inputs, result and time, goes to ``<out>_bundles.npz``, and every
+call of a track function (triangulation, completion, merging, filters) to ``<out>_tracks/``:
+``scene_<s>.npz`` per SceneState, ``<n>_<function>.npz`` per call (state before and after)."""
 from __future__ import annotations
 
 import importlib.util
@@ -18,6 +20,9 @@ import torch
 
 import keystone_sfm.gpu.bundle as bundle
 import keystone_sfm.gpu.refinement as refinement
+
+TRACK_FUNCTIONS = ("triangulate_images", "complete_tracks", "merge_tracks", "retriangulate", "filter_points",
+                   "filter_negative_depth")
 
 WORKER = Path(__file__).resolve().parents[2] / "src" / "engine" / "survey" / "keystone_worker.py"
 
@@ -83,9 +88,51 @@ def capture_bundles(calls: list) -> None:
     refinement.bundle_adjust = wrapped
 
 
+def capture_tracks(folder: Path) -> None:
+    """Records each track function the refinement calls: the state before and after, the result
+    and the GPU time; the static scene (keypoints, matches, cameras) once per SceneState."""
+    folder.mkdir(parents=True, exist_ok=True)
+    scenes, counter = {}, [0]
+
+    def points(state):
+        return dict(point_of=cpu(state.point_of).astype(np.int32), xyz=cpu(state.xyz), alive=cpu(state.alive))
+
+    def wrap(name, original):
+        def wrapped(state, *args, **kwargs):
+            if id(state) not in scenes:
+                scenes[id(state)] = len(scenes)
+                np.savez_compressed(
+                    folder / f"scene_{scenes[id(state)]}.npz", model=state.model.name, image_camera=cpu(state.camera),
+                    heights=cpu(state.heights), widths=cpu(state.widths), xy=cpu(state.xy),
+                    counts=np.asarray(state.keypoints_per_image), matches=cpu(state.matches),
+                    match_pair=cpu(state.match_pair), pair_images=cpu(state.pair_images),
+                    registered=cpu(state.registered), max_angle_error=state.max_angle_error,
+                    min_triangulation_angle=state.min_triangulation_angle,
+                    max_reprojection_error=state.max_reprojection_error)
+            record = dict(scene=scenes[id(state)], rotations=cpu(state.rotation), translations=cpu(state.translation),
+                          params=cpu(state.params), **points(state))
+            if name == "triangulate_images":
+                record["images"] = cpu(args[0])
+            torch.cuda.synchronize()
+            start = time.perf_counter()
+            result = original(state, *args, **kwargs)
+            torch.cuda.synchronize()
+            seconds = time.perf_counter() - start
+            after = {f"out_{k}": v for k, v in points(state).items()}
+            np.savez_compressed(folder / f"{counter[0]:03d}_{name}.npz", result=int(result), seconds=seconds,
+                                **record, **after)
+            counter[0] += 1
+            return result
+        return wrapped
+
+    for name in TRACK_FUNCTIONS:
+        setattr(refinement, name, wrap(name, getattr(refinement, name)))
+
+
 def main(job_path: str, out_path: str) -> None:
     calls = []
     capture_bundles(calls)
+    capture_tracks(Path(str(Path(out_path).with_suffix("")) + "_tracks"))
     w = load_worker()
     job = json.loads(Path(job_path).read_text(encoding="utf-8"))
     states = []
