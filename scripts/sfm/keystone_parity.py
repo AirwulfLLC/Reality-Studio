@@ -17,7 +17,6 @@ from pathlib import Path
 import numpy as np
 
 from engine.backend.compute.device import create_device
-from engine.frontend.reconstruction.tools import ReconTools
 from engine.sfm.correspondences import Correspondences
 from engine.sfm.gpu import Gpu
 from engine.sfm.state import SceneState, world_rotation_jacobian
@@ -33,7 +32,7 @@ def prepare(photos: Path, out: Path) -> tuple[Path, dict]:
     job = out / "_survey" / "parity" / "job.json"
     if job.exists():
         return job, json.loads((out / "prepare.json").read_text())
-    engine = SurveyEngine([photos], out, ReconTools().resolve("colmap"), SurveyOptions(), print)
+    engine = SurveyEngine([photos], out, SurveyOptions(), print)
     engine.work.mkdir(parents=True, exist_ok=True)
     engine._step("reading photos", engine._read)
     names = engine.photos.kept

@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 from engine.frontend.viewer.session import DatasetState, TrainingState
 from engine.frontend.viewer.ui.workflow import ALIGN, LOAD, ORTHO, TRAIN, current_step, step_states
-from engine.survey.sfm import Colmap
 from engine.survey.status import SurveyStatus
 
 
@@ -62,23 +61,8 @@ def test_phases_name_what_does_the_work():
     assert rows["features"] == ("SIFT GPU", "done")
     assert rows["matching"] == ("SIFT GPU", "active")
     assert rows["refining"] == ("Keystone GPU", "pending")
-    survey.engine.aligner = "colmap"
-    assert dict((r[0], r[2]) for r in survey.phase_states())["refining"] == "COLMAP CPU"
-
-
-def test_colmap_progress_counts_across_camera_groups(tmp_path):
-    colmap = Colmap("colmap", tmp_path, tmp_path, print)
-    seen = []
-    colmap.on_progress = lambda done, total: seen.append((done, total))
-    log = tmp_path / "colmap.log"
-    log.write_bytes(b"Processed file [3/10]\nProcessed file [4/10]\nProcessed fi")
-    colmap._before, colmap._total = 20, 30
-    at = colmap._progress(log, 0)
-    assert seen == [(24, 30)]
-    with log.open("ab") as f:
-        f.write(b"le [5/10]\n")
-    colmap._progress(log, at)
-    assert seen[-1] == (25, 30)
+    survey.engine.aligner = "global"
+    assert dict((r[0], r[2]) for r in survey.phase_states())["mapping"] == "Matches + GPS"
 
 
 def test_each_tile_gets_the_preset_sized_to_itself():

@@ -1,10 +1,8 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""Optional images -> COLMAP reconstruction, driven by the colmap/glomap binaries, which the hub
-downloads on demand (:class:`ReconTools`) rather than as dependencies."""
+"""Images -> COLMAP-format scene on the GPU, without CUDA or COLMAP itself."""
 from __future__ import annotations
 
 from engine.frontend.reconstruction.pipeline import classify_dataset, reconstruct
-from engine.frontend.reconstruction.tools import ReconTools
 
-__all__ = ["ReconTools", "classify_dataset", "reconstruct"]
+__all__ = ["classify_dataset", "reconstruct"]

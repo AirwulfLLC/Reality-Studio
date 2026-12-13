@@ -18,6 +18,8 @@ and parity scripts are in `scripts/sfm`.
 | COLMAP SiftGPU | `shaders/sfm/sift.slang`, `src/engine/sfm/features.py` |
 | COLMAP matching, verification | `shaders/sfm/match.slang`, `src/engine/sfm/matching.py` |
 | COLMAP database | `src/engine/sfm/database.py`, filled by `src/engine/sfm/correspondences.py` |
+| COLMAP/GLOMAP mapper (fallback) | `src/engine/sfm/mapper.py`: a global start for the rounds |
+| COLMAP image_undistorter | `src/engine/sfm/undistort.py` |
 
 Precision: per-observation work in float32 with points kept near their cameras; the camera system
 in float64 where the device has it, solved densely as Keystone does at these sizes; a numpy
@@ -30,7 +32,9 @@ Stages, each checked against Keystone on the same scenes:
 3. triangulation and tracks;
 4. the rounds, replacing `keystone_sfm` in the survey (`engine/sfm/align.py`);
 5. any number of photos;
-6. features and matches, replacing COLMAP's extractor and matcher.
+6. features and matches, replacing COLMAP's extractor and matcher;
+7. a start from the matches alone and the undistortion, replacing COLMAP's mapper and
+   undistorter: nothing in Aertak runs COLMAP or CUDA any more.
 
 ## Cameras (stage 1)
 
@@ -214,7 +218,7 @@ on Vulkan, where the inexact steps (eta 0.1) take a slightly different path. Tim
 COLMAP's CUDA build is used by Keystone only for SiftGPU extraction and matching; verification
 runs on its CPU. The port does all three on the GPU, with COLMAP's settings, and writes COLMAP
 4.2's database (cameras, rigs, frames, GPS priors, keypoints, descriptors, matches, two-view
-geometries), so COLMAP's mapper and undistorter still read it.
+geometries), so COLMAP itself can still read it for comparison.
 
 - SIFT (`sift.slang`): image doubled, 3 levels per octave, σ 1.6, peak 0.02/3, edge 10, up to two
   orientations, 4×4×8 descriptors, L1-root bytes. As SiftGPU: whole levels from the coarsest until
@@ -250,3 +254,36 @@ in seconds of the survey's steps (RTX 4090):
 The whole alignment, from reading the photos to the undistorted scene, takes 7.8 s on Vulkan and
 7.1 s on D3D12. Vulkan is slower because slangpy reads host memory at about 220 MB/s there (0.4 s
 of descriptors here), against several GB/s on D3D12.
+
+## Start from the matches, undistortion (stage 7)
+
+Keystone starts from the photos' GPS and gimbal angles. Without them (or if that start fails, or
+with `--survey-aligner global`), and for any folder of photos in the hub, `mapper.py` finds a
+start from the matches alone, then the same rounds refine it:
+
+- relative pose of every verified pair: essential matrix by RANSAC (OpenCV, 2 px) on points
+  normalised by the prior lens, then the pose with most points in front;
+- rotations: maximum spanning tree, then iteratively reweighted least squares in so(3); pairs
+  more than 5° off are dropped;
+- with GPS: the world rotation that best turns the pairs' baselines onto the GPS ones, and the
+  GPS positions as centres;
+- without GPS: LiGT (Cai et al. 2021) on tracks of the pose-consistent matches: centres as the
+  smallest eigenvector of a linear system, views more than 3° off dropped and solved again;
+- the largest connected set of photos goes to the rounds, which only use pixel and angle
+  thresholds, so the arbitrary scale does not matter.
+
+On Charlie the start takes 0.3 s with GPS, 0.6 s without; after the rounds all 88 photos are
+registered at 0.70 px, and the centres are within 0.4 mm (median, 3 mm max) of the gimbal start's.
+The start is rougher (rotations 3.5° median from the truth with
+the prior lens) but the rounds converge from it.
+
+Undistortion (`undistort.py`) computes the same PINHOLE camera as COLMAP's image_undistorter
+(largest view with no blank pixels, then the size limit) and warps each photo there with bilinear
+sampling, saved at JPEG quality 98 as COLMAP does: identical cameras, 0.013 mean pixel difference,
+0.48 s for 88 photos against 0.94 s. The warp is a remap table per camera run by OpenCV in
+threads; JPEG decoding and encoding dominate and are CPU work either way, so a GPU warp would only
+add a readback per photo.
+
+The hub's reconstruction of a folder of photos runs the same parts: features of the full photos,
+all pairs (or each with the next ten), the start without GPS, the rounds, then undistortion at
+full size. Charlie: 12.9 s, all 88 photos, centres within 3 cm (median) of the survey's.

@@ -1,4 +1,5 @@
-"""Aligning a chunk's photos (GPU features and matches, then Keystone or COLMAP's mapper)."""
+"""Aligning a chunk's photos (GPU features and matches, then Keystone from the photos' poses or
+from the matches)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,25 +10,17 @@ SHARES = {"reading photos": 2, "preparing photos": 8, "features": 30, "matching"
           "refining": 25, "placing": 1, "undistorting": 9, "tiling": 1}
 
 
-def colmap() -> str | None:
-    from engine.frontend.reconstruction import ReconTools
-    return ReconTools().resolve("colmap")
-
-
 def align(job: Job, aligner: str) -> None:
     from engine.survey import products as P
     from engine.survey.engine import STAGES, EngineProcess, SurveyOptions
     from engine.survey.status import phases
-    exe = colmap()
-    if exe is None:
-        raise RuntimeError("COLMAP is not installed")
     s = job.settings
     options = SurveyOptions(image_size=int(s.get("image_size", 1600)), aligner=aligner,
                             video_stride=int(s.get("video_stride", 2)), cache=str(job["cache"]))
     roots = [Path(f) for f in job["photos"]]
     out = job.folder("alignment")
     out.mkdir(parents=True, exist_ok=True)
-    engine = EngineProcess(roots, out, exe, options, job.log)
+    engine = EngineProcess(roots, out, options, job.log)
     engine.start()
     total = sum(SHARES.values())
     while not engine.done.wait(0.3):

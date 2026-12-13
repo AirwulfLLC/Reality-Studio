@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""Turn setup/reconstruction output into a determinate progress fraction, keyed on the explicit
+"""Turn reconstruction output into a determinate progress fraction, keyed on the explicit
 ``[stage] <name>`` lines our own code emits so rewording a log line cannot break the bar."""
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-# "[12/300]", "[180/360 MB]" - colmap's own counters, and our download's.
+# "[12/300]": the counters the reconstruction emits.
 _COUNTER = re.compile(r"\[(\d+)\s*/\s*(\d+)")
 
 
@@ -29,18 +29,11 @@ class ParsedProgress:
     fraction: float
 
 
-# ReconTools.setup(): colmap's CUDA zip (~360 MB) dwarfs glomap's (~70 MB), hence the wider span.
-SETUP_STAGES: tuple[Stage, ...] = (
-    Stage("colmap", "installing colmap", 0.0, 0.75),
-    Stage("glomap", "installing glomap", 0.75, 0.98),
-    Stage("done", "tools ready", 1.0, 1.0),
-)
-
 RECON_STAGES: tuple[Stage, ...] = (
     Stage("start", "starting", 0.0, 0.02),
     Stage("features", "extracting features", 0.02, 0.30),
     Stage("matching", "matching images", 0.30, 0.55),
-    Stage("mapping", "mapping (SfM)", 0.55, 0.85),
+    Stage("mapping", "placing the cameras", 0.55, 0.85),
     Stage("undistort", "undistorting", 0.85, 0.93),
     Stage("arrange", "writing dataset", 0.93, 0.99),
     Stage("done", "done", 1.0, 1.0),
@@ -84,10 +77,6 @@ class ProgressParser:
             self._fraction = min(1.0, fraction)
             return True
         return False
-
-
-def setup_parser() -> ProgressParser:
-    return ProgressParser(SETUP_STAGES)
 
 
 def reconstruction_parser() -> ProgressParser:

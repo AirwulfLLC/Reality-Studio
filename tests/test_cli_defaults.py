@@ -95,10 +95,6 @@ EXPECTED_DEFAULTS = {
     "launch_viewer": False,
     "wait_for_viewer": False,
     "hub": False,
-    "glomap_bin": None,
-    "colmap_bin": None,
-    # install-time colmap/glomap build choice; CUDA by default (the only GPU path)
-    "recon_cuda": True,
     "stream_every": 10,
     "vram_budget_gib": 0.0,
     "image_residency": "stream",
@@ -149,8 +145,6 @@ EXPECTED_DEFAULTS = {
     "survey_image_size": 1600,
     "survey_video_stride": 2,
     "survey_exclude": [],
-    "survey_dense": False,
-    "survey_refine": True,
     "survey_aligner": "keystone",
     # Evaluation and profiling are opt-in.
     "run_report": False,

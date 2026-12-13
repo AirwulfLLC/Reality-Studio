@@ -271,30 +271,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="keep every Nth frame of video-frame streams")
     survey.add_argument("--survey-exclude", action="append", default=[], metavar="FOLDER",
                         help="leave out subfolders with this name (glob, repeatable)")
-    survey.add_argument("--survey-dense", action="store_true",
-                        help="re-triangulate after mapping (more SfM points, slower)")
-    survey.add_argument("--survey-refine", action=argparse.BooleanOptionalAction, default=True,
-                        help="after mapping, rebuild every point from all matches and bundle-"
-                             "adjust once more (sharper training, a few more minutes)")
-    survey.add_argument("--survey-aligner", choices=("keystone", "colmap"), default="keystone",
-                        help="keystone: fast GPU alignment starting from the photos' GPS and gimbal "
-                             "angles (colmap when they lack them); colmap: COLMAP's own mapper "
-                             "and refinement")
-    parser.add_argument("--glomap-bin", type=str, default=None,
-                    help="Path to a glomap executable (global SfM mapper). Falls "
-                         "back to $GLOMAP_PATH, the copy under .recon-tools/, then "
-                         "PATH; unresolved, mapping uses colmap's own mapper.")
-    parser.add_argument("--colmap-bin", type=str, default=None,
-                    help="Path to a colmap executable - the reconstruction "
-                         "front-end. Falls back to $COLMAP_PATH, the copy under "
-                         ".recon-tools/, then PATH.")
-    parser.add_argument("--recon-cuda", "--glomap-cuda",
-                    action=argparse.BooleanOptionalAction, default=True,
-                    help="Use the CUDA builds of colmap/glomap (also a checkbox in "
-                         "the hub's DATASET panel). On by default: it is what puts "
-                         "SIFT extraction/matching and bundle adjustment on the GPU. "
-                         "Pass --no-recon-cuda for the CPU-only zips. The two "
-                         "variants install side by side, so switching re-downloads.")
+    survey.add_argument("--survey-aligner", choices=("keystone", "global", "colmap"), default="keystone",
+                        help="keystone: GPU alignment starting from the photos' GPS and gimbal "
+                             "angles (from the matches when they lack them); global: starting "
+                             "from the matches and GPS alone (colmap: its older name)")
     _shared(parser, "stream_every")
     parser.add_argument("--vram-budget-gib", type=float, default=0.0,
                     help="GPU memory this process may use, in GiB. 0 (default) = "

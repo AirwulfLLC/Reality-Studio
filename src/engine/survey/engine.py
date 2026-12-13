@@ -5,8 +5,9 @@
 All photos are aligned together in one pass: working copies at the feature size, SIFT features
 and matching of the pairs chosen from the photos' GPS look points (:mod:`engine.survey.pairs`)
 on the GPU (:mod:`engine.sfm.correspondences`, into COLMAP's database), then Keystone's GPU
-adjustment from the photos' own poses (:mod:`engine.survey.keystone`), or COLMAP's global mapper
-where it cannot run. The GPU work is Slang on Vulkan or D3D12: no CUDA. When the photos
+adjustment from the photos' own poses (:mod:`engine.survey.keystone`), or from poses found from the
+matches alone (:mod:`engine.sfm.mapper`) where the photos lack them. Undistortion is
+:mod:`engine.sfm.undistort`. The GPU work is Slang on Vulkan or D3D12: no CUDA, no COLMAP. When the photos
 cover separate sites there is one model per site; each is placed in the site frame
 by its GPS (:mod:`engine.survey.align`) and they are merged into one scene."""
 from __future__ import annotations
@@ -26,15 +27,21 @@ import numpy as np
 
 from engine.sfm.correspondences import FEATURE_SIZE, Correspondences
 from engine.sfm.gpu import Gpu
+from engine.sfm.undistort import undistort_model
 from engine.survey import align as A
 from engine.survey import colmap_io as io
 from engine.survey import keystone as K
 from engine.survey.frame import SiteFrame
 from engine.survey.pairs import PhotoSet
 from engine.survey.photos import labelled, list_photos, read_photo
-from engine.survey.sfm import Colmap
 
 Log = Callable[[str], None]
+
+def aligner_of(name: str) -> str:
+    """``keystone`` (from the photos' GPS and gimbal) or ``global`` (from the matches alone);
+    ``colmap`` is the older name of ``global``."""
+    return "global" if name in ("global", "colmap") else "keystone"
+
 
 STAGES = ("reading photos", "preparing photos", "features", "matching", "mapping",
           "refining", "placing", "undistorting", "tiling")
@@ -45,8 +52,6 @@ MIN_MODEL = 8
 class SurveyOptions:
     image_size: int = 1600
     video_stride: int = 2
-    dense: bool = False
-    refine: bool = True
     aligner: str = "keystone"
     chunk_photos: int = K.CHUNK_PHOTOS
     memory_gb: float = 0.0
@@ -59,8 +64,7 @@ class SurveyEngine(threading.Thread):
     """The alignment itself. In the studio it runs in its own process (:class:`EngineProcess`):
     its Python work then never waits on the viewer's render thread."""
 
-    def __init__(self, roots: list[Path], out: Path, colmap_exe: str | Path,
-                 options: SurveyOptions, log: Log) -> None:
+    def __init__(self, roots: list[Path], out: Path, options: SurveyOptions, log: Log) -> None:
         super().__init__(daemon=True, name="survey-engine")
         self.roots = [Path(r) for r in roots]
         self.out, self.opts, self._log = Path(out), options, log
@@ -70,8 +74,6 @@ class SurveyEngine(threading.Thread):
         self.images = keep / "images"
         self.scene = self.work / "scene"
         self.database = keep / "database.db"
-        self.colmap = Colmap(colmap_exe, self.images, self.work, self.log)
-        self.colmap.database = self.database
         self.keystone = K.Keystone(self.work, self.images, self.database, self.log,
                                    options.chunk_photos, options.memory_gb, options.backend)
         self.photos = PhotoSet(video_stride=options.video_stride)
@@ -81,9 +83,8 @@ class SurveyEngine(threading.Thread):
         self.photo_count = 0
         self.unusable = 0
         self.pair_count = 0
-        self.aligner = options.aligner
+        self.aligner = aligner_of(options.aligner)
         self.count = (0, 0)
-        self.colmap.on_progress = self._counted
         self.sites: list[dict] = []
         self.eyes = np.zeros((0, 3))
         self.dirs = np.zeros((0, 3))
@@ -112,7 +113,6 @@ class SurveyEngine(threading.Thread):
 
     def stop(self) -> None:
         self._cancel.set()
-        self.colmap.stop()
         self.keystone.stop()
 
     def run(self) -> None:
@@ -169,13 +169,10 @@ class SurveyEngine(threading.Thread):
         found.close()
         sparse = self.work / "sparse"
         shutil.rmtree(sparse, ignore_errors=True)
-        models = self._align_keystone(names, sparse) if self.opts.aligner == "keystone" else None
+        models = self._align_keystone(names, sparse) if self.aligner == "keystone" else None
         if models is None:
-            self.aligner = "colmap"
-            self._step("mapping", lambda: self.colmap.map(names, sparse, dense=self.opts.dense))
-            if self.opts.refine:
-                self._step("refining", lambda: self._refine(sparse))
-            models = self._step("placing", lambda: self._place(sparse))
+            self.aligner = "global"
+            models = self._align_global(names, sparse)
         self._step("undistorting", lambda: self._undistort(models))
         tiles, info = self._step("tiling", self._tile)
         self.result = self._describe()
@@ -206,8 +203,8 @@ class SurveyEngine(threading.Thread):
                  + f"; site frame {self.frame.crs}, origin {self.frame.origin}")
 
     def _shrink(self, names: list[str]) -> None:
-        """Working copies at the feature size (see :mod:`engine.survey.shrink`); COLMAP's
-        features and undistortion then never decode the full-size originals."""
+        """Working copies at the feature size (see :mod:`engine.survey.shrink`); features and
+        undistortion then never decode the full-size originals."""
         size = max(FEATURE_SIZE, self.opts.image_size)
         listing = self.work / "shrink.txt"
         listing.write_text("".join(f"{self.photos.photos[n].path}\t{self.images / n}\n"
@@ -219,10 +216,10 @@ class SurveyEngine(threading.Thread):
             raise RuntimeError(f"preparing the photos failed: {done.stderr.strip()[-400:]}")
 
     def _align_keystone(self, names: list[str], sparse: Path):
-        """The placed models from Keystone; None to align with COLMAP's mapper instead."""
+        """The placed models from Keystone; None to start from the matches instead."""
         photos = [self.photos.photos[n] for n in names]
         if not K.can_start(photos):
-            self.log("some photos do not record where the camera looked: using COLMAP")
+            self.log("some photos do not record where the camera looked: starting from the matches")
             return None
         try:
             rots, centres = self._step("mapping", lambda: K.start_poses(photos, self.frame.zone))
@@ -232,17 +229,22 @@ class SurveyEngine(threading.Thread):
         except (RuntimeError, OSError, ValueError, KeyError) as error:
             if self._cancel.is_set():
                 raise
-            self.log(f"Keystone could not align these photos ({error}): using COLMAP")
+            self.log(f"Keystone could not align these photos from their poses ({error}): "
+                     "starting from the matches")
             self.sites, self.placed_names = [], []
             self.eyes, self.dirs = np.zeros((0, 3)), np.zeros((0, 3))
             self.site_of = np.zeros(0, dtype=int)
             shutil.rmtree(sparse, ignore_errors=True)
             return None
 
-    def _refine(self, sparse: Path) -> None:
-        for d in sorted(p for p in sparse.iterdir() if p.is_dir() and (p / "images.bin").exists()):
-            if len(io.read_model(d).names) >= MIN_MODEL:
-                self.colmap.refine(d)
+    def _align_global(self, names: list[str], sparse: Path):
+        """The placed models from poses found from the matches alone: rotations averaged over the
+        pairs and turned into the GPS frame, positions from GPS, then Keystone's rounds."""
+        gps = {n: self.photos.photos[n].xyz for n in names}
+        got, rots, centres = self._step("mapping", lambda: self.keystone.start_from_matches(names, gps))
+        looks = np.array([self.photos.look[n] for n in got])
+        self._step("refining", lambda: self.keystone.refine(got, rots, centres, looks, sparse))
+        return self._step("placing", lambda: self._place(sparse))
 
     def _place(self, sparse: Path) -> list[tuple[Path, A.Fit]]:
         """Every sub-model the mapper returned that agrees with its GPS, with its placement."""
@@ -281,7 +283,7 @@ class SurveyEngine(threading.Thread):
         for k, (d, fit) in enumerate(models):
             out = self.work / f"undist_{k}"
             shutil.rmtree(out, ignore_errors=True)
-            self.colmap.undistort(d, out, self.opts.image_size)
+            undistort_model(d, self.images, out, self.opts.image_size, self._counted, self._cancel.is_set)
             model = io.read_model(out / "sparse")
             inliers = {n for n, ok in zip(io.read_model(d).names, fit.inliers) if ok}
             keep = np.array([n in inliers for n in model.names])
@@ -329,17 +331,15 @@ class EngineProcess:
     Exposes what the studio reads (stage, timings, counts, placed cameras, result, error) as
     the child reports it: one JSON line per change on its stdout, the cameras in an ``.npz``."""
 
-    def __init__(self, roots: list[Path], out: Path, colmap_exe: str | Path,
-                 options: SurveyOptions, log: Log) -> None:
+    def __init__(self, roots: list[Path], out: Path, options: SurveyOptions, log: Log) -> None:
         self.roots = [Path(r) for r in roots]
         self.out, self.opts, self._log = Path(out), options, log
         self.work = self.out / "_survey"
-        self.exe = str(colmap_exe)
         self.frame: SiteFrame | None = None
         self.stage = ""
         self.timings: dict[str, float] = {}
         self.photo_count = self.unusable = self.used = self.pair_count = 0
-        self.aligner = options.aligner
+        self.aligner = aligner_of(options.aligner)
         self.count = (0, 0)
         self.eyes = np.zeros((0, 3))
         self.dirs = np.zeros((0, 3))
@@ -364,13 +364,13 @@ class EngineProcess:
                 looks, dirs, site_of, eyes = z["looks"], z["dirs"], z["site_of"], z["eyes"]
         except (OSError, ValueError, KeyError):
             return None
-        e = cls(folders_of(result), out, "", SurveyOptions(), log)
+        e = cls(folders_of(result), out, SurveyOptions(), log)
         e.result, e.frame = result, SiteFrame.from_json(result["frame"])
         e.timings = {k: v for k, v in result.get("timings", {}).items() if k in STAGES}
         e.photo_count, e.used, e.pair_count = result["photos"], result["used"], result["pairs"]
         e.looks, e.dirs, e.site_of, e.eyes = looks, dirs, site_of, eyes
-        e.aligner = result.get("aligner") or (
-            "colmap" if e.timings.get("mapping", 0.0) > 2.0 else "keystone")
+        e.aligner = aligner_of(result.get("aligner") or (
+            "global" if e.timings.get("mapping", 0.0) > 2.0 else "keystone"))
         e.done.set()
         return e
 
@@ -380,8 +380,7 @@ class EngineProcess:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "engine.survey.engine",
-             json.dumps([str(r) for r in self.roots]), str(self.out),
-             self.exe, opts], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+             json.dumps([str(r) for r in self.roots]), str(self.out), opts], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             encoding="utf-8", errors="replace", creationflags=flags)
         threading.Thread(target=self._pump, daemon=True, name="survey-engine-pipe").start()
 
@@ -455,7 +454,7 @@ def replace_file(new: Path, old: Path, patience: float = 3.0) -> bool:
             time.sleep(0.02)
 
 
-def _serve(roots: str, out: str, exe: str, options: str) -> None:
+def _serve(roots: str, out: str, options: str) -> None:
     lock = threading.Lock()
 
     def emit(obj: dict) -> None:
@@ -463,7 +462,7 @@ def _serve(roots: str, out: str, exe: str, options: str) -> None:
             sys.stdout.write(json.dumps(obj, default=float) + "\n")
             sys.stdout.flush()
 
-    engine = SurveyEngine([Path(r) for r in json.loads(roots)], Path(out), exe, SurveyOptions(**{
+    engine = SurveyEngine([Path(r) for r in json.loads(roots)], Path(out), SurveyOptions(**{
         k: tuple(v) if isinstance(v, list) else v for k, v in json.loads(options).items()}),
         lambda m: emit({"log": m}))
     sent = {"cameras": 0}
@@ -486,4 +485,4 @@ def _serve(roots: str, out: str, exe: str, options: str) -> None:
 
 
 if __name__ == "__main__":
-    _serve(*sys.argv[1:5])
+    _serve(*sys.argv[1:4])

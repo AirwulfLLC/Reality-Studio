@@ -20,16 +20,15 @@ PHASES = (
     ("mapping", "Starting positions", "GPS + gimbal"),
     ("refining", "Adjust the cameras", "Keystone GPU"),
     ("placing", "Place on the map", "GPS"),
-    ("undistorting", "Undistort the photos", "COLMAP"),
+    ("undistorting", "Undistort the photos", "CPU"),
     ("tiling", "Split into tiles", "CPU"),
 )
-COLMAP_PHASES = {"mapping": ("Estimate the cameras", "COLMAP"),
-                 "refining": ("Adjust the cameras", "COLMAP CPU")}
+GLOBAL_PHASES = {"mapping": ("Starting positions", "Matches + GPS")}
 
 
 def phases(aligner: str) -> list[tuple[str, str, str]]:
     """The alignment's phases in order: (stage, what it does, what does it)."""
-    swap = COLMAP_PHASES if aligner == "colmap" else {}
+    swap = GLOBAL_PHASES if aligner in ("global", "colmap") else {}
     return [(stage, *swap.get(stage, (caption, tool))) for stage, caption, tool in PHASES]
 
 

@@ -63,6 +63,27 @@ class Keystone:
     def stop(self) -> None:
         self._stop.set()
 
+    def start_from_matches(self, names: list[str], gps: dict[str, np.ndarray] | None = None):
+        """(names, rotations, centres) of the photos a global start reaches from the matches
+        alone (:mod:`engine.sfm.mapper`); centres from ``gps`` when given."""
+        from engine.sfm import mapper
+        from engine.sfm import survey as S
+        out = self.work / "keystone_start"
+        out.mkdir(parents=True, exist_ok=True)
+        n = len(names)
+        np.savez(out / "start.npz", names=np.array(names), rotations=np.tile(np.eye(3), (n, 1, 1)),
+                 centres=np.zeros((n, 3)), looks=np.zeros((n, 2)))
+        try:
+            sv = S.Survey({"start": str(out / "start.npz"), "database": str(self.database)})
+        except SystemExit as error:
+            raise KeystoneError(str(error)) from None
+        where = None if gps is None else np.array([gps[name] for name in sv.names], float)
+        rot, pos, ok = mapper.start(sv, where, self.log, self._stop.is_set)
+        shutil.rmtree(out, ignore_errors=True)
+        if ok.sum() < 3:
+            raise KeystoneError("the matches do not join enough photos")
+        return [name for name, k in zip(sv.names, ok) if k], rot[ok], pos[ok]
+
     def refine(self, names: list[str], rotations, centres, looks, sparse: Path) -> None:
         """Adjust the photos from these poses; one COLMAP model per separate site in ``sparse``,
         the biggest first."""

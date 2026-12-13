@@ -38,7 +38,11 @@ def all_tools(reload: bool = False) -> dict[str, Tool]:
     return _found
 
 
+RENAMED = {"colmap": "global"}  # Older projects' tool names.
+
+
 def tool(name: str) -> Tool:
+    name = RENAMED.get(name, name)
     try:
         return all_tools()[name]
     except KeyError:

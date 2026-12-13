@@ -16,9 +16,9 @@ from typing import Callable
 
 import numpy as np
 
+from engine.sfm.undistort import undistort_model
 from engine.survey import colmap_io as io
 from engine.survey.photos import labelled, list_photos, safe_name
-from engine.survey.sfm import Colmap
 from engine.survey.tiles import _link
 
 SINGLE_FOCAL = (0, 2, 3, 8, 9)
@@ -87,13 +87,13 @@ def with_cameras(model: io.Model, cameras: dict[str, tuple]) -> io.Model:
 class SharpPhotos:
     """The survey in ``out`` with its photos at ``size``, in ``_survey/sharp``."""
 
-    def __init__(self, out: Path, size: int, colmap_exe: str | Path, folders: list[str],
+    def __init__(self, out: Path, size: int, folders: list[str],
                  on_progress: Callable[[str, float | None], None] = lambda what, part: None) -> None:
         self.work = Path(out) / "_survey"
         self.root = self.work / "sharp"
         self.scene = self.root / "scene"
         self.size, self.folders, self.on_progress = int(size), folders, on_progress
-        self.colmap = Colmap(colmap_exe, self.root / "photos", self.root, lambda _: None)
+        self.stopped: Callable[[], bool] = lambda: False
 
     def _stamp(self) -> dict:
         images = self.work / "scene" / "sparse" / "0" / "images.bin"
@@ -156,9 +156,9 @@ class SharpPhotos:
                     sizes[cid] = im.size
         (lens / "cameras.bin").write_bytes(
             io.write_cameras(scaled_cameras(io.read_cameras(model.cameras_bin), sizes)))
-        self.colmap.on_progress = lambda k, n: self.on_progress("Undistorting sharper photos",
-                                                                k / max(1, n))
-        self.colmap.undistort(lens, flat, self.size)
+        undistort_model(lens, self.root / "photos", flat, self.size,
+                        lambda k, n: self.on_progress("Undistorting sharper photos", k / max(1, n)),
+                        lambda: self.stopped())
         model = io.read_model(flat / "sparse")
         records = {c[0]: c for c in io.read_cameras(model.cameras_bin)}
         out = {}

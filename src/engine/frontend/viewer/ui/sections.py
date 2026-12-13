@@ -27,7 +27,6 @@ from engine.frontend.viewer.session import (
     KIND_NONE,
     MATCHERS,
     DatasetState,
-    ToolsState,
     TrainingState,
     View,
     format_count,
@@ -63,10 +62,8 @@ class Actions:
 
     # dataset
     browse: Callable[[], None] | None = None
-    install_tools: Callable[[], None] = lambda: None
     reconstruct: Callable[[], None] = lambda: None
     select_matcher: Callable[[int], None] = lambda _i: None
-    set_recon_cuda: Callable[[bool], None] = lambda _v: None
     new_dataset: Callable[[], None] = lambda: None
     configure_next_run: Callable[[], None] = lambda: None
     back_to_result: Callable[[], None] = lambda: None
@@ -168,19 +165,11 @@ def _reconstruction_controls(panel: Panel, view: View, actions: Actions) -> None
         return (view.dataset_state == DatasetState.READY and view.dataset.kind == KIND_IMAGES
                 and not view.dataset.scene_dir)
 
-    metric(panel, "  tools", lambda: str(view.tools_state), visible=needs_recon)
     panel.combo("  feature matcher", list(MATCHERS),
                 lambda: MATCHERS.index(view.matcher) if view.matcher in MATCHERS else 0,
                 actions.select_matcher,
                 enabled=lambda: not view.busy, visible=needs_recon)
-    panel.checkbox("  CUDA reconstruction builds", lambda: view.recon_cuda,
-                   actions.set_recon_cuda,
-                   enabled=lambda: view.can_install_tools, visible=needs_recon)
-    panel.button("Install reconstruction tools", actions.install_tools,
-                 enabled=lambda: view.can_install_tools,
-                 visible=lambda: needs_recon()
-                 and view.tools_state != ToolsState.READY)
-    panel.button("Reconstruct to COLMAP", actions.reconstruct,
+    panel.button("Reconstruct", actions.reconstruct,
                  enabled=lambda: view.can_reconstruct, visible=needs_recon)
 
 

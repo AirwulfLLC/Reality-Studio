@@ -23,7 +23,7 @@ from engine.frontend.reporting.error_log import report_exception
 from engine.frontend.scene import holdout_split, split_camera_sets
 from engine.frontend.viewer.session import (
     Confirm, DatasetInfo, ERROR, KIND_COLMAP, KIND_IMAGES, OK,
-    Session, ToolsState, WARN, format_duration,
+    Session, WARN, format_duration,
 )
 from engine.frontend.viewer.viewer_control import ViewerSession
 
@@ -205,7 +205,6 @@ class TrainingHub:
         """Run the interactive hub until the window closes; a session outlives its runs.
         The viewer and this loop communicate only through ``session.state``: the panel posts
         one-shot commands, this loop consumes them and publishes phase/progress/log back."""
-        from engine.frontend.reconstruction import ReconTools
         from engine.frontend.settings import TrainingSetup
 
         self.app.args.no_viewer = False  # the hub is the viewer
@@ -231,11 +230,6 @@ class TrainingHub:
             self.extension = self.app._viewer._viewer.extension = self.extension_type(self)
 
         state = self.app._viewer.state
-        state.set_recon_cuda(self.app.args.recon_cuda)
-        tools = ReconTools(colmap_bin=self.app.args.colmap_bin,
-                           glomap_bin=self.app.args.glomap_bin,
-                           recon_cuda=self.app.args.recon_cuda)
-        state.tools(ToolsState.READY if tools.is_ready() else ToolsState.MISSING)
 
         def serve() -> None:
             self.projects.autosave.start()
@@ -257,7 +251,7 @@ class TrainingHub:
             print("[hub] viewer ready.")
 
             while True:
-                scene_dir = self._hub_choose_scene(tools)
+                scene_dir = self._hub_choose_scene()
                 if scene_dir is None:
                     print("[hub] window closed; exiting.")
                     return
@@ -269,7 +263,7 @@ class TrainingHub:
 
         self.app.run_with_viewer(serve)
 
-    def _hub_choose_scene(self, tools) -> "str | None":
+    def _hub_choose_scene(self) -> "str | None":
         """Service panel requests until a scene is ready; ``None`` once the window closes.
         Every branch publishes a state transition so the UI reacts on the same frame."""
         state = self.app._viewer.state
@@ -324,10 +318,8 @@ class TrainingHub:
                 self.products.compare_before_refine()
             elif command == "compare_close":
                 self.products.compare_close()
-            elif command == "install_tools":
-                self._hub_setup_tools(tools)
             elif command == "reconstruct":
-                self._hub_reconstruct(tools)
+                self._hub_reconstruct()
             elif command == "export":
                 self._hub_export_ply()
             elif command == "reveal":
@@ -995,7 +987,7 @@ class TrainingHub:
 
     def _hub_clear_session(self, *, notify: bool = True) -> None:
         """Forget the dataset and the finished run so the hub can start over.
-        The window, device, installed tools and log survive."""
+        The window, device and log survive."""
         self._scene_cache = None
         state = self.app._viewer.state
         self.app.viewer.suspend_rendering()
@@ -1030,24 +1022,8 @@ class TrainingHub:
             slang_session=self.app.slang_session(),
         )
 
-    def _hub_setup_tools(self, tools) -> None:
-        """Download the colmap/glomap binaries, with a determinate bar."""
-        from engine.frontend.reconstruction.progress import setup_parser
-
-        state = self.app._viewer.state
-        state.tools(ToolsState.INSTALLING)
-        # The panel's checkbox is the install-time build choice (see ReconTools).
-        tools.recon_cuda = state.recon_cuda
-        ready = tools.setup(progress=_progress_relay(state, setup_parser()))
-        state.tools(ToolsState.READY if ready else ToolsState.MISSING)
-        state.notify("Reconstruction tools ready" if ready
-                     else "Tool install failed - see diagnostics",
-                     OK if ready else ERROR)
-        state.log("reconstruction tools ready" if ready
-                  else "tool setup failed - see the log above")
-
-    def _hub_reconstruct(self, tools) -> None:
-        """Run images -> COLMAP for the dropped dataset, with a determinate bar."""
+    def _hub_reconstruct(self) -> None:
+        """Reconstruct the dropped folder of images, with a determinate bar."""
         from engine.frontend.reconstruction import reconstruct
         from engine.frontend.reconstruction.progress import reconstruction_parser
 
@@ -1059,11 +1035,11 @@ class TrainingHub:
         self._scene_cache = None
         state.dataset_reconstructing()
         out = Path(source) / "reconstruction"
-        result = reconstruct(tools, source, out, matcher=state.matcher,
-                             progress=_progress_relay(state, reconstruction_parser()))
+        result = reconstruct(source, out, matcher=state.matcher,
+                             progress=_progress_relay(state, reconstruction_parser()),
+                             backend=self.app.args.backend)
         if result is None:
-            state.dataset_failed("Reconstruction failed - see diagnostics for the "
-                                 "COLMAP output.")
+            state.dataset_failed("Reconstruction failed - see diagnostics.")
             state.notify("Reconstruction failed", ERROR)
             return
         state.dataset_detected(KIND_IMAGES, scene_dir=str(result))

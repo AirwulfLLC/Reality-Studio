@@ -12,7 +12,6 @@ from engine.frontend.viewer.session import (
     KIND_IMAGES,
     MATCHERS,
     DatasetState,
-    ToolsState,
     TrainingState,
     format_count,
     format_duration,
@@ -405,16 +404,17 @@ class WorkflowUI:
     def _aligner_choice(self) -> None:
         from imgui_bundle import imgui
         ws = self.ws
-        colmap = ws.survey_aligner == "colmap"
+        chosen = "global" if ws.survey_aligner in ("global", "colmap") else "keystone"
         imgui.align_text_to_frame_padding()
         imgui.text_unformatted("Method")
         for value, label, tip in (
                 ("keystone", "Keystone", "Default. Finds and matches features, then adjusts the "
-                 "cameras, all on the GPU (any GPU, no CUDA). Uses COLMAP's mapper "
-                 "when the photos do not record the camera's angles."),
-                ("colmap", "COLMAP only", "Slower, but needs no camera angles.")):
+                 "cameras from the photos' GPS and angles, all on the GPU (any GPU, no CUDA). "
+                 "Starts from the matches when the photos do not record the camera's angles."),
+                ("global", "From the matches", "Starts from the matches and GPS alone; for photos "
+                 "whose recorded angles are wrong.")):
             imgui.same_line()
-            if imgui.radio_button(f"{label}##aligner", colmap == (value == "colmap")):
+            if imgui.radio_button(f"{label}##aligner", chosen == value):
                 ws.survey_aligner = value
             self._tip(tip)
 
@@ -477,7 +477,7 @@ class WorkflowUI:
         if not imgui.tree_node_ex("Photos without GPS##nogps",
                                   imgui.TreeNodeFlags_.span_avail_width.value):
             return
-        st._dim("Reconstructs with COLMAP alone, without a map position.")
+        st._dim("Reconstructs from the matches alone, without a map position.")
         imgui.begin_disabled(view.busy)
         imgui.set_next_item_width(-1)
         index = MATCHERS.index(view.matcher) if view.matcher in MATCHERS else 0
@@ -485,18 +485,9 @@ class WorkflowUI:
         if changed:
             a.select_matcher(index)
         imgui.end_disabled()
-        self._tip("Feature matcher: exhaustive for unordered photos, sequential for video frames, "
-                  "vocab_tree for large sets.")
-        imgui.begin_disabled(not view.can_install_tools)
-        changed, value = imgui.checkbox("Use CUDA builds##recon_cuda", bool(view.recon_cuda))
-        if changed:
-            a.set_recon_cuda(value)
-        imgui.end_disabled()
-        if view.tools_state != ToolsState.READY and st._button(
-                S._label(S.ICON.DOWNLOAD, "Install reconstruction tools"),
-                enabled=view.can_install_tools):
-            a.install_tools()
-        if st._button(S._label(S.ICON.WAND_MAGIC_SPARKLES, "Reconstruct with COLMAP"),
+        self._tip("Pairs to match: exhaustive for unordered photos, sequential (each with the "
+                  "next ten) for video frames.")
+        if st._button(S._label(S.ICON.WAND_MAGIC_SPARKLES, "Reconstruct"),
                       enabled=view.can_reconstruct):
             a.reconstruct()
         imgui.tree_pop()

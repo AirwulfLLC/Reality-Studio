@@ -26,7 +26,6 @@ from engine.frontend.viewer.session import (
     ResultInfo,
     ResultState,
     Session,
-    ToolsState,
     TrainingState,
     format_count,
     format_duration,
@@ -148,9 +147,6 @@ def test_images_need_reconstruction_before_they_can_train() -> None:
     session.update_dataset(scene_dir="")            # images have no scene yet
     snap = session.snapshot()
     assert not snap.trainable and not snap.can_start_training
-    assert snap.primary_action == "install_tools"   # tools missing -> that first
-    session.tools(ToolsState.READY)
-    snap = session.snapshot()
     assert snap.can_reconstruct and snap.primary_action == "reconstruct"
     assert "Reconstruct" in snap.next_step()
 
@@ -158,7 +154,6 @@ def test_images_need_reconstruction_before_they_can_train() -> None:
 def test_reconstruction_is_a_dataset_state_with_progress() -> None:
     session = hub()
     ready_dataset(session, kind=KIND_IMAGES)
-    session.tools(ToolsState.READY)
     session.dataset_reconstructing()
     snap = session.snapshot()
     assert snap.dataset_state == DatasetState.RECONSTRUCTING
@@ -501,8 +496,7 @@ def test_clearing_the_session_returns_to_the_drop_target() -> None:
     session = hub()
     ready_dataset(session)
     trained(session)
-    session.tools(ToolsState.READY)
-    session.set_matcher_index(2)
+    session.set_matcher_index(1)
     session.log("something happened")
     session.clear_session()
     snap = session.snapshot()
@@ -512,8 +506,7 @@ def test_clearing_the_session_returns_to_the_drop_target() -> None:
     assert snap.stats.step == 0 and snap.stats.total == 0
     assert snap.primary_action == "drop"
     # Kept: what is not this dataset's story.
-    assert snap.tools_state == ToolsState.READY
-    assert snap.matcher == "vocab_tree"
+    assert snap.matcher == "sequential"
     assert snap.log
 
 

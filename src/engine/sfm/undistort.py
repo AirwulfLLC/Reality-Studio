@@ -1,0 +1,125 @@
+# Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
+
+"""COLMAP's image_undistorter (COLMAP output, no blank pixels): every camera becomes the PINHOLE
+camera COLMAP computes, each photo is warped to it with bilinear sampling, and the model is
+written with the new cameras.
+
+The warp is one remap table per camera, applied by OpenCV in threads: the photos' JPEG decoding
+and encoding is CPU work either way, and a GPU warp would add a full readback per photo."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from engine.sfm import reference as ref
+from engine.survey import colmap_io as io
+
+MODEL_NAMES = {0: "SIMPLE_PINHOLE", 1: "PINHOLE", 2: "SIMPLE_RADIAL", 3: "RADIAL", 4: "OPENCV",
+               6: "FULL_OPENCV"}
+PINHOLE = 1
+JPEG_QUALITY = 98  # COLMAP's quantisation tables (4:2:0).
+THREADS = 8
+
+
+@dataclass
+class Pinhole:
+    width: int
+    height: int
+    fx: float
+    fy: float
+    cx: float
+    cy: float
+
+    def rescale(self, width: int, height: int) -> "Pinhole":
+        """COLMAP's Camera::Rescale to this size."""
+        sx, sy = width / self.width, height / self.height
+        return Pinhole(width, height, self.fx * sx, self.fy * sy, self.cx * sx, self.cy * sy)
+
+
+def _focal_centre(model: str, params: np.ndarray) -> tuple[float, float, float, float]:
+    f, c, _ = ref.full_params(model, np.asarray(params, float)[None])
+    return float(f[0, 0]), float(f[0, 1]), float(c[0, 0]), float(c[0, 1])
+
+
+def undistorted_camera(model: str, params, width: int, height: int, max_size: int = 0,
+                       min_scale: float = 0.2, max_scale: float = 2.0) -> Pinhole:
+    """COLMAP's UndistortCamera with blank_pixels 0: the largest view with no blank pixels."""
+    fx, fy, cx, cy = _focal_centre(model, params)
+    cam = Pinhole(width, height, fx, fy, cx, cy)
+    if model not in ("SIMPLE_PINHOLE", "PINHOLE"):
+        ys, xs = np.arange(height) + 0.5, np.arange(width) + 0.5
+
+        def undistorted(pixels):
+            normalised, _ = ref.undistort(model, np.repeat(np.asarray(params, float)[None], len(pixels), 0), pixels)
+            return normalised * [fx, fy] + [cx, cy]
+
+        left = undistorted(np.column_stack([np.full(height, 0.5), ys]))[:, 0]
+        right = undistorted(np.column_stack([np.full(height, width - 0.5), ys]))[:, 0]
+        top = undistorted(np.column_stack([xs, np.full(width, 0.5)]))[:, 1]
+        bottom = undistorted(np.column_stack([xs, np.full(width, height - 0.5)]))[:, 1]
+        max_scale_x = max(cx / (cx - left.max()), (width - 0.5 - cx) / (right.min() - cx))
+        max_scale_y = max(cy / (cy - top.max()), (height - 0.5 - cy) / (bottom.min() - cy))
+        scale_x = float(np.clip(1.0 / max_scale_x, min_scale, max_scale))
+        scale_y = float(np.clip(1.0 / max_scale_y, min_scale, max_scale))
+        w, h = int(max(1.0, scale_x * width)), int(max(1.0, scale_y * height))
+        cam = Pinhole(w, h, fx, fy, cx * w / width, cy * h / height)
+    if max_size > 0:
+        scale = min(max_size / cam.width, max_size / cam.height)
+        if scale < 1.0:
+            cam = cam.rescale(round(scale * cam.width), round(scale * cam.height))
+    return cam
+
+
+def remap_table(model: str, params, target: Pinhole) -> tuple[np.ndarray, np.ndarray]:
+    """Where each pixel of ``target`` samples the photo (OpenCV's pixel-centre convention)."""
+    f, c, k = (a[0] for a in ref.full_params(model, np.asarray(params, float)[None]))
+    u = ((np.arange(target.width) + 0.5 - target.cx) / target.fx)[None, :]
+    v = ((np.arange(target.height) + 0.5 - target.cy) / target.fy)[:, None]
+    k1, k2, p1, p2, k3, k4, k5, k6 = k
+    r2 = u * u + v * v
+    radial = (1 + r2 * (k1 + r2 * (k2 + r2 * k3))) / (1 + r2 * (k4 + r2 * (k5 + r2 * k6)))
+    x = u * radial + 2 * p1 * u * v + p2 * (r2 + 2 * u * u)
+    y = v * radial + 2 * p2 * u * v + p1 * (r2 + 2 * v * v)
+    return (f[0] * x + c[0] - 0.5).astype(np.float32), (f[1] * y + c[1] - 0.5).astype(np.float32)
+
+
+def undistort_model(model_dir: Path, images: Path, out: Path, max_size: int,
+                    progress: Callable[[int, int], None] = lambda done, total: None,
+                    stopped: Callable[[], bool] = lambda: False) -> io.Model:
+    """``out/images`` and ``out/sparse`` from the model in ``model_dir`` and its photos."""
+    model = io.read_model(model_dir)
+    cameras, tables = [], {}
+    for cid, mid, w, h, params in io.read_cameras(model.cameras_bin):
+        name = MODEL_NAMES.get(mid)
+        if name is None:
+            raise ValueError(f"camera model {mid} cannot be undistorted")
+        target = undistorted_camera(name, params, w, h, max_size)
+        tables[cid] = remap_table(name, params, target)
+        cameras.append((cid, PINHOLE, target.width, target.height, (target.fx, target.fy, target.cx, target.cy)))
+    (out / "images").mkdir(parents=True, exist_ok=True)
+
+    def warp(item: tuple[str, int]) -> None:
+        name, cid = item
+        if stopped():
+            raise RuntimeError("stopped")
+        map_x, map_y = tables[cid]
+        photo = cv2.imread(str(images / name), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+        if photo is None:
+            raise OSError(f"cannot read {images / name}")
+        warped = cv2.remap(photo, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        path = out / "images" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not cv2.imwrite(str(path), warped, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
+            raise OSError(f"cannot write {path}")
+
+    with ThreadPoolExecutor(THREADS) as pool:
+        for k, _ in enumerate(pool.map(warp, zip(model.names, model.camera_ids))):
+            progress(k + 1, len(model.names))
+    model.cameras_bin = io.write_cameras(cameras)
+    io.write_model(model, out / "sparse")
+    return model

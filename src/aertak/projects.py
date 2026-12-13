@@ -120,7 +120,7 @@ class Project:
         align = project.new_item(chunk["id"], ALIGNMENT, "Alignment")
         align.update(state=DONE, place=str(folder), photos=report.get("photos", 0),
                      registered=report.get("registered", 0), tiles=len(report.get("tiles") or []),
-                     steps=[{"step": "align", "tool": report.get("aligner", "colmap"), "state": DONE,
+                     steps=[{"step": "align", "tool": report.get("aligner", "global"), "state": DONE,
                              "settings": {}, "seconds": took}])
         project.save_item(align)
         tifs = sorted(p.name for p in folder.glob("*.tif"))

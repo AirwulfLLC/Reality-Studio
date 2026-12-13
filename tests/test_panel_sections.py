@@ -22,7 +22,6 @@ from engine.frontend.viewer.session import (
     DatasetInfo,
     ResultInfo,
     Session,
-    ToolsState,
 )
 from engine.frontend.viewer.ui.components import (
     bar_scale,
@@ -50,13 +49,12 @@ def _session() -> Session:
 
 def _actions(recorder: Recorder) -> Actions:
     """Every action wired to a recorder, so a click is observable."""
-    names = ("install_tools", "reconstruct", "new_dataset", "configure_next_run", "back_to_result",
+    names = ("reconstruct", "new_dataset", "configure_next_run", "back_to_result",
              "start_training", "restart_training", "pause", "resume", "stop",
              "export", "confirm", "confirm_alt", "cancel",
              "clear_log", "browse", "reveal_export")
     kwargs = {name: recorder.action(name) for name in names}
     kwargs["select_matcher"] = recorder.action("select_matcher")
-    kwargs["set_recon_cuda"] = recorder.action("set_recon_cuda")
     kwargs["toggle_log"] = recorder.action("toggle_log")
     return Actions(**kwargs)
 
@@ -182,30 +180,24 @@ def test_a_dataset_error_is_shown_where_the_dataset_is() -> None:
     assert "Try another folder" in panel.visible_buttons()
 
 
-def test_colmap_controls_appear_only_for_images_that_need_them() -> None:
+def test_reconstruct_appears_only_for_images_that_need_it() -> None:
     session = _session()
     panel, view, _ = build(session, "dataset")
     ready(session)                                  # a COLMAP dataset
     view.sample()
-    assert "Reconstruct to COLMAP" not in panel.visible_buttons()
+    assert "Reconstruct" not in panel.visible_buttons()
 
     ready(session, kind=KIND_IMAGES)                # ... now an image folder
     view.sample()
-    assert "Install reconstruction tools" in panel.visible_buttons()
-    session.tools(ToolsState.READY)
-    view.sample()
-    buttons = panel.visible_buttons()
-    assert "Reconstruct to COLMAP" in buttons
-    assert "Install reconstruction tools" not in buttons   # nothing left to install
+    assert "Reconstruct" in panel.visible_buttons()  # nothing to install first
 
 
 def test_the_reconstruct_button_fires_its_action() -> None:
     session = _session()
     panel, view, recorder = build(session, "dataset")
     ready(session, kind=KIND_IMAGES)
-    session.tools(ToolsState.READY)
     view.sample()
-    button = panel.find("Reconstruct to COLMAP")
+    button = panel.find("Reconstruct")
     assert button.enabled
     button.click()
     assert recorder.names == ["reconstruct"]

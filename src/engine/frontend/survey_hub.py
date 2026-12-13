@@ -96,8 +96,7 @@ class SurveyController:
         a, ws = self.app.args, self.app.viewer.workspace
         return SurveyOptions(image_size=a.survey_image_size, video_stride=a.survey_video_stride,
                              aligner=(ws.survey_aligner if ws is not None else "") or a.survey_aligner,
-                             dense=a.survey_dense, refine=a.survey_refine,
-                             exclude=tuple(a.survey_exclude))
+                             exclude=tuple(a.survey_exclude), backend=a.backend)
 
     def run(self, folders: list[Path], out: Path, setup, steps=STEPS) -> None:
         """The chosen steps in order; a step that fails stops the ones after it."""
@@ -248,18 +247,11 @@ class SurveyController:
     def align(self, folders: list[Path], out: Path, options: SurveyOptions | None = None) -> bool:
         """Align every photo below ``folders`` together into ``out`` and show the aligned scene,
         ready to train."""
-        from engine.frontend.reconstruction import ReconTools
         state = self.state
-        tools = ReconTools(colmap_bin=self.app.args.colmap_bin, glomap_bin=self.app.args.glomap_bin,
-                           recon_cuda=self.app.args.recon_cuda)
-        colmap = tools.resolve("colmap")
-        if colmap is None:
-            state.notify("Survey mode needs COLMAP: install the reconstruction tools first", ERROR)
-            return False
         self.hub._hub_clear_session(notify=False)
         self.hub.projects.cleared()
         with self._log(out) as log:
-            engine = EngineProcess(folders, out, colmap, options or self.options_from_args(), log)
+            engine = EngineProcess(folders, out, options or self.options_from_args(), log)
             self.engine, self.out = engine, out
             status = self.status = SurveyStatus(engine, _describe(folders), str(out), step="alignment")
             status.timings["loading"] = round(self.load_s, 1)
@@ -468,7 +460,6 @@ class SurveyController:
         """``data`` with the splats above each tile's ground replaced by its refined ones; None
         when stopped before the first tile ended."""
         from engine.frontend.app import host_memory_bytes
-        from engine.frontend.reconstruction import ReconTools
         from engine.frontend.refine import merge_models, refine_overrides
         from engine.survey import sharp
         from engine.survey import tiles as T
@@ -479,15 +470,11 @@ class SurveyController:
         folders = folders_of(result)
         size = sharp.size_for(opts.resolution, max(t.photos for t in tiles),
                               sharp.largest_photo(folders), host_memory_bytes())
-        tools = ReconTools(colmap_bin=self.app.args.colmap_bin, glomap_bin=self.app.args.glomap_bin,
-                           recon_cuda=self.app.args.recon_cuda)
-        photos = sharp.SharpPhotos(out, size, tools.resolve("colmap") or "", folders)
+        photos = sharp.SharpPhotos(out, size, folders)
         photos.on_progress = lambda what, part: self._sharp_progress(photos, what, part)
         status.detail = f"preparing sharper photos ({size:,} px)"
         self.state.begin_activity("Preparing sharper photos")
         try:
-            if not photos.ready and not photos.colmap.exe:
-                raise RuntimeError("refining needs COLMAP: install the reconstruction tools first")
             photos.prepare()
         except RuntimeError:
             if self.app.viewer.stop_requested():
@@ -540,7 +527,6 @@ class SurveyController:
         else:
             self.state.set_progress(what, part)
         if self.app.viewer.stop_requested() or self.state.take_command() in ("survey_stop", "cancel"):
-            photos.colmap.stop()
             raise InterruptedError("stopped")
 
     def _refine_box(self, opts, scene: Path):

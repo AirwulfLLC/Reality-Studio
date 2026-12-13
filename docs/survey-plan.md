@@ -11,7 +11,7 @@ photos ─► read GPS/XMP ─► site frame (UTM) ─► working copies ─► 
           pairs from GPS look points (+ video neighbours) ─► matching (GPU)
                                                                    │
                        Keystone: poses from GPS + gimbal ─► bundle adjustment (GPU)
-                       (COLMAP global mapper + refine when it cannot run)
+                       (start from the matches when it cannot run)
                                                                    │
               one model per site ─► robust GPS fit (RANSAC) ─► undistort + merge
                                                                    │
@@ -38,8 +38,9 @@ photos ─► read GPS/XMP ─► site frame (UTM) ─► working copies ─► 
 6. **Keystone** (default): starts from the photos' GPS and gimbal and adjusts poses, lenses and
    points on the GPU. Short of GPU memory it uses fewer feature tracks; above 1,000 photos it
    works in overlapping chunks. campogalliano (928 photos): 43 s against 400 s for COLMAP.
-   `--survey-aligner colmap`, missing gimbal angles or a failure use COLMAP's global mapper,
-   then rebuild every point and run one full bundle adjustment (`--no-survey-refine` skips it).
+   `--survey-aligner global`, missing gimbal angles or a failure start instead from rotations
+   averaged over the matched pairs and the GPS positions (`engine.sfm.mapper`), then the same
+   rounds.
 7. **Placement**: every aligned model (one per separate site) gets a similarity to
    GPS, fitted on the cameras that agree (RANSAC). GPS only places the model and gives it its
    CRS: every registered photo is kept. Models that do not agree as a whole are left out.

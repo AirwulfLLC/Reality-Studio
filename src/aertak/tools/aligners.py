@@ -1,4 +1,4 @@
-"""The photo aligners: Keystone (GPU features, matches and adjustment) and COLMAP's mapper."""
+"""The photo aligners: Keystone from the photos' GPS and angles, or from the matches alone."""
 from aertak.tools.base import ALIGN, Setting, Tool
 
 SETTINGS = (
@@ -15,17 +15,11 @@ def _run(name: str):
     return run
 
 
-def _colmap_missing() -> str:
-    from aertak.work.alignment import colmap
-    return "" if colmap() else "COLMAP is not installed"
-
-
 TOOLS = (
     Tool(name="keystone", title="Keystone", step=ALIGN, run=_run("keystone"), settings=SETTINGS,
          about="Fastest: starts from the photos' GPS and camera angles and adjusts them on the GPU.",
-         licence="MIT (Keystone), BSD-3-Clause (COLMAP)", installed=_colmap_missing,
-         gpu_gb=lambda facts: 8.0),
-    Tool(name="colmap", title="COLMAP", step=ALIGN, run=_run("colmap"), settings=SETTINGS,
-         about="Slower, for photos that do not record the camera's angles.",
-         licence="BSD-3-Clause", installed=_colmap_missing, gpu_gb=lambda facts: 6.0),
+         licence="MIT (Keystone)", gpu_gb=lambda facts: 8.0),
+    Tool(name="global", title="Keystone from the matches", step=ALIGN, run=_run("global"), settings=SETTINGS,
+         about="For photos that do not record the camera's angles: starts from the matches and GPS.",
+         licence="MIT (Keystone)", gpu_gb=lambda facts: 8.0),
 )

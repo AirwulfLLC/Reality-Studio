@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 *.egg-info/
 .venv*/
+runtime/
 .pytest_cache/
 .ruff_cache/
 .vscode/

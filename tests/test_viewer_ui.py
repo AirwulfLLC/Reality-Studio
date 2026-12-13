@@ -25,7 +25,6 @@ from engine.frontend.cli import build_parser
 from engine.frontend.reconstruction.progress import (
     RECON_STAGES,
     reconstruction_parser,
-    setup_parser,
 )
 from engine.frontend.settings import (
     BOOL,
@@ -336,27 +335,6 @@ def test_lines_that_are_not_stages_or_counters_move_nothing():
     assert parser.feed("colmap chatter nobody parses") is None
     assert parser.feed("[stage] a stage we do not know") is None
     assert parser.progress.fraction == 0.0
-
-
-def test_setup_progress_tracks_the_install_stages():
-    parser = setup_parser()
-    for marker, expect in (("colmap", "installing colmap"),
-                           ("glomap", "installing glomap"),
-                           ("done", "tools ready")):
-        parser.feed(f"[stage] {marker}")
-        assert parser.progress.label == expect
-    assert parser.progress.fraction == 1.0
-
-
-def test_the_big_colmap_download_moves_the_bar_while_it_runs():
-    """Its CUDA zip is ~360 MB — the longest single step of a setup, so the MB
-    counter the installer prints has to interpolate inside the stage."""
-    parser = setup_parser()
-    parser.feed("[stage] colmap")
-    start = parser.progress.fraction
-    parser.feed("[recon] downloading [180/360 MB]")
-    assert start < parser.progress.fraction < 0.75
-    assert parser.progress.label == "installing colmap"
 
 
 # --------------------------------------------------------------------------

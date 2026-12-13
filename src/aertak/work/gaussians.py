@@ -258,7 +258,6 @@ def train(job: Job) -> None:
 
 def refine(job: Job) -> None:
     """A trained model continued on sharper photos, tile by tile."""
-    from aertak.work.alignment import colmap
     from engine.data.ply import load_ply
     from engine.frontend.app import host_memory_bytes
     from engine.frontend.refine import RefineOptions, merge_models, refine_overrides
@@ -275,17 +274,13 @@ def refine(job: Job) -> None:
     size = sharp.size_for(s.get("photos", "2x"), max(t.photos for t in tiles),
                           sharp.largest_photo(folders), host_memory_bytes())
     prepared = 0.12
-    exe = colmap()
 
     def preparing(what: str, part: float | None) -> None:
         job.progress(prepared * (part or 0.0), f"{what.lower()} ({size:,} px)")
         if job.stop.is_set():
-            photos.colmap.stop()
             raise Stopped("stopped")
 
-    photos = sharp.SharpPhotos(out, size, exe or "", folders, preparing)
-    if not photos.ready and exe is None:
-        raise RuntimeError("refining needs COLMAP")
+    photos = sharp.SharpPhotos(out, size, folders, preparing)
     try:
         photos.prepare()
     except RuntimeError:

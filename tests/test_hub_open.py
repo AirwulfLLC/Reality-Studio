@@ -12,7 +12,6 @@ from engine.frontend import stbn_download
 from engine.frontend.app import TrainingApplication
 from engine.frontend.cli import build_parser
 from engine.frontend.hub import TrainingHub
-from engine.frontend.reconstruction import ReconTools
 from engine.frontend.settings import TrainingSetup
 from engine.frontend.viewer.session import (
     DatasetInfo, MODE_HUB, ResultInfo, Session, TrainingState,
@@ -46,7 +45,7 @@ def test_open_folder_handles_platform_selection(command, selection, monkeypatch)
     loads = []
     monkeypatch.setattr(hub, "_hub_dropped", loads.append)
     state.request(command)
-    hub._hub_choose_scene(None)
+    hub._hub_choose_scene()
     assert loads == (["scene"] if selection == "scene" else [])
     notices = [n.text for n in state.snapshot().notices]
     if isinstance(selection, Exception):
@@ -71,7 +70,7 @@ def test_replacing_dataset_resolves_pending_path_once(command, expected, monkeyp
     hub._hub_dropped("replacement")
     assert state.snapshot().confirm.alt_command == "load_dropped"
     state.request(command)
-    hub._hub_choose_scene(None)
+    hub._hub_choose_scene()
     hub._hub_load_pending_drop()
     assert events == expected
 
@@ -82,7 +81,7 @@ def test_cancelling_save_keeps_unsaved_model_and_current_dataset(monkeypatch):
     monkeypatch.setattr(hub, "_hub_export_ply", lambda: False)
     hub._hub_dropped("replacement")
     state.request("confirm")
-    hub._hub_choose_scene(None)
+    hub._hub_choose_scene()
     assert state.snapshot().unexported and hub._pending_drop is None
 
 
@@ -94,7 +93,7 @@ def test_restart_starts_another_run_on_the_current_dataset_in_one_click(monkeypa
     if exported:
         state.result_exported("out.ply", 1.0)
     state.request("restart")
-    assert hub._hub_choose_scene(None) == "scene"
+    assert hub._hub_choose_scene() == "scene"
     assert state.snapshot().confirm is None
 
 
@@ -103,7 +102,7 @@ def test_initial_train_command_cannot_replace_a_result(monkeypatch):
     state.dataset_ready(DatasetInfo(path="scene", scene_dir="scene"))
     state.training_completed(ResultInfo(iterations=10))
     state.request("train")
-    assert hub._hub_choose_scene(None) is None
+    assert hub._hub_choose_scene() is None
     assert state.snapshot().unexported and state.snapshot().confirm is None
 
 
@@ -124,7 +123,7 @@ def ultrafast_hub_asking_for_masks(tmp_path, monkeypatch, *, restart=False):
 def test_cancelled_stbn_prompt_asks_again_next_time(tmp_path, monkeypatch, restart):
     state, hub = ultrafast_hub_asking_for_masks(tmp_path, monkeypatch, restart=restart)
     state.request("cancel")
-    assert hub._hub_choose_scene(None) is None
+    assert hub._hub_choose_scene() is None
     assert state.snapshot().has_result == restart
     assert hub._hub_request_training(restart=restart) is None
     assert state.snapshot().confirm.confirm_label == "Download and train"
@@ -134,7 +133,7 @@ def test_cancelled_stbn_prompt_asks_again_next_time(tmp_path, monkeypatch, resta
 def test_accepted_stbn_download_runs_before_replacing_the_model(tmp_path, monkeypatch, restart):
     state, hub = ultrafast_hub_asking_for_masks(tmp_path, monkeypatch, restart=restart)
     state.request("confirm")
-    assert hub._hub_choose_scene(None) == "scene"
+    assert hub._hub_choose_scene() == "scene"
     attempts = []
     def offline(**kwargs):
         attempts.append(kwargs)
@@ -166,7 +165,7 @@ def test_next_run_setup_previews_original_points_and_back_restores_model(monkeyp
                                      _pipeline="trained model"))
     monkeypatch.setattr(hub, "_cached_colmap", lambda path: SimpleNamespace(initial_points="point cloud"))
     monkeypatch.setattr(hub_module.time, "sleep", lambda seconds: None)
-    hub._hub_choose_scene(None)
+    hub._hub_choose_scene()
     assert events == ["point cloud", "trained model"]
     assert state.snapshot().unexported and not state.snapshot().next_run_setup
 
@@ -223,10 +222,9 @@ def test_startup_opens_an_explicit_scene_once(scene, monkeypatch):
                           run_with_viewer=lambda work: work())
     hub = TrainingHub(app)
     monkeypatch.setattr(hub_module.ViewerSession, "create_hub", lambda **kwargs: viewer)
-    monkeypatch.setattr(ReconTools, "is_ready", lambda self: True)
     loaded = []
     monkeypatch.setattr(hub, "_hub_dropped", loaded.append)
-    monkeypatch.setattr(hub, "_hub_choose_scene", lambda tools: None)
+    monkeypatch.setattr(hub, "_hub_choose_scene", lambda: None)
     hub.run()
     assert loaded == ([scene] if scene else [])
 

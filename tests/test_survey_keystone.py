@@ -40,7 +40,7 @@ def test_photos_without_gimbal_angles_cannot_start():
 
 def _engine(tmp_path, monkeypatch, refine):
     log = []
-    e = SurveyEngine([tmp_path], tmp_path / "out", "colmap", SurveyOptions(), log.append)
+    e = SurveyEngine([tmp_path], tmp_path / "out", SurveyOptions(), log.append)
     p = _photo()
     e.photos.photos, e.photos.look = {p.name: p}, {p.name: np.zeros(2)}
     e.frame = type("Frame", (), {"zone": 32})()
@@ -53,13 +53,13 @@ def test_keystone_is_the_default_aligner():
     assert SurveyOptions().chunk_photos == 1000
 
 
-def test_a_failed_keystone_leaves_the_survey_to_colmap(tmp_path, monkeypatch):
+def test_a_failed_keystone_starts_from_the_matches_instead(tmp_path, monkeypatch):
     def fail(*_a):
         raise K.KeystoneError("out of memory")
 
     e, log = _engine(tmp_path, monkeypatch, fail)
     assert e._align_keystone(["a.jpg"], tmp_path / "sparse") is None
-    assert "using COLMAP" in log[-1]
+    assert "starting from the matches" in log[-1]
 
 
 def test_a_rejected_keystone_model_leaves_nothing_behind(tmp_path, monkeypatch):
