@@ -26,3 +26,22 @@ Stages, each checked against Keystone on the same scenes:
 5. alignment and training on Vulkan and on D3D12.
 
 Feature finding and matching in Slang come after.
+
+## Cameras (stage 1)
+
+`shaders/sfm/camera.slang` treats SIMPLE_PINHOLE, PINHOLE, SIMPLE_RADIAL, RADIAL, OPENCV and
+FULL_OPENCV (the two Aertak uses) as FULL_OPENCV with the unused terms at zero, parameters in
+COLMAP's order. Kernels: `residuals`, `jacobians` (d residual / (w, t, intrinsics) and / point,
+unweighted), `projectPoints`, `unprojectPixels` (COLMAP's Newton undistortion as Keystone runs it).
+`engine.sfm.state.SceneState` holds the buffers and dispatches them; `engine.sfm.reference` is
+the float64 numpy reference.
+
+The pose is Keystone's: left update exp(w) R and translation t of cam_from_world, but about the
+state's origin (the mean camera centre) rather than the world's; `world_rotation_jacobian` gives
+Keystone's columns. Points and camera centres are stored as float pairs (hi + lo) relative to
+that origin, so X − C keeps float32 precision at any distance from it.
+
+Precision against float64: what is left is float32 arithmetic on the projection itself, a few
+ulps of f·m: mean 3·10⁻⁵ px, at most about 2.5·10⁻⁷·f (2·10⁻⁴ px at f = 900, ~10⁻³ px at
+f = 3500 at the image edge). Jacobians agree to ~10⁻⁵ relative. Both are far below matching
+noise; `scripts/sfm/keystone_parity.py` measures them on a real alignment.
