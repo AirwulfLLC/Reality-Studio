@@ -2,7 +2,10 @@
 
 """Starting poses for Keystone's rounds from the matches alone, as a global mapper does (in the
 manner of GLOMAP): relative poses of the verified pairs, rotation averaging, then the positions,
-from GPS when the photos have it, else from the feature tracks with the rotations known.
+from GPS when the photos have it, else from the feature tracks with the rotations known. Without
+GPS, photos whose scale the tracks do not tie to the rest (weakly linked clips, hovering or
+panning) are left out of that solve and then placed one round at a time from the points the
+others see, as an incremental mapper does.
 
 The rounds (``engine.sfm.survey.run_group``) then triangulate, adjust and filter on the GPU, so
 this replaces COLMAP's global mapper and the refinement after it. The graph solves here are small
@@ -18,6 +21,7 @@ import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix
 from scipy.sparse.csgraph import breadth_first_order, connected_components, minimum_spanning_tree
 from scipy.sparse import identity
+from scipy.spatial import cKDTree
 from scipy.sparse.linalg import eigsh, spsolve
 
 from engine.sfm import reference as ref
@@ -27,6 +31,14 @@ MAX_ROTATION_ERROR = 5.0  # degrees, pairs disagreeing more with the averaged ro
 EPIPOLAR_PX = 2.0
 TRACKS_PER_PHOTO = 300
 THREADS = 8
+FAR = 20.0  # times the median distance from the middle: a camera the track solve flung away
+MIN_CORE = 8
+PLACE_PX = 4.0  # reprojection error of a point that supports a photo's centre
+MIN_PLACED = 30  # points a photo needs to be placed by
+MIN_PARALLAX = np.radians(1.0)  # widest angle between a point's rays for it to be used
+MIN_JOIN = 6  # pairs between two parts that must agree to join them
+JOIN_DEGREES = 3.0  # how far a joining pair's direction may be off
+STACKED, STACKED_SHARE = 1e-3, 0.05  # more than 5% of the photos within 1e-3 of the scale of another
 
 
 @dataclass
@@ -278,6 +290,254 @@ def ligt(obs_photo: np.ndarray, obs_track: np.ndarray, rays: np.ndarray, n: int,
     return centres / max(spread, 1e-12)
 
 
+def consistent_positions(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndarray):
+    """(photos, centres) of the track solve without the photos whose scale the tracks do not tie
+    to the rest: the eigenvector flings such groups far out or collapses them onto one point.
+    Those are left out and the rest is solved again; None when no solve settles."""
+    offset = np.cumsum([0] + [len(k) for k in sv.kp])
+    for _ in range(8):
+        photos = _tied(photos, tracks, offset)
+        if len(photos) < MIN_CORE:
+            return None
+        centres = positions_from_tracks(sv, photos, R, tracks)
+        d = np.linalg.norm(centres - np.median(centres, 0), axis=1)
+        scale = max(float(np.median(d)), 1e-12)
+        bad = d > FAR * scale
+        if not bad.any():
+            gap = cKDTree(centres).query(centres, k=2)[0][:, 1]
+            stacked = gap < STACKED * scale
+            bad = stacked if stacked.sum() > STACKED_SHARE * len(photos) else bad
+        if not bad.any():
+            return photos, centres
+        photos = photos[~bad]
+    return None
+
+
+def _tied(photos: np.ndarray, tracks: np.ndarray, offset: np.ndarray) -> np.ndarray:
+    """The photos that see MIN_PLACED tracks seen by 3 of them, until all do (one left alone,
+    as the first photo the solve pins at the origin can be, says nothing of where it is)."""
+    while len(photos):
+        own = [tracks[offset[p]:offset[p + 1]] for p in photos]
+        length = np.bincount(np.concatenate([t[t >= 0] for t in own] + [np.zeros(0, int)]),
+                             minlength=int(tracks.max()) + 1)
+        seen = np.array([int((length[t[t >= 0]] >= 3).sum()) for t in own])
+        if (seen >= MIN_PLACED).all():
+            break
+        photos = photos[seen >= MIN_PLACED]
+    return photos
+
+
+def seed_positions(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndarray, edges: list[Edge],
+                   kept: np.ndarray):
+    """A core that the tracks surely tie together: the photo with the most kept pairs and the
+    photos it pairs with; None when even that does not settle."""
+    member = np.zeros(len(sv.names), bool)
+    member[photos] = True
+    pairs = np.array([(e.i, e.j) for e, k in zip(edges, kept) if k and member[e.i] and member[e.j]])
+    if not len(pairs):
+        return None
+    hub = np.argmax(np.bincount(pairs.reshape(-1), minlength=len(sv.names)))
+    seed = np.unique(np.r_[hub, pairs[pairs[:, 0] == hub, 1], pairs[pairs[:, 1] == hub, 0]])
+    return consistent_positions(sv, seed, R, tracks)
+
+
+def _rays(sv, photo: int, R: np.ndarray) -> np.ndarray:
+    """Unit world rays of a photo's keypoints."""
+    m = _normalised(sv, photo)
+    u = np.column_stack([m, np.ones(len(m))]) @ R[photo]
+    return u / np.linalg.norm(u, axis=1, keepdims=True)
+
+
+def triangulate(track: np.ndarray, centre: np.ndarray, ray: np.ndarray, count: int,
+                max_angle: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The point of each track nearest its rays (centre + depth * ray), and whether it is
+    usable: two rays at least MIN_PARALLAX apart and in front, within ``max_angle`` of it."""
+    P = np.eye(3) - ray[:, :, None] * ray[:, None, :]
+    A = np.stack([np.bincount(track, P[:, i, j], count) for i in range(3) for j in range(3)], 1).reshape(-1, 3, 3)
+    Pc = np.einsum("nij,nj->ni", P, centre)
+    b = np.stack([np.bincount(track, Pc[:, i], count) for i in range(3)], 1)
+    seen = np.bincount(track, minlength=count)
+    # Two rays at angle t: the smallest eigenvalue of A is 1 - cos t.
+    ok = (seen >= 2) & (np.linalg.eigvalsh(A)[:, 0] >= 1 - np.cos(MIN_PARALLAX))
+    X = np.zeros((count, 3))
+    X[ok] = np.linalg.solve(A[ok], b[ok][:, :, None])[:, :, 0]
+    v = X[track] - centre
+    cos = np.einsum("na,na->n", v, ray) / np.maximum(np.linalg.norm(v, axis=1), 1e-300)
+    good = cos >= np.cos(max_angle)
+    ok &= np.bincount(track, good, count) >= 2
+    return X, ok
+
+
+def centre_from_points(X: np.ndarray, ray: np.ndarray, max_angle: float, trials: int = 200,
+                       seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """A photo's centre with its rotation known, from points X it sees along ``ray`` (each:
+    ray x (X - c) = 0), by 2-point RANSAC then least squares on the inliers."""
+    S = _skew(ray)
+    rhs = np.einsum("nij,nj->ni", S, X)
+
+    def solve(k):
+        return np.linalg.lstsq(S[k].reshape(-1, 3), rhs[k].reshape(-1), rcond=None)[0]
+
+    def inliers(c):
+        v = X - c
+        cos = np.einsum("na,na->n", v, ray) / np.maximum(np.linalg.norm(v, axis=1), 1e-300)
+        return cos >= np.cos(max_angle)
+
+    rng = np.random.default_rng(seed)
+    best = np.zeros(len(X), bool)
+    for _ in range(trials):
+        fit = inliers(solve(rng.choice(len(X), 2, replace=False)))
+        if fit.sum() > best.sum():
+            best = fit
+    if best.sum() < 2:
+        return np.zeros(3), best
+    c = solve(np.flatnonzero(best))
+    return c, inliers(c)
+
+
+def _points(sv, pos: dict[int, np.ndarray], R: np.ndarray, tracks: np.ndarray, offset: np.ndarray,
+            count: int) -> tuple[np.ndarray, np.ndarray]:
+    """The tracks' points (see :func:`triangulate`) from the photos placed at ``pos``."""
+    obs = [(tracks[offset[p]:offset[p + 1]], p) for p in pos]
+    track = np.concatenate([t[t >= 0] for t, _ in obs])
+    ray = np.concatenate([_rays(sv, p, R)[t >= 0] for t, p in obs])
+    centre = np.concatenate([np.broadcast_to(pos[p], ((t >= 0).sum(), 3)) for t, p in obs])
+    cap = np.concatenate([np.full((t >= 0).sum(), PLACE_PX / sv.params[sv.cameras[p], 0]) for t, p in obs])
+    return triangulate(track, centre, ray, count, cap)
+
+
+def place_rest(sv, group: np.ndarray, core: np.ndarray, centres: np.ndarray, R: np.ndarray,
+               tracks: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(photos, centres): the core's, then in rounds every other photo of ``group`` that sees
+    MIN_PLACED of the points the placed photos give, its rotation kept."""
+    offset = np.cumsum([0] + [len(k) for k in sv.kp])
+    count = int(tracks.max()) + 1
+    pos = {int(p): c for p, c in zip(core, centres)}
+    todo = [int(p) for p in group if int(p) not in pos]
+    while todo:
+        X, ok = _points(sv, pos, R, tracks, offset, count)
+        placed = {}
+        for p in todo:
+            t = tracks[offset[p]:offset[p + 1]]
+            sel = np.flatnonzero(t >= 0)
+            sel = sel[ok[t[sel]]]
+            if len(sel) < MIN_PLACED:
+                continue
+            c, fit = centre_from_points(X[t[sel]], _rays(sv, p, R)[sel], PLACE_PX / sv.params[sv.cameras[p], 0],
+                                        seed=p)
+            if fit.sum() >= MIN_PLACED:
+                placed[p] = c
+        if not placed:
+            break
+        pos.update(placed)
+        todo = [p for p in todo if p not in placed]
+    photos = np.array(sorted(pos))
+    return photos, np.array([pos[p] for p in photos])
+
+
+def _project(M: np.ndarray) -> np.ndarray:
+    """The rotation nearest M."""
+    u, _, vt = np.linalg.svd(M)
+    return u @ np.diag([1.0, 1.0, np.sign(np.linalg.det(u @ vt))]) @ vt
+
+
+def join(main: dict[int, np.ndarray], part: dict[int, np.ndarray], R: np.ndarray, edges: list[Edge],
+         trials: int = 500, seed: int = 0) -> tuple[float, np.ndarray, np.ndarray] | None:
+    """(scale, turn, shift) taking a separately placed ``part`` into ``main``'s frame (centres
+    c -> scale turn c + shift, rotations R -> R turn^T), from the pairs with one photo in each:
+    their relative rotations give the turn, their directions between centres the scale and
+    shift (two pairs a sample, RANSAC). None when fewer than MIN_JOIN pairs agree."""
+    turns, rows = [], []
+    for e in edges:
+        if e.i in main and e.j in part:      # R_j' = rotation R_i = R_j turn^T
+            moved = e.rotation @ R[e.i]
+            turns.append(moved.T @ R[e.j])
+            rows.append((moved.T @ e.direction, main[e.i], part[e.j], 1.0))
+        elif e.i in part and e.j in main:    # R_j = rotation R_i turn^T
+            turns.append(R[e.j].T @ e.rotation @ R[e.i])
+            rows.append((R[e.j].T @ e.direction, main[e.j], part[e.i], -1.0))
+    if len(rows) < MIN_JOIN:
+        return None
+    turns = np.array(turns)
+    close = np.array([np.linalg.norm(_log(np.einsum("nab,cb->nac", turns, G)), axis=1) < np.radians(MAX_ROTATION_ERROR)
+                      for G in turns])
+    agree = close[np.argmax(close.sum(1))]
+    if agree.sum() < MIN_JOIN:
+        return None
+    turn = _project(turns[agree].sum(0))
+    # Each pair: the direction d (world) of c_i - c_j, so d x (c_main - (scale turn c_part + shift)) = +-0.
+    d = np.array([r[0] for r in rows])[agree]
+    cm = np.array([r[1] for r in rows])[agree]
+    cp = np.array([r[2] for r in rows])[agree] @ turn.T
+    sign = np.array([r[3] for r in rows])[agree]
+    D = _skew(d)
+    A = np.concatenate([np.einsum("nij,nj->ni", D, cp)[:, :, None], D], 2)  # unknowns (scale, shift)
+    b = np.einsum("nij,nj->ni", D, cm)
+
+    def fits(x):
+        v = (cm - x[0] * cp - x[1:]) * sign[:, None]
+        cos = np.einsum("na,na->n", v, d) / np.maximum(np.linalg.norm(v, axis=1), 1e-300)
+        return cos >= np.cos(np.radians(JOIN_DEGREES))
+
+    def solve(k):
+        return np.linalg.lstsq(A[k].reshape(-1, 4), b[k].reshape(-1), rcond=None)[0]
+
+    rng = np.random.default_rng(seed)
+    best = np.zeros(len(d), bool)
+    for _ in range(trials):
+        x = solve(rng.choice(len(d), 2, replace=False))
+        if x[0] > 0 and (f := fits(x)).sum() > best.sum():
+            best = f
+    if best.sum() < MIN_JOIN:
+        return None
+    x = solve(np.flatnonzero(best))
+    if x[0] <= 0 or fits(x).sum() < MIN_JOIN:
+        return None
+    return float(x[0]), turn, x[1:]
+
+
+def place_all(sv, group: np.ndarray, R: np.ndarray, edges: list[Edge], kept: np.ndarray,
+              say: Callable[[str], None] = print) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(photos, rotations, centres) of the photos of ``group`` the tracks place: a consistent
+    core and the photos placed from its points; then the same for the photos left, each such
+    part joined to the first through the pairs between them (also those rotation averaging set
+    aside: it averages over all, so a weakly linked part's pairs disagree with it), and a last
+    round of placing from all of them."""
+    tracks = pose_tracks(sv, edges, kept)
+    turned = R.copy()
+    main: dict[int, np.ndarray] = {}
+    rest, parts, apart = group, 0, 0
+    while len(rest) >= MIN_CORE:
+        found = consistent_positions(sv, rest, R, tracks) or seed_positions(sv, rest, R, tracks, edges, kept)
+        if found is None:
+            break
+        photos, centres = place_rest(sv, rest, *found, R, tracks)
+        rest = np.setdiff1d(rest, photos)
+        part = {int(p): c for p, c in zip(photos, centres)}
+        if not main:
+            main = part
+            continue
+        fit = join(main, part, R, edges)
+        if fit is None:
+            apart += len(part)
+            continue
+        scale, turn, shift = fit
+        for p, c in part.items():
+            main[p] = scale * turn @ c + shift
+            turned[p] = R[p] @ turn.T
+        parts += 1
+    if not main:
+        return np.zeros(0, int), np.zeros((0, 3, 3)), np.zeros((0, 3))
+    keys = np.array(sorted(main))
+    photos, centres = place_rest(sv, group, keys, np.array([main[p] for p in keys]), turned, tracks)
+    joined = f", {parts} more part{'s' if parts != 1 else ''} joined" if parts else ""
+    left = len(group) - len(photos)
+    say(f"positions of {len(photos):,} photos from the tracks and the points they see{joined}"
+        + (f"; {left:,} left out" + (f" ({apart:,} in parts with too few pairs to the rest)" if apart else "")
+           if left else ""))
+    return photos, turned[photos], centres
+
+
 def start(sv, gps: np.ndarray | None = None, say: Callable[[str], None] = print,
           stopped: Callable[[], bool] = lambda: False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(rotations, centres, registered) of every photo of ``sv``; the centres are the GPS ones
@@ -304,7 +564,13 @@ def start(sv, gps: np.ndarray | None = None, say: Callable[[str], None] = print,
             rot[group] = align_to_gps(R, edges, kept, gps)[group]
             pos[group] = gps[group]
         else:
-            rot[group] = R[group]
-            pos[group] = positions_from_tracks(sv, group, R, pose_tracks(sv, edges, kept))
+            core = consistent_positions(sv, group, R, pose_tracks(sv, edges, kept))
+            if core is not None and len(core[0]) == len(group):
+                rot[group], pos[group] = R[group], core[1]  # one solve places all: as before
+            else:
+                group, rot[group], pos[group] = place_all(sv, group, R, edges, kept, say)
+                if not len(group):
+                    say("the tracks do not place these photos together")
+                    continue
         registered[group] = True
     return rot, pos, registered

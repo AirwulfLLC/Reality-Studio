@@ -10,8 +10,12 @@ consecutive shots. Consecutive frames of a video are also paired. Video clips ar
 every ``video_stride``-th frame.
 
 Photos without GPS have no look point: up to ``ALL_PAIRS_UP_TO`` of them every pair is matched,
-beyond that each photo with the ``UNLOCATED_WINDOW`` taken after it."""
+beyond that each photo with the ``UNLOCATED_WINDOW`` taken after it. With ``clips`` (off by
+default: file names can mislead) the order is each clip's own, read from the file names
+(:func:`clip_of`), so that frames of clips named alike are not interleaved."""
 from __future__ import annotations
+
+import re
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -22,11 +26,24 @@ from engine.survey.photos import Photo
 
 ALL_PAIRS_UP_TO = 150
 UNLOCATED_WINDOW = 25
+_NUMBER = re.compile(r"\d+")
+
+
+def clip_of(photo: Photo) -> tuple[str, int]:
+    """(clip, frame) from a photo's file name: the frame is its longest number (the last of
+    equals), the clip the rest of its path: ``out_0012 (2).png`` is frame 12 of ``out_# (2)``."""
+    stem = photo.path.stem
+    numbers = list(_NUMBER.finditer(stem))
+    if not numbers:
+        return (photo.path.parent / stem).as_posix(), 0
+    frame = max(reversed(numbers), key=lambda m: len(m[0]))
+    return (photo.path.parent / (stem[:frame.start()] + "#" + stem[frame.end():])).as_posix(), int(frame[0])
 
 
 class PhotoSet:
-    def __init__(self, video_stride: int = 2) -> None:
+    def __init__(self, video_stride: int = 2, clips: bool = False) -> None:
         self.video_stride = int(video_stride)
+        self.clips = bool(clips)
         self.photos: dict[str, Photo] = {}
         self.look: dict[str, np.ndarray] = {}
         self.kept: list[str] = []
@@ -99,6 +116,15 @@ class PhotoSet:
         return sorted(out)
 
     def _unlocated_pairs(self, names: list[str]) -> list[tuple[str, str]]:
-        seq = sorted(names, key=lambda n: (self.photos[n].stream, self.photos[n].order, n))
-        reach = len(seq) if len(seq) <= ALL_PAIRS_UP_TO else UNLOCATED_WINDOW
-        return sorted({(a, b) if a < b else (b, a) for i, a in enumerate(seq) for b in seq[i + 1:i + 1 + reach]})
+        if len(names) <= ALL_PAIRS_UP_TO:
+            return sorted({(a, b) if a < b else (b, a) for i, a in enumerate(names) for b in names[i + 1:]})
+        if self.clips:
+            seqs: dict[str, list[tuple[int, str]]] = {}
+            for n in names:
+                clip, frame = clip_of(self.photos[n])
+                seqs.setdefault(clip, []).append((frame, n))
+            orders = [[n for _, n in sorted(seq)] for seq in seqs.values()]
+        else:
+            orders = [sorted(names, key=lambda n: (self.photos[n].stream, self.photos[n].order, n))]
+        return sorted({(a, b) if a < b else (b, a) for seq in orders
+                       for i, a in enumerate(seq) for b in seq[i + 1:i + 1 + UNLOCATED_WINDOW]})

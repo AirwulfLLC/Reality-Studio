@@ -33,8 +33,9 @@ from engine.survey import align as A
 from engine.survey import colmap_io as io
 from engine.survey import aligner as K
 from engine.survey.frame import SiteFrame
-from engine.survey.pairs import PhotoSet
+from engine.survey.pairs import ALL_PAIRS_UP_TO, PhotoSet
 from engine.survey.photos import labelled, list_photos, read_photo
+from engine.survey.retrieval import similar_pairs
 
 Log = Callable[[str], None]
 
@@ -62,6 +63,7 @@ class SurveyOptions:
     exclude: tuple[str, ...] = ()
     cache: str = ""
     backend: str = "vulkan"
+    clips: bool = False  # photos without GPS: matched along each clip, read from the file names
 
 
 class SurveyEngine(threading.Thread):
@@ -81,7 +83,7 @@ class SurveyEngine(threading.Thread):
         self.adjuster = K.Aligner(self.work, self.images, self.database, self.log,
                                    options.chunk_photos, options.memory_gb, options.backend,
                                    options.cg_precision)
-        self.photos = PhotoSet(video_stride=options.video_stride)
+        self.photos = PhotoSet(video_stride=options.video_stride, clips=options.clips)
         self.frame: SiteFrame | None = None
         self.stage = ""
         self.timings: dict[str, float] = {}
@@ -170,6 +172,11 @@ class SurveyEngine(threading.Thread):
             self.log(f"{len(missing):,} of {len(names):,} photos gave no features "
                      f"({', '.join(missing[:3])}...)")
         pairs = self.photos.pairs()
+        if self.frame.local and len(names) > ALL_PAIRS_UP_TO:
+            # Sequence neighbours only: also the photos most alike, so that separate clips join.
+            alike = similar_pairs(self.database, names) - set(pairs)
+            pairs = sorted(set(pairs) | alike)
+            self.log(f"{len(alike):,} more pairs of photos that look alike")
         self.pair_count = len(pairs)
         self.on_change()
         self.log(f"{len(pairs):,} photo pairs to match ({len(pairs) / len(names):.1f} per photo)")

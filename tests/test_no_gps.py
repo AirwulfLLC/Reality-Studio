@@ -91,3 +91,118 @@ def test_unlocated_pairs():
     pairs = big.pairs()
     assert ("p000.jpg", f"p{UNLOCATED_WINDOW:03d}.jpg") in pairs
     assert ("p000.jpg", f"p{UNLOCATED_WINDOW + 1:03d}.jpg") not in pairs
+
+
+def _named(names):
+    from engine.survey.photos import Photo
+    out = []
+    for name in names:
+        p = Photo(name=name, path=Path(name), lat=float("nan"), lon=float("nan"), alt=float("nan"),
+                  width=8, height=8, stream="s", order=0)
+        p.xyz = (0.0, 0.0, 0.0)
+        out.append(p)
+    return out
+
+
+def test_clip_and_frame_from_the_file_name():
+    from engine.survey.pairs import clip_of
+    (a, b, c, d) = _named(["out_0012 (2).png", "out2_0012.png", "DJI_0005.jpg", "photo.jpg"])
+    assert clip_of(a) == ("out_# (2)", 12)
+    assert clip_of(b) == ("out2_#", 12)
+    assert clip_of(c) == ("DJI_#", 5)
+    assert clip_of(d) == ("photo", 0)
+
+
+def test_clips_are_matched_apart_only_when_asked():
+    names = [f"out_{k:04d}{s}.png" for k in range(1, 101) for s in ("", " (2)")]
+    plain, clips = PhotoSet(), PhotoSet(clips=True)
+    plain.add(_named(names))
+    clips.add(_named(names))
+    mixed = [(a, b) for a, b in clips.pairs() if ("(2)" in a) != ("(2)" in b)]
+    assert not mixed
+    assert ("out_0001.png", f"out_{1 + UNLOCATED_WINDOW:04d}.png") in clips.pairs()
+    assert any(("(2)" in a) != ("(2)" in b) for a, b in plain.pairs())  # file-name order, as before
+
+
+def _scene(n_photos, n_points, seed=0, groups=1):
+    """A fake survey of nadir cameras over a field of points: (sv, R, centres, tracks)."""
+    from types import SimpleNamespace
+    rng = np.random.default_rng(seed)
+    centres = np.c_[np.repeat(np.arange(groups) * 60.0, n_photos // groups) + rng.uniform(-8, 8, n_photos),
+                    rng.uniform(-8, 8, n_photos), rng.uniform(28, 32, n_photos)]
+    R = np.tile(np.diag([1.0, -1.0, -1.0]), (n_photos, 1, 1))
+    points = np.c_[np.repeat(np.arange(groups) * 60.0, n_points // groups) + rng.uniform(-12, 12, n_points),
+                   rng.uniform(-12, 12, n_points), rng.uniform(-3, 3, n_points)]
+    f, c = 1000.0, 500.0
+    kp, tracks = [], []
+    for p in range(n_photos):
+        x = (points - centres[p]) @ R[p].T
+        uv = f * x[:, :2] / x[:, 2:] + c
+        seen = np.flatnonzero((np.abs(uv - c) < 450).all(1)
+                              & (np.abs(points[:, 0] - centres[p, 0]) < 30))
+        kp.append(uv[seen])
+        tracks.append(seen)
+    sv = SimpleNamespace(names=[f"p{k}" for k in range(n_photos)], kp=kp, cameras=np.zeros(n_photos, int),
+                         params=np.array([[f, f, c, c, 0, 0, 0, 0]]))
+    return sv, R, centres, np.concatenate(tracks)
+
+
+def _similar(got, truth):
+    """Largest distance after the best similarity of ``got`` onto ``truth``, over the scene size."""
+    from engine.sfm.survey import similarity
+    s, r, t, _ = similarity(got, truth)
+    return np.linalg.norm(s * got @ r.T + t - truth, axis=1).max() / np.ptp(truth, 0).max()
+
+
+def test_photos_are_placed_from_the_points_the_core_sees():
+    from engine.sfm import mapper
+    sv, R, centres, tracks = _scene(30, 3000)
+    core = np.arange(8)
+    photos, got = mapper.place_rest(sv, np.arange(30), core, centres[core], R, tracks)
+    assert len(photos) == 30
+    assert np.abs(got - centres[photos]).max() < 1e-6
+
+
+def test_photos_the_tracks_do_not_tie_are_left_out_of_the_core():
+    from engine.sfm import mapper
+    sv, R, centres, tracks = _scene(32, 4000, groups=2)  # two sites sharing no point
+    photos, got = mapper.consistent_positions(sv, np.arange(32), R, tracks)
+    assert len(photos) >= 8 and len(set(photos < 16)) == 1  # one site only
+    assert _similar(got, centres[photos]) < 1e-6
+
+
+def test_a_separately_placed_part_joins_through_the_pairs_between_them():
+    from engine.sfm import mapper
+    from engine.sfm import reference as ref
+    rng = np.random.default_rng(5)
+    n = 20
+    centres = np.c_[rng.uniform(-20, 20, (n, 2)), rng.uniform(25, 35, n)]
+    R = ref.so3_exp(np.c_[rng.normal(0, 0.1, (n, 2)), rng.uniform(-np.pi, np.pi, n)])
+    main, part = set(range(10)), set(range(10, 20))
+    turn = ref.so3_exp(np.array([[0.2, -0.4, 1.1]]))[0]
+    scale, shift = 2.5, np.array([4.0, -3.0, 1.0])
+    # The part's own frame: centres c with scale turn c + shift the true ones, rotations R turn.
+    local = {p: turn.T @ (centres[p] - shift) / scale for p in part}
+    seen = R.copy()
+    for p in part:
+        seen[p] = R[p] @ turn
+    edges = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            t = R[j] @ (centres[i] - centres[j])
+            edges.append(mapper.Edge(i, j, R[j] @ R[i].T, t / np.linalg.norm(t), 100, np.zeros((0, 2), int)))
+    got = mapper.join({p: centres[p] for p in main}, local, seen, edges)
+    assert got is not None
+    s, G, t = got
+    assert s == pytest.approx(scale) and np.allclose(G, turn, atol=1e-9) and np.allclose(t, shift, atol=1e-6)
+    assert mapper.join({p: centres[p] for p in main}, local, seen, edges[:3]) is None  # too few pairs
+
+
+def test_photos_that_look_alike_are_paired():
+    from engine.survey.retrieval import alike
+    rng = np.random.default_rng(0)
+    scenes = [rng.integers(0, 256, (400, 128)) for _ in range(3)]
+    photos = [np.clip(scenes[k % 3][rng.permutation(400)[:300]] + rng.integers(-8, 9, (300, 128)), 0, 255)
+              .astype(np.uint8) for k in range(9)]  # photo k shows scene k % 3
+    pairs = alike(photos, nearest=2)
+    assert pairs and all(i % 3 == j % 3 for i, j in pairs)

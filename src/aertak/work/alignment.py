@@ -18,7 +18,8 @@ def align(job: Job, aligner: str) -> None:
     s = job.settings
     options = SurveyOptions(image_size=int(s.get("image_size", 1600)), aligner=aligner,
                             video_stride=int(s.get("video_stride", 2)), cache=str(job["cache"]),
-                            backend=config.gpu_api(), cg_precision=int(s.get("cg_precision", 1)))
+                            backend=config.gpu_api(), cg_precision=int(s.get("cg_precision", 1)),
+                            clips=bool(s.get("clips", False)))
     roots = [Path(f) for f in job["photos"]]
     out = job.folder("alignment")
     out.mkdir(parents=True, exist_ok=True)
