@@ -337,6 +337,7 @@ def test_users_may_do_only_what_they_are_given(home, tmp_path):
     session = users.login("eve", word, "a")
     assert ask(session, "POST", "/projects", {"name": "No"})[0] == 403
     assert ask(session, "PATCH", "/preferences", {"region_points": 75})[0] == 403
+    assert ask(session, "POST", "/feedback", {"title": "t", "description": "d"})[0] == 403
     assert "hash" not in json.dumps(ask(boss, "GET", "/users")[1])
     assert ask(boss, "DELETE", "/users/eve")[0] == 200 and ask(session, "GET", "/me")[0] == 401
 

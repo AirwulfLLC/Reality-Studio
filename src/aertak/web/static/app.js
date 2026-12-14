@@ -98,6 +98,7 @@ async function start() {
   [me, presets, tools] = await Promise.all([api("GET", "/me"), api("GET", "/presets"), api("GET", "/tools")]);
   for (const link of document.querySelectorAll("nav .admin")) link.hidden = !can("admin");
   document.getElementById("preferences").hidden = !can("run");
+  document.getElementById("feedback").hidden = !can("run");
   document.getElementById("logout").title = "Logged in as " + me.user;
   document.getElementById("top").hidden = false;
   route();
@@ -299,6 +300,45 @@ async function preferencesDialog() {
     el("div", { class: "ticks" }, el("label", { class: "tick" }, updates, "Check for updates automatically")),
     el("p", { class: "dim" }, "Once a day; when a newer version is out, Aertak offers to install it."),
     el("button", {}, "Save")));
+}
+
+async function feedbackDialog() {
+  const title = el("input", { id: "fb_title", required: true, maxLength: 200 });
+  const text = el("textarea", { id: "fb_text", required: true, maxLength: 20000 });
+  const email = el("input", { id: "fb_email", type: "email", maxLength: 200, autocomplete: "email" });
+  const logs = el("input", { type: "checkbox", checked: true });
+  const machine = el("input", { type: "checkbox", checked: true });
+  const contents = el("pre", {}, "Listing...");
+  const send = el("button", {}, "Send");
+  api("GET", "/feedback").then(found => {
+    contents.textContent = "Logs: " + (found.logs.join(", ") || "none") + "\n\n" +
+      Object.entries(found.machine).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("\n");
+  }, () => { contents.textContent = "Could not list them."; });
+  const box = dialog("Feedback", el("form", {
+    onsubmit: e => {
+      e.preventDefault();
+      send.disabled = true;
+      send.textContent = "Sending...";
+      act(async () => {
+        const sent = await api("POST", "/feedback", {
+          title: title.value, description: text.value, email: email.value, logs: logs.checked, machine: machine.checked });
+        box.close();
+        toast("Thank you: it reached the developer");
+        if (sent.issue) window.open(sent.issue, "_blank", "noopener");
+      }).finally(() => { send.disabled = false; send.textContent = "Send"; });
+    },
+  }, el("p", { class: "dim" }, "A problem, a crash or an idea. The title and the description are posted publicly on GitHub; " +
+      "the rest goes only to the developer."),
+    el("label", { htmlFor: "fb_title" }, "Title"), title,
+    el("label", { htmlFor: "fb_text" }, "What happened, or what you would like"), text,
+    el("label", { htmlFor: "fb_email" }, "Your email, to get an answer (optional, private)"), email,
+    el("div", { class: "ticks" },
+      el("label", { class: "tick" }, logs, "Include the logs (and the crash report, if any)"),
+      el("label", { class: "tick" }, machine, "Include this computer's description")),
+    el("details", { class: "sent" }, el("summary", { class: "dim" }, "What is sent along"), contents,
+      el("p", { class: "dim" }, "Logs hold folder and file names.")),
+    send));
+  title.focus();
 }
 
 function copyLine(title, text) {
@@ -687,6 +727,7 @@ function showAdmin() {
 }
 
 document.getElementById("preferences").addEventListener("click", () => act(preferencesDialog));
+document.getElementById("feedback").addEventListener("click", () => act(feedbackDialog));
 document.getElementById("logout").addEventListener("click", () => act(() => api("POST", "/logout"), showLogin));
 window.addEventListener("hashchange", route);
 start().catch(() => {});

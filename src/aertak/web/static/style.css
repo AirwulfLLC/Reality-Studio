@@ -13,6 +13,11 @@ header { display: flex; align-items: center; gap: 28px; padding: 12px 28px; bord
 header .brand { font-weight: 700; color: var(--text); }
 header nav { display: flex; gap: 20px; flex: 1; }
 header nav a { color: var(--dim); }
+button.feedback { background: #7cc4ff; color: #0b1a2b; }
+button.feedback:hover { background: #9ad2ff; }
+textarea { min-height: 140px; resize: vertical; }
+dialog input:not([type=checkbox]), dialog textarea { width: 100%; }
+details.sent pre { max-height: 180px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 main { max-width: 1280px; margin: 0 auto; padding: 28px; }
 h1 { font-size: 26px; margin: 0 0 4px; }
 h2 { font-size: 17px; margin: 0 0 12px; }
@@ -29,7 +34,7 @@ button.quiet { background: var(--raised); color: var(--text); font-weight: 400; 
 button.go { background: #1f8f5a; }
 button.stop { background: #b83a47; }
 button.small { padding: 3px 10px; font-size: 13px; }
-input, select { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+input, select, textarea { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
 label { display: block; color: var(--dim); font-size: 13px; margin-bottom: 4px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px; margin-bottom: 20px; }

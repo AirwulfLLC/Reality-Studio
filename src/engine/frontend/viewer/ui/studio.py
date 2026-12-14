@@ -166,6 +166,7 @@ GREEN = _hex(0x3DD68C)
 AMBER = _hex(0xF5B942)
 RED = _hex(0xF0616D)
 BLUE = _hex(0x58A6FF)
+LIGHT_BLUE = _hex(0x7CC4FF)
 VIOLET = _hex(0xB48CFF)
 
 BADGE_COLORS = {
@@ -748,10 +749,25 @@ class StudioUI:
             badge_w = imgui.calc_text_size(badge).x + 14 * self.scale
             imgui.pop_font()
             fps_w = imgui.calc_text_size("0000 FPS").x
-            x = imgui.get_window_width() - badge_w - fps_w - 34 * self.scale
+            feedback = getattr(self.extension, "feedback", None)
+            label = _label(ICON.COMMENT_DOTS, "Feedback")
+            feedback_w = (imgui.calc_text_size(label).x + imgui.get_style().frame_padding.x * 2 + 14 * self.scale
+                          if feedback else 0.0)
+            x = imgui.get_window_width() - badge_w - fps_w - feedback_w - 34 * self.scale
             height = imgui.get_window_height()
             if x > imgui.get_cursor_pos_x():
                 imgui.set_cursor_pos_x(x)
+                if feedback:
+                    C = imgui.Col_
+                    for col, rgb in ((C.button, LIGHT_BLUE), (C.button_hovered, _hex(0x9AD2FF)),
+                                     (C.button_active, _hex(0x5FB3F5)), (C.text, _hex(0x0B1A2B))):
+                        imgui.push_style_color(col.value, _u32(*rgb))
+                    if imgui.button(label):
+                        feedback()
+                    imgui.pop_style_color(4)
+                    if imgui.is_item_hovered():
+                        imgui.set_tooltip("Tell the developer about a problem or an idea")
+                    imgui.same_line(0, 14 * self.scale)
                 self._colored(TEXT_FAINT, fps, wrap=False)
                 imgui.same_line(0, 14 * self.scale)
                 imgui.push_font(self.font_bold, self.font_size * 0.8)

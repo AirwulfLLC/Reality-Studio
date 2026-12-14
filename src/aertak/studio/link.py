@@ -155,6 +155,9 @@ class StudioLink:
     def file_menu(self, st) -> None:
         self.ui.file_menu(st)
 
+    def feedback(self) -> None:
+        self.ui.ask_feedback()
+
     def about(self, st) -> None:
         self.ui.about(st)
 

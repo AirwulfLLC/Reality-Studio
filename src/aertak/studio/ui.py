@@ -648,6 +648,72 @@ class StudioPanels:
         return self._yes_no(st, "Save", True, lambda: self.link.call(
             "PATCH", "/preferences", region_points=round(d["points"]), update_check=d["updates"]))
 
+    def ask_feedback(self) -> None:
+        d = {"kind": "feedback", "title": "", "text": "", "email": "", "logs": True, "machine": True,
+             "contents": None, "sending": False, "problem": "", "sent": None}
+        self._dialog = d
+
+        def contents(client):
+            d["contents"] = client.call("GET", "/feedback", timeout=90)  # the GPUs: a few seconds once
+        self.link.ask(contents)
+
+    def _dialog_feedback(self, st, d: dict) -> bool:
+        from imgui_bundle import imgui
+        self._text(st, "Feedback", 1.3, bold=True)
+        if d["sent"] is not None:
+            imgui.spacing()
+            imgui.text_wrapped("Thank you: it reached the developer." + (
+                " It is on GitHub too, where you can follow it." if d["sent"].get("issue") else ""))
+            if d["sent"].get("issue") and st._button(_label(ICON.ARROW_UP_RIGHT_FROM_SQUARE, "Open it on GitHub")):
+                import webbrowser
+                webbrowser.open(d["sent"]["issue"])
+            imgui.spacing()
+            return st._primary_button("Close")
+        st._dim("A problem, a crash or an idea. The title and the description are posted publicly on GitHub; "
+                "the rest goes only to the developer.")
+        st._dim("Title")
+        imgui.set_next_item_width(-1)
+        _, d["title"] = imgui.input_text("##title", d["title"])
+        st._dim("What happened, or what you would like")
+        _, d["text"] = imgui.input_text_multiline("##text", d["text"], imgui.ImVec2(-1, 160 * st.scale))
+        st._dim("Your email, to get an answer (optional, private)")
+        imgui.set_next_item_width(-1)
+        _, d["email"] = imgui.input_text("##email", d["email"])
+        imgui.spacing()
+        contents = d["contents"] or {}
+        _, d["logs"] = imgui.checkbox("Include the logs (and the crash report, if any)", d["logs"])
+        if contents.get("logs"):
+            self._tip("\n".join(contents["logs"]))
+        _, d["machine"] = imgui.checkbox("Include this computer's description", d["machine"])
+        if contents.get("machine"):
+            self._tip("\n".join(f"{k}: {v}" for k, v in contents["machine"].items()))
+        st._dim("Logs hold folder and file names. Hover a box to see what it sends.")
+        if d["problem"]:
+            self._text(st, d["problem"], 1.0, RED)
+        ready = bool(d["title"].strip() and d["text"].strip()) and not d["sending"]
+
+        def send():
+            d["sending"], d["problem"] = True, ""
+
+            def ask(client):
+                try:
+                    d["sent"] = client.call("POST", "/feedback", {
+                        "title": d["title"], "description": d["text"], "email": d["email"],
+                        "logs": d["logs"], "machine": d["machine"]}, timeout=180)
+                except Exception as error:  # noqa: BLE001
+                    d["problem"] = str(error)
+                finally:
+                    d["sending"] = False
+            self.link.ask(ask)
+        imgui.spacing()
+        imgui.separator()
+        imgui.spacing()
+        half = (imgui.get_content_region_avail().x - imgui.get_style().item_spacing.x) / 2
+        if st._primary_button("Sending..." if d["sending"] else "Send", enabled=ready, width=half):
+            send()
+        imgui.same_line()
+        return imgui.button("Cancel", imgui.ImVec2(half, imgui.get_frame_height() * 1.25))
+
     def _dialog_key(self, st, d: dict) -> bool:
         from imgui_bundle import imgui
         self._text(st, "Access key", 1.2, bold=True)
