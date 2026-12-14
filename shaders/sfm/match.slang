@@ -1,5 +1,5 @@
 // Feature matching and two-view geometry with COLMAP's settings: brute-force nearest
-// neighbours of byte descriptors (dot products by DP4A) with the ratio test 0.8, the distance
+// neighbours of byte descriptors (dot products by DP4A or by hand) with the ratio test 0.8, the distance
 // 0.7 (angles, acos of the normalised dot product) and the cross check; then per pair RANSAC
 // for the fundamental matrix (7 points, Sampson error) and the homography (4 points, transfer
 // error), 4 px, confidence 0.999, 100 to 10,000 trials, each refined on its inliers (LO-RANSAC).
@@ -18,6 +18,18 @@ static const uint NONE = 0xFFFFFFFFu;
 static const float DIST_NORM = 1.0 / (512.0 * 512.0);
 
 // --- nearest neighbours -------------------------------------------------------------------------
+
+// The dot product of 4 bytes, plus acc. SFM_BYTE_DOT: by hand, for drivers whose DP4A is
+// emulated slowly (Intel on D3D12: 10x slower); the matcher times both and keeps the faster.
+uint dot4(uint x, uint y, uint acc)
+{
+#ifdef SFM_BYTE_DOT
+    return acc + (x & 255u) * (y & 255u) + ((x >> 8) & 255u) * ((y >> 8) & 255u)
+           + ((x >> 16) & 255u) * ((y >> 16) & 255u) + (x >> 24) * (y >> 24);
+#else
+    return dot4add_u8packed(x, y, acc);
+#endif
+}
 
 groupshared uint _q[ROWS][WORDS + 1];
 groupshared uint _t[ROWS][WORDS + 1];
@@ -59,7 +71,7 @@ void nearest(uint3 gid: SV_GroupID, uint lid: SV_GroupIndex, StructuredBuffer<ui
             uint q[4], t[4];
             for (uint i = 0; i < 4; i++) { q[i] = _q[tr * 4 + i][w]; t[i] = _t[tc * 4 + i][w]; }
             for (uint i = 0; i < 4; i++)
-                for (uint j = 0; j < 4; j++) acc[i][j] = dot4add_u8packed(q[i], t[j], acc[i][j]);
+                for (uint j = 0; j < 4; j++) acc[i][j] = dot4(q[i], t[j], acc[i][j]);
         }
         for (uint j = 0; j < 4; j++)
         {

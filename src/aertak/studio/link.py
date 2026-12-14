@@ -120,6 +120,8 @@ class StudioLink:
         from aertak.studio.ui import StudioPanels
         self.ui = StudioPanels(self)
         threading.Thread(target=self._loop, daemon=True, name="aertak-link").start()
+        from aertak import update
+        update.offer_in_background()
 
     # what studio.py asks
 

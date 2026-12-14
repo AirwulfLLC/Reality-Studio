@@ -2,7 +2,7 @@
 
     python -m aertak.update      a small window: check, download the installer and run it
 
-Set AERTAK_NO_UPDATE_CHECK=1 to never look.
+Off in the preferences (``update_check``), or with AERTAK_NO_UPDATE_CHECK=1: never look.
 """
 from __future__ import annotations
 
@@ -38,7 +38,31 @@ def newer(version: str, than: str | None = None) -> bool:
 
 
 def enabled() -> bool:
-    return not os.environ.get("AERTAK_NO_UPDATE_CHECK")
+    return not os.environ.get("AERTAK_NO_UPDATE_CHECK") and bool(config.settings()["update_check"])
+
+
+def offer(found: dict | None) -> bool:
+    """Whether to ask the user to install ``found`` now: at most once a day for each version,
+    so that the start window and Studio do not both ask. Records the asking."""
+    if not found:
+        return False
+    cache = config.HOME / "asked.json"
+    asked = config.read_json(cache)
+    if (isinstance(asked, dict) and asked.get("version") == found["version"]
+            and time.time() - asked.get("at", 0) < DAY):
+        return False
+    config.write_json(cache, {"version": found["version"], "at": time.time()})
+    return True
+
+
+def offer_in_background() -> None:
+    """Look (at most once a day) and, when a newer version is out, open the update window."""
+    import threading
+
+    def look():
+        if enabled() and offer(check()):
+            open_window()
+    threading.Thread(target=look, daemon=True, name="aertak-update").start()
 
 
 def installed() -> bool:

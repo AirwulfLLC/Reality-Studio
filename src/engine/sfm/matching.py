@@ -3,9 +3,14 @@
 """Matching and two-view geometry on the GPU (``shaders/sfm/match.slang``) with COLMAP's
 settings: nearest neighbours of SIFT descriptors with the ratio test (0.8), distance (0.7) and
 cross check, then per pair RANSAC for F and H (4 px, confidence 0.999) and COLMAP's choice of
-configuration. Without a focal length prior on the GPU the epipolar model is F, not E."""
+configuration. Without a focal length prior on the GPU the epipolar model is F, not E.
+The nearest neighbours run where they are fastest on this computer, timed once per GPU: on the
+GPU with DP4A or with the bytes multiplied by hand (some drivers emulate DP4A slowly), or on the
+CPU (numpy); all three give the same matches."""
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
@@ -24,6 +29,12 @@ MATCH_GROUP = 256
 VERIFY_GROUP = 128
 BLOCK = 1024
 DEGENERATE, UNCALIBRATED, PLANAR_OR_PANORAMIC = 1, 3, 6
+NONE = 0xFFFFFFFF
+DIST_NORM = np.float32(1.0 / (512.0 * 512.0))  # As the shader: descriptors have norm 512.
+CPU_ROWS = 4096  # Rows of the score matrix at once on the CPU.
+CPU_PAIRS = 2  # Pairs matched at once on the CPU.
+DP4A, BYTES, CPU = "dp4a", "bytes", "cpu"
+_ROUTE: dict[tuple, str] = {}  # (adapter, backend) -> where the nearest neighbours are fastest
 
 
 class MatchKernels(ComputePass):
@@ -57,13 +68,70 @@ def _normaliser(width: float, height: float) -> np.ndarray:
     return np.array([[s, 0, -0.5 * width * s], [0, s, -0.5 * height * s], [0, 0, 1.0]])
 
 
+def nearest_cpu(query: np.ndarray, train: np.ndarray, max_ratio: float, max_distance: float) -> np.ndarray:
+    """The shader's ``nearest`` on the CPU: the dot products are integers below 2^24, exact in
+    float32, and ties go to the lowest index as on the GPU."""
+    best = np.full(len(query), NONE, np.uint32)
+    if not len(query) or not len(train):
+        return best
+    train = train.astype(np.float32).T
+    for r0 in range(0, len(query), CPU_ROWS):
+        dots = query[r0:r0 + CPU_ROWS].astype(np.float32) @ train
+        rows = np.arange(len(dots))
+        index = dots.argmax(1)
+        top1 = dots[rows, index].copy()
+        dots[rows, index] = -1
+        top2 = np.maximum(dots.max(1), 0)
+        d1 = np.arccos(np.minimum(top1 * DIST_NORM, np.float32(1)))
+        d2 = np.arccos(np.minimum(top2 * DIST_NORM, np.float32(1)))
+        keep = (d1 <= np.float32(max_distance)) & (d1 < np.float32(max_ratio) * d2)
+        best[r0:r0 + CPU_ROWS] = np.where(keep, index, NONE)
+    return best
+
+
+def _seconds(commands: CommandRecorder, kernels: list, size: int = 4096) -> list[float]:
+    """The best of 5 runs of each nearest kernel (and of the CPU's, for None) on random
+    descriptors, taken in turns so that the GPU's clock ramping up favours none."""
+    device = commands.runtime.device
+    usage = spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access
+    data = np.random.default_rng(0).integers(0, 256, (2, size, 128), dtype=np.uint8)
+    query, train = (device.create_buffer(size=d.nbytes, usage=usage) for d in data)
+    query.copy_from_numpy(data[0])
+    train.copy_from_numpy(data[1])
+    best = device.create_buffer(size=4 * size, usage=usage)
+    times = [[] for _ in kernels]
+    for _ in range(6):
+        for kernel, spent in zip(kernels, times):
+            started = time.perf_counter()
+            if kernel is None:
+                nearest_cpu(data[0], data[1], 0.8, 0.7)
+            else:
+                commands.dispatch(kernel, "sfm_match", thread_count=[size // ROWS * MATCH_GROUP, 1, 1],
+                                  query=query, train=train, best=best, n=size, m=size, offset=0,
+                                  max_ratio=0.8, max_distance=0.7)
+                commands.runtime.wait_for_submit(commands.last_submit_id)
+            spent.append(time.perf_counter() - started)
+    return [min(spent[1:]) for spent in times]
+
+
 class Matcher:
     def __init__(self, commands: CommandRecorder, kernels: KernelLibrary, options: MatchOptions | None = None):
         self.commands, self.options = commands, options or MatchOptions()
         device = self.device = commands.runtime.device
-        library = kernels if device.has_feature(spy.Feature.double) else KernelLibrary(
-            device, create_slang_session(device, {"SFM_NO_DOUBLE": "1"}))
+        defines = {} if device.has_feature(spy.Feature.double) else {"SFM_NO_DOUBLE": "1"}
+        library = KernelLibrary(device, create_slang_session(device, defines)) if defines else kernels
         self.k = MatchKernels(commands, library)._k
+        key = (device.info.adapter_name, str(device.info.type))
+        if _ROUTE.get(key) != DP4A:
+            by_hand = KernelLibrary(device, create_slang_session(device, {**defines, "SFM_BYTE_DOT": "1"}))
+            by_hand = by_hand.kernel(_SHADER, "nearest")
+            if key not in _ROUTE:
+                dp4a, bytes_, cpu = _seconds(commands, [self.k.nearest, by_hand, None])
+                gpu = min(dp4a, bytes_ / 0.8)  # Bytes by hand only when clearly faster.
+                _ROUTE[key] = CPU if cpu < 0.8 * gpu else DP4A if gpu == dp4a else BYTES
+            if _ROUTE[key] == BYTES:
+                self.k.nearest = by_hand
+        self.route = _ROUTE[key]
         self.b = {name: _Buffer(device, dtype, commands.runtime) for name, dtype in (
             ("best", "uint"), ("pairs", "uint4"), ("place", "uint"), ("matches", "uint2"), ("counts", "uint"),
             ("kp", "float2"), ("verify_pairs", "uint4"), ("norms", "float4"), ("scales", "float2"), ("results", "float"), ("flags", "uint"), ("keys", "uint"))}
@@ -94,9 +162,11 @@ class Matcher:
         b["counts"].ensure(P)
         b["place"].ensure(P)
         b["matches"].ensure(1)
+        if self.route == CPU:
+            b["best"].write(self._nearest_cpu(features, pairs))
         with self.commands.recording("sfm_match"):
             for p, (i, j) in enumerate(pairs):
-                if not n[p] or not m[p]:
+                if not n[p] or not m[p] or self.route == CPU:
                     continue
                 for query, train, rows, cols, offset in ((i, j, n[p], m[p], best_offset[p]),
                                                          (j, i, m[p], n[p], best_offset[p] + n[p])):
@@ -138,6 +208,18 @@ class Matcher:
             rows = slice(place[p], place[p + 1])
             out.append(self._decide(matches[rows], flags[rows], results[p], ta[p], tb[p]))
         return out
+
+    def _nearest_cpu(self, features: list[Features], pairs: np.ndarray) -> np.ndarray:
+        """``best`` of the pairs, both ways each, as the GPU's nearest writes it."""
+        o = self.options
+        host = {i: features[i].read_descriptors() for i in np.unique(pairs)}
+
+        def both(pair):
+            a, b = host[pair[0]], host[pair[1]]
+            return np.concatenate([nearest_cpu(a, b, o.max_ratio, o.max_distance),
+                                   nearest_cpu(b, a, o.max_ratio, o.max_distance)])
+        with ThreadPoolExecutor(CPU_PAIRS) as pool:
+            return np.concatenate([np.zeros(0, np.uint32), *pool.map(both, pairs)])
 
     def _cross(self, P: int, mode: int) -> None:
         b = self.b

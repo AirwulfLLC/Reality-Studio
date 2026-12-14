@@ -642,7 +642,11 @@ class StudioPanels:
         st._dim("The region starts around the cameras and grows until it holds this many of the aligned "
                 "points. Higher covers more ground but takes in blurry edges; lower is tighter and faster. "
                 "The default is 90%. It is for new alignments: the regions there are now stay as they are.")
-        return self._yes_no(st, "Save", True, lambda: self.link.call("PATCH", "/preferences", region_points=round(d["points"])))
+        imgui.spacing()
+        _, d["updates"] = imgui.checkbox("Check for updates automatically", d["updates"])
+        st._dim("Once a day; when a newer version is out, Aertak offers to install it.")
+        return self._yes_no(st, "Save", True, lambda: self.link.call(
+            "PATCH", "/preferences", region_points=round(d["points"]), update_check=d["updates"]))
 
     def _dialog_key(self, st, d: dict) -> bool:
         from imgui_bundle import imgui
@@ -668,7 +672,8 @@ class StudioPanels:
         if imgui.menu_item_simple(_label(ICON.GEAR, "Preferences..."), None, False, bool(link.settings)):
             def ask(client):
                 found = client.get("/preferences")
-                self._dialog = {"kind": "preferences", "points": float(found["region_points"])}
+                self._dialog = {"kind": "preferences", "points": float(found["region_points"]),
+                                "updates": bool(found.get("update_check", True))}
             link.ask(ask)
         imgui.separator()
 

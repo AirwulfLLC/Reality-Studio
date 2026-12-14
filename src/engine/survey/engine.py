@@ -159,6 +159,9 @@ class SurveyEngine(threading.Thread):
         self._step("preparing photos", lambda: self._shrink(names))
         found = Correspondences(gpu, self.database, self.images, progress=self._counted,
                                 stopped=self._cancel.is_set)
+        self.log({"dp4a": "nearest neighbours on the GPU (DP4A)",
+                  "bytes": "nearest neighbours on the GPU (bytes by hand: faster than DP4A here)",
+                  "cpu": "nearest neighbours on the CPU: faster than this GPU"}[found.matcher.route])
         self._step("features", lambda: found.extract(
             {n: self.photos.photos[n].camera for n in names},
             {n: (p.lat, p.lon, p.alt) for n in names if (p := self.photos.photos[n]).located}))

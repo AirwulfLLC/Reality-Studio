@@ -62,3 +62,21 @@ def test_only_the_code_when_the_runtime_is_the_same(monkeypatch):
         monkeypatch.setattr(update, "runtime_id", lambda other=other: other)
         full = update.pick(found)
         assert not full["small"] and full["installer"] == "https://example.invalid/s" and full["size"] == 123
+
+
+def test_the_preference_turns_the_check_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(update.config, "HOME", tmp_path)
+    monkeypatch.delenv("AERTAK_NO_UPDATE_CHECK", raising=False)
+    assert update.enabled()
+    update.config.change(update_check=False)
+    assert not update.enabled()
+
+
+def test_a_version_is_offered_at_most_once_a_day(tmp_path, monkeypatch):
+    monkeypatch.setattr(update.config, "HOME", tmp_path)
+    assert not update.offer(None)
+    assert update.offer({"version": "0.2.0"})
+    assert not update.offer({"version": "0.2.0"})
+    assert update.offer({"version": "0.3.0"})
+    update.config.write_json(tmp_path / "asked.json", {"version": "0.3.0", "at": 0})
+    assert update.offer({"version": "0.3.0"})

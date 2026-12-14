@@ -140,6 +140,7 @@ class UserChange(BaseModel):
 class Preferences(BaseModel):
     region_points: float | None = Field(
         None, ge=50, le=100, description="Percent of the aligned points a new alignment's region holds")
+    update_check: bool | None = Field(None, description="Look for a newer version once a day and offer it")
 
 
 class Settings(BaseModel):
@@ -528,8 +529,9 @@ def make_app(service, local: bool) -> FastAPI:
 
     @api.get("/preferences")
     def get_preferences():
-        """What new work starts from."""
-        return {"region_points": config.settings()["region_points"]}
+        """What new work starts from, and whether to look for updates."""
+        s = config.settings()
+        return {"region_points": s["region_points"], "update_check": s["update_check"]}
 
     @api.patch("/preferences")
     def set_preferences(new: Preferences):

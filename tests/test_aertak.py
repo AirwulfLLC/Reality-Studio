@@ -315,9 +315,11 @@ def test_users_may_do_only_what_they_are_given(home, tmp_path):
     key = users.new_key("program")
     assert len(ask("", "GET", "/projects", key=key)[1]) == 2
     assert ask("", "POST", "/users", eve, key=key)[0] == 403
-    assert ask(anna, "GET", "/preferences") == (200, {"region_points": 90})
-    assert ask(anna, "PATCH", "/preferences", {"region_points": 75}) == (200, {"region_points": 75})
-    assert ask("", "PATCH", "/preferences", {"region_points": 80}, key=key) == (200, {"region_points": 80})
+    assert ask(anna, "GET", "/preferences") == (200, {"region_points": 90, "update_check": True})
+    assert ask(anna, "PATCH", "/preferences", {"region_points": 75}) == (200, {"region_points": 75, "update_check": True})
+    assert ask("", "PATCH", "/preferences", {"region_points": 80}, key=key) == (200, {"region_points": 80, "update_check": True})
+    assert ask(anna, "PATCH", "/preferences", {"update_check": False})[1]["update_check"] is False
+    assert config.settings()["update_check"] is False
     assert ask(anna, "PATCH", "/preferences", {"region_points": 20})[0] == 422
     assert config.settings()["region_points"] == 80
     made = ask(anna, "POST", "/projects", {"name": "Hers"})

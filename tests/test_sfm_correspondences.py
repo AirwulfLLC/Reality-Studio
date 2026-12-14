@@ -14,6 +14,7 @@ from engine.sfm.correspondences import Correspondences, camera_prior
 from engine.sfm.database import Database, pair_id
 from engine.sfm.features import Sift
 from engine.sfm.gpu import Gpu
+from engine.sfm import matching
 from engine.sfm.matching import Matcher
 
 W, H = 640, 480
@@ -75,6 +76,22 @@ def test_matching_recovers_the_homography(gpu):
     assert np.abs(cv2.perspectiveTransform(probe, result.H) - cv2.perspectiveTransform(probe, WARP)).max() < 2.0
     (again,) = matcher.match(features, np.array([[W, H], [W, H]], float), np.array([[0, 1]]))
     assert np.array_equal(again.matches, result.matches) and np.array_equal(again.inliers, result.inliers)
+
+
+@pytest.mark.parametrize("route", [matching.BYTES, matching.CPU])
+def test_every_route_gives_the_same_matches(gpu, monkeypatch, route):
+    a, b = pair_of_views()
+    sift = Sift(gpu.commands, gpu.kernels)
+    features = [sift.extract(x.astype(np.float32) / 255) for x in (a, b)]
+    sizes, pairs = np.array([[W, H], [W, H]], float), np.array([[0, 1], [1, 0]])
+    key = (gpu.device.info.adapter_name, str(gpu.device.info.type))
+    monkeypatch.setitem(matching._ROUTE, key, matching.DP4A)
+    expected = Matcher(gpu.commands, gpu.kernels).match(features, sizes, pairs)
+    monkeypatch.setitem(matching._ROUTE, key, route)
+    got = Matcher(gpu.commands, gpu.kernels).match(features, sizes, pairs)
+    for e, g in zip(expected, got):
+        assert len(e.inliers) >= 100
+        assert np.array_equal(e.matches, g.matches) and np.array_equal(e.inliers, g.inliers)
 
 
 def test_unrelated_photos_do_not_match(gpu):

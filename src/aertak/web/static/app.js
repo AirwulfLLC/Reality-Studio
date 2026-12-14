@@ -280,13 +280,14 @@ function dialog(title, ...content) {
 }
 
 async function preferencesDialog() {
-  const { region_points } = await api("GET", "/preferences");
+  const { region_points, update_check } = await api("GET", "/preferences");
   const field = el("input", { type: "number", min: 50, max: 100, step: 1, required: true, value: region_points, id: "region_points" });
+  const updates = el("input", { type: "checkbox", id: "update_check", checked: update_check });
   const box = dialog("Preferences", el("form", {
     onsubmit: e => {
       e.preventDefault();
       act(async () => {
-        await api("PATCH", "/preferences", { region_points: Number(field.value) });
+        await api("PATCH", "/preferences", { region_points: Number(field.value), update_check: updates.checked });
         box.close();
         toast("Saved");
       });
@@ -295,6 +296,8 @@ async function preferencesDialog() {
     el("p", { class: "dim" }, "The region starts around the cameras and grows until it holds this many of the aligned points. " +
       "Higher covers more ground but takes in blurry edges; lower is tighter and faster. " +
       "It is for new alignments: the regions there are now stay as they are."),
+    el("div", { class: "ticks" }, el("label", { class: "tick" }, updates, "Check for updates automatically")),
+    el("p", { class: "dim" }, "Once a day; when a newer version is out, Aertak offers to install it."),
     el("button", {}, "Save")));
 }
 
