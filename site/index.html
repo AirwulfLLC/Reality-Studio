@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aertak Reality Studio: drone photos to 3D models and orthophotos, on any GPU</title>
+<meta name="description" content="Turn a folder of drone photos into aligned cameras, 3D Gaussian splat models, orthophotos and surface models in minutes. Runs on any NVIDIA, AMD or Intel GPU. Free for Windows.">
+<link rel="canonical" href="https://studio.aertak.com/">
+<meta property="og:title" content="Aertak Reality Studio">
+<meta property="og:description" content="Drone photos to 3D models, orthophotos and surface models in minutes, on any GPU.">
+<meta property="og:image" content="https://studio.aertak.com/assets/img/og.jpg">
+<meta property="og:url" content="https://studio.aertak.com/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#000000">
+<link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+<link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=2">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="top">
+  <a class="mark" href="/" aria-label="Aertak Reality Studio, home">
+    <svg viewBox="-6 -6 112 112" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M50 0 L0 100 H30 L50 20 L70 100 H100 Z"/></svg>
+    <span>Aertak Reality Studio</span>
+  </a>
+  <nav aria-label="Sections">
+    <a href="#steps">How it works</a>
+    <a href="#speed">Speed</a>
+    <a href="#features">Features</a>
+    <a class="pill small" href="#download">Download</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<!-- Pinned: the title gives way to the film as you scroll. -->
+<section class="hero" data-pin aria-labelledby="hero-title">
+  <div class="pinned">
+    <div class="hero-copy" data-hero-copy>
+      <svg class="logo" viewBox="-6 -6 112 112" aria-hidden="true"><path fill="currentColor" d="M50 0 L0 100 H30 L50 20 L70 100 H100 Z"/></svg>
+      <h1 id="hero-title">Aertak Reality Studio</h1>
+      <p class="tagline">Drone photos in. 3D models and maps out.</p>
+      <div class="actions">
+        <a class="pill" href="https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/latest" data-installer>Download for Windows</a>
+        <a class="link" href="#steps">See how it works</a>
+      </div>
+      <p class="release" data-release>Free for Windows 10 and 11.</p>
+    </div>
+    <figure class="slot hero-film" data-hero-film data-video="/assets/video/hero.mp4"
+            data-poster="/assets/img/studio-3d-1600.webp" data-about="A slow flight around a finished 3D model in Studio. 16:9, 15–30 s, loops, no sound."></figure>
+  </div>
+</section>
+
+<!-- Pinned: the words light up as you read down. -->
+<section class="statement" data-pin aria-label="What it is">
+  <div class="pinned">
+    <p data-words>A folder of photos becomes aligned cameras, a 3D Gaussian splat model, an orthophoto and a surface model.
+      Every step runs on the graphics card. Any brand. In minutes, not hours.</p>
+  </div>
+</section>
+
+<!-- The steps: the text scrolls, the film beside it stays and changes. -->
+<section id="steps" class="steps" aria-labelledby="steps-title">
+  <h2 id="steps-title" class="section-title" data-reveal>From the flight to the finished map.</h2>
+  <div class="story">
+    <div class="story-text">
+      <article class="chapter" data-chapter="0">
+        <span class="n">1</span>
+        <h3>Align the photos</h3>
+        <p>Thousands of features in every photo, matched between overlapping photos, give where each camera stood and
+          where it pointed. GPS and gimbal angles give the start; photos without them are placed from the matches alone.</p>
+        <p class="fact"><b>928 photos</b> aligned in <b>67 seconds</b>, every one placed.</p>
+      </article>
+      <article class="chapter" data-chapter="1">
+        <span class="n">2</span>
+        <h3>Train the 3D model</h3>
+        <p>The aligned photos train a Gaussian splat model: millions of small, soft, coloured shapes that together look like
+          the place itself. It grows in the view while it trains.</p>
+        <p class="fact"><b>17.8 million splats</b> in about <b>5 minutes</b>.</p>
+      </article>
+      <article class="chapter" data-chapter="2">
+        <span class="n">3</span>
+        <h3>Make the orthophoto and the surface model</h3>
+        <p>A true-to-scale photo map and a map of heights, as georeferenced GeoTIFFs in the right coordinate system, from a
+          quick draft to the photos' full resolution.</p>
+        <p class="fact"><b>9,517 × 8,290 px</b> at <b>12.6 cm</b> per pixel, in 54 seconds.</p>
+      </article>
+      <article class="chapter" data-chapter="3">
+        <span class="n">4</span>
+        <h3>Share it</h3>
+        <p>Colleagues on your network open the same projects in a browser, with roles per project. A share link shows the
+          3D model to anyone and serves the maps as tiles for QGIS, Leaflet, Cesium or MapLibre.</p>
+        <p class="fact">A REST API and a command line for scripts.</p>
+      </article>
+    </div>
+    <div class="story-film" aria-live="off">
+      <div class="frames">
+        <figure class="slot" data-frame="0" data-video="/assets/video/align.mp4" data-about="Alignment running: the cameras appear over the site and the points fill in. 16:10, 10–20 s, loops."></figure>
+        <figure class="slot" data-frame="1" data-video="/assets/video/train.mp4" data-poster="/assets/img/studio-training-1600.webp" data-about="Training: the model sharpens in the view while the progress runs. 16:10, 10–20 s, loops."></figure>
+        <figure class="slot" data-frame="2" data-video="/assets/video/ortho.mp4" data-poster="/assets/img/studio-ortho-1600.webp" data-about="The orthophoto, then the surface model, over the map. 16:10, 10–20 s, loops."></figure>
+        <figure class="slot" data-frame="3" data-video="/assets/video/share.mp4" data-poster="/assets/img/studio-projects-1600.webp" data-about="The web pages in a browser: a project opened from another computer, then a share link. 16:10, 10–20 s, loops."></figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Real output, side by side. -->
+<section class="compare-wrap" aria-labelledby="compare-title">
+  <h2 id="compare-title" class="section-title" data-reveal>Every pixel, every height.</h2>
+  <p class="section-lead" data-reveal>The orthophoto and the surface model of the same 928 photos. Drag the line.</p>
+  <figure class="compare" id="compare" data-reveal>
+    <img src="/assets/img/studio-ortho-1600.webp" srcset="/assets/img/studio-ortho-900.webp 900w, /assets/img/studio-ortho-1600.webp 1600w" sizes="(max-width: 1100px) 100vw, 1100px" alt="Orthophoto of the town over the background map" loading="lazy" width="1600" height="900">
+    <div class="over"><img src="/assets/img/studio-dsm-1600.webp" srcset="/assets/img/studio-dsm-900.webp 900w, /assets/img/studio-dsm-1600.webp 1600w" sizes="(max-width: 1100px) 100vw, 1100px" alt="Surface model of the same area, coloured by height" loading="lazy" width="1600" height="900"></div>
+    <input type="range" min="0" max="100" value="50" aria-label="Show more of the surface model or of the orthophoto">
+    <span class="handle" aria-hidden="true"></span>
+  </figure>
+</section>
+
+<!-- Numbers that count up once they are on screen. -->
+<section id="speed" class="speed" aria-labelledby="speed-title">
+  <h2 id="speed-title" class="section-title" data-reveal>Minutes, not hours.</h2>
+  <div class="numbers">
+    <div data-reveal><b data-count="67" data-unit=" s">67 s</b><span>928 photos to aligned cameras</span></div>
+    <div data-reveal><b data-count="438" data-time>7 min 18 s</b><span>the whole job: cameras, 3D model, orthophoto, surface model</span></div>
+    <div data-reveal><b data-count="17.8" data-decimals="1" data-unit="M">17.8M</b><span>splats in the finished model</span></div>
+    <div data-reveal><b data-count="8" data-unit=" s">8 s</b><span>88 photos to aligned cameras</span></div>
+  </div>
+  <p class="note" data-reveal>RTX 4090, Direct3D 12, Balanced preset. Against a Metashape alignment of the same 928 photos, the camera
+    positions agree to 11–17 cm once both are placed on the ground.</p>
+</section>
+
+<section id="features" class="features" aria-labelledby="features-title">
+  <h2 id="features-title" class="section-title" data-reveal>Made for the field.</h2>
+  <div class="grid">
+    <div data-reveal><h3>Any graphics card</h3><p>NVIDIA, AMD or Intel, dedicated or built in, through Vulkan or Direct3D 12. No CUDA. Where the processor is faster for a step, Aertak uses it.</p></div>
+    <div data-reveal><h3>Any survey, any size</h3><p>Drone photos, camera photos and video frames. Work is sized to the GPU's memory; large surveys align whole, without seams.</p></div>
+    <div data-reveal><h3>On the map</h3><p>Placed in UTM with a robust GPS fit; every product carries its coordinate system. Shown over OpenStreetMap or other maps.</p></div>
+    <div data-reveal><h3>Clean models</h3><p>A reconstruction region keeps every step to the area you flew. One slider hides haze and floaters.</p></div>
+    <div data-reveal><h3>Presets</h3><p>Fast ortho, Fast DSM, Fast GS, Balanced, Maximum or Align only. Every step queues; new models never replace old ones.</p></div>
+    <div data-reveal><h3>Open to extend</h3><p>A tool is one Python file: its settings appear in Studio, on the web pages and on the command line.</p></div>
+  </div>
+</section>
+
+<section id="download" class="get" aria-labelledby="download-title">
+  <svg class="logo big" viewBox="-6 -6 112 112" aria-hidden="true" data-reveal><path fill="currentColor" d="M50 0 L0 100 H30 L50 20 L70 100 H100 Z"/></svg>
+  <h2 id="download-title" data-reveal>Try it on your next flight.</h2>
+  <p data-reveal>One installer, nothing else to download. New versions are offered as they come out, and keep your projects.</p>
+  <div class="actions" data-reveal>
+    <a class="pill" href="https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/latest" data-installer>Download for Windows</a>
+    <a class="link" href="https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases">What changed in each version</a>
+  </div>
+  <p class="release" data-release></p>
+  <dl class="needs" data-reveal>
+    <div><dt>System</dt><dd>Windows 10 or 11, 64-bit</dd></div>
+    <div><dt>Graphics</dt><dd>Vulkan or Direct3D 12; 12 GB of video memory for large surveys</dd></div>
+    <div><dt>Photos</dt><dd>JPEG, PNG, TIFF, WebP or BMP, with or without GPS</dd></div>
+  </dl>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p>Aertak Reality Studio is made by <a href="https://aertak.com">AERTAK</a>. Found a problem or have an idea? Use the
+    Feedback button at the top of Studio, or <a href="https://github.com/MiroRavaProj/Aertak-Reality-Studio/issues">open an issue</a>.</p>
+  <p class="credits">Built on PERF-GS by Electronic Arts, Keystone, COLMAP, 3D Gaussian Splatting by Inria GRAPHDECO, Slang and
+    OpenStreetMap. Map data © OpenStreetMap contributors.</p>
+</footer>
+
+<script src="/assets/site.js?v=2" defer></script>
+</body>
+</html>

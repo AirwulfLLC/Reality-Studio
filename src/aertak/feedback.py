@@ -17,7 +17,7 @@ from pathlib import Path
 
 from aertak import __version__, config, crash
 
-URL = os.environ.get("AERTAK_FEEDBACK_URL", "https://aertak.com/api/feedback.php")
+URL = os.environ.get("AERTAK_FEEDBACK_URL", "https://studio.aertak.com/api/feedback.php")
 LOGS = 3  # newest session logs sent
 LOG_BYTES = 2 * 1024 * 1024  # of each log, its end
 MAX_ZIP = 8 * 1024 * 1024  # what the site takes

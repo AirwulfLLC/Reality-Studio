@@ -565,7 +565,7 @@ def make_app(service, local: bool) -> FastAPI:
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         except OSError as error:
-            raise HTTPException(502, f"aertak.com could not be reached: {error}") from None
+            raise HTTPException(502, f"studio.aertak.com could not be reached: {error}") from None
 
     @api.get("/settings")
     def get_settings():

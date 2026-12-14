@@ -1,0 +1,36 @@
+# studio.aertak.com. Served from aertak.com's public_html/studio, so this replaces that site's rules here.
+Options -Indexes
+DirectoryIndex index.html
+AddDefaultCharset UTF-8
+ErrorDocument 404 /404.html
+AddType video/mp4 .mp4
+AddType video/webm .webm
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+# Always HTTPS, and always this host (aertak.com/studio/... moves here).
+RewriteCond %{HTTPS} off
+RewriteCond %{HTTP:X-Forwarded-Proto} !https
+RewriteRule ^ https://studio.aertak.com%{REQUEST_URI} [L,R=301]
+RewriteCond %{HTTP_HOST} !^studio\.aertak\.com$ [NC]
+RewriteRule ^(.*)$ https://studio.aertak.com/$1 [L,R=301]
+# Private: kept feedback and dotfiles.
+RewriteRule ^data(/|$) - [F,L]
+RewriteRule (^|/)\.(?!well-known) - [F,L]
+</IfModule>
+
+<IfModule mod_expires.c>
+ExpiresActive On
+ExpiresByType text/css "access plus 1 week"
+ExpiresByType application/javascript "access plus 1 week"
+ExpiresByType font/woff2 "access plus 1 year"
+ExpiresByType image/webp "access plus 1 month"
+ExpiresByType image/jpeg "access plus 1 month"
+ExpiresByType video/mp4 "access plus 1 week"
+</IfModule>
+
+<IfModule mod_headers.c>
+Header always set X-Content-Type-Options "nosniff"
+Header always set Referrer-Policy "strict-origin-when-cross-origin"
+Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>
