@@ -4,7 +4,9 @@ from aertak import update
 RELEASE = {"tag_name": "v0.2.0", "html_url": "https://example.invalid/r",
            "assets": [{"name": "notes.txt", "browser_download_url": "x", "size": 1},
                       {"name": "Aertak-Reality-Studio-Setup-0.2.0.exe", "browser_download_url": "https://example.invalid/s",
-                       "size": 123, "digest": "sha256:ABC"}]}
+                       "size": 123, "digest": "sha256:ABC"},
+                      {"name": "Aertak-Reality-Studio-Update-0.2.0-r0123abcd45.exe",
+                       "browser_download_url": "https://example.invalid/u", "size": 7, "digest": "sha256:DEF"}]}
 
 
 def test_versions_compare_as_numbers():
@@ -17,7 +19,9 @@ def test_versions_compare_as_numbers():
 def test_release_finds_the_installer():
     found = update.release(RELEASE)
     assert found == {"version": "0.2.0", "page": "https://example.invalid/r", "installer": "https://example.invalid/s",
-                     "size": 123, "sha256": "ABC"}
+                     "size": 123, "sha256": "ABC",
+                     "code": {"installer": "https://example.invalid/u", "size": 7, "sha256": "DEF",
+                              "runtime": "0123abcd45"}}
     bare = update.release({"tag_name": "v0.2.0", "assets": []})
     assert bare["installer"] is None and bare["sha256"] is None and bare["page"] == update.PAGE
 
@@ -47,3 +51,14 @@ def test_offline_is_quiet_unless_asked(tmp_path, monkeypatch):
         pass
     else:
         raise AssertionError("expected the error")
+
+
+def test_only_the_code_when_the_runtime_is_the_same(monkeypatch):
+    found = update.release(RELEASE)
+    monkeypatch.setattr(update, "runtime_id", lambda: "0123abcd45")
+    small = update.pick(found)
+    assert small["small"] and small["installer"] == "https://example.invalid/u" and small["sha256"] == "DEF"
+    for other in ("ffffffffff", None):
+        monkeypatch.setattr(update, "runtime_id", lambda other=other: other)
+        full = update.pick(found)
+        assert not full["small"] and full["installer"] == "https://example.invalid/s" and full["size"] == 123

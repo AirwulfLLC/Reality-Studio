@@ -45,12 +45,38 @@ def installed() -> bool:
     return (ROOT / "Uninstall.exe").is_file()
 
 
+def runtime_id() -> str | None:
+    """The installed runtime's ID, written by installer/build.py."""
+    try:
+        return (ROOT / "runtime" / "id.txt").read_text(encoding="ascii").strip()
+    except OSError:
+        return None
+
+
+def _asset(asset: dict | None) -> dict:
+    if asset is None:
+        return {"installer": None, "size": None, "sha256": None}
+    return {"installer": asset["browser_download_url"], "size": asset["size"],
+            "sha256": (asset.get("digest") or "").removeprefix("sha256:") or None}
+
+
 def release(data: dict) -> dict:
-    """The parts of a GitHub release that matter here."""
-    setup = next((a for a in data.get("assets", []) if a["name"].lower().endswith(".exe")), None)
-    return {"version": data["tag_name"].lstrip("vV"), "page": data.get("html_url") or PAGE,
-            "installer": setup and setup["browser_download_url"], "size": setup and setup["size"],
-            "sha256": setup and (setup.get("digest") or "").removeprefix("sha256:") or None}
+    """The parts of a GitHub release that matter here: the full installer and the code-only update."""
+    assets = data.get("assets", [])
+    setup = next((a for a in assets if re.search(r"-Setup-[^/]*\.exe$", a["name"])), None)
+    code = next((a for a in assets if re.search(r"-Update-[^/]*-r[0-9a-f]+\.exe$", a["name"])), None)
+    found = {"version": data["tag_name"].lstrip("vV"), "page": data.get("html_url") or PAGE, **_asset(setup)}
+    if code:
+        found["code"] = {**_asset(code), "runtime": re.search(r"-r([0-9a-f]+)\.exe$", code["name"]).group(1)}
+    return found
+
+
+def pick(found: dict) -> dict:
+    """The download for this copy: only the code when its runtime is still the one the release uses."""
+    code = found.get("code")
+    if code and code["installer"] and code["runtime"] == runtime_id():
+        return {**found, **code, "small": True}
+    return {**found, "small": False}
 
 
 def latest(timeout: float = 6.0) -> dict:
@@ -73,7 +99,7 @@ def check(force: bool = False, quiet: bool = True) -> dict | None:
             raise
         config.HOME.mkdir(parents=True, exist_ok=True)
         config.write_json(cache, found)
-    return found if newer(found["version"]) else None
+    return pick(found) if newer(found["version"]) else None
 
 
 def download(found: dict, progress=None) -> Path:
@@ -167,7 +193,8 @@ class Window:
             self._button("Close", self.raised, self.root.destroy)
             return
         self.found = found
-        self.words.configure(text=f"Version {found['version']} is available. You have {__version__}.\n\n"
+        size = f" ({found['size'] / 1e6:.0f} MB)" if found.get("size") else ""
+        self.words.configure(text=f"Version {found['version']} is available{size}. You have {__version__}.\n\n"
                                   "Your projects and settings are kept.")
         if installed() and found.get("installer"):
             self._button("Update now", self.blue, self.start)

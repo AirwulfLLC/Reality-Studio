@@ -5,6 +5,9 @@
 //   Setup.exe /S [/D=dir] [/PROJECTS=dir]  no window
 //   Uninstall.exe          the same program without the zip: removes the app (/S: no questions)
 //
+// An update with only the app's code carries needs-runtime.txt instead of runtime\: it installs only
+// over a copy whose runtime\id.txt matches, and leaves that runtime in place.
+//
 // Per-user, no admin rights: %LOCALAPPDATA%\Programs\Aertak Reality Studio by default.
 using System;
 using System.Collections.Generic;
@@ -190,6 +193,17 @@ static class Setup
             {
                 total += e.Length;
                 tops.Add(e.FullName.Split('/')[0]);
+            }
+            ZipArchiveEntry needs = zip.GetEntry("needs-runtime.txt");
+            if (needs != null)
+            {
+                string want, have = null;
+                using (StreamReader read = new StreamReader(needs.Open())) want = read.ReadToEnd().Trim();
+                string id = Path.Combine(dir, @"runtime\id.txt");
+                if (File.Exists(id)) have = File.ReadAllText(id).Trim();
+                if (have != want)
+                    throw new IOException("This update needs the full installer, Aertak-Reality-Studio-Setup, " +
+                                          "from the releases page: " + Site + "/releases/latest");
             }
             long free = new DriveInfo(Path.GetPathRoot(dir)).AvailableFreeSpace;
             if (free < total + (200L << 20))

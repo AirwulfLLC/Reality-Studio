@@ -4,9 +4,9 @@
 # install needs nothing outside it. D3D12's Agility SDK, which ships with SlangPy, only loads when
 # python.exe is on the same drive as the SDK: a venv runs the base Python, often on another drive.
 #
-#   powershell -ExecutionPolicy Bypass -File install.ps1 [-Dev]
+#   powershell -ExecutionPolicy Bypass -File install.ps1 [-Dev] [-Constraints installer\requirements.lock]
 
-param([switch]$Dev)
+param([switch]$Dev, [string]$Constraints)
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $runtime = Join-Path $root "runtime\python"
@@ -15,7 +15,7 @@ $version = "3.11.9"
 
 function Find-Python {
     # An installed CPython 3.11, to copy: it needs no download.
-    foreach ($candidate in @(@("py", "-3.11"), @("python"))) {
+    foreach ($candidate in @(@("python"), @("py", "-3.11"))) {
         try {
             $exe = $candidate[0]; $rest = if ($candidate.Count -gt 1) { $candidate[1..($candidate.Count - 1)] } else { @() }
             $prefix = & $exe @rest -c "import sys; print(sys.base_prefix if sys.version_info[:2] == (3, 11) else '')" 2>$null
@@ -49,6 +49,7 @@ if (-not (Test-Path $python)) {
 
 & $python -m pip install --upgrade pip
 $target = if ($Dev) { "$root[dev]" } else { $root }
-& $python -m pip install -e $target
+$pinned = if ($Constraints) { @("-c", $Constraints) } else { @() }
+& $python -m pip install @pinned -e $target
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 & $python -c "import slangpy; print('Aertak is installed:', slangpy.__version__)"

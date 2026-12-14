@@ -1,0 +1,68 @@
+# Builds the Windows installers and publishes them as a GitHub release.
+# Push a tag v<version> matching src/aertak/__init__.py; "Run workflow" builds without publishing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # The runtime ID covers the Python version: keep it pinned so updates stay code-only.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.9"
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Select-String src/aertak/__init__.py '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$v") {
+            throw "The tag is ${{ github.ref_name }} but the version is $v"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Runtime, with the pinned packages
+        shell: pwsh
+        run: .\install.ps1 -Constraints installer\requirements.lock
+
+      - name: Checks
+        shell: pwsh
+        run: |
+          runtime\python\python.exe -m pip install ruff pytest
+          runtime\python\python.exe -m ruff check src tests installer
+          runtime\python\python.exe -m pytest -q -p no:cacheprovider tests/test_update.py tests/test_cli_defaults.py
+
+      - name: Installers
+        shell: pwsh
+        run: runtime\python\python.exe installer\build.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers
+          path: dist/Aertak-Reality-Studio-*.exe
+          retention-days: 14
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          **New install:** download ``Aertak-Reality-Studio-Setup-${{ steps.version.outputs.version }}.exe`` and run it. No admin rights needed. Windows may warn about an unknown publisher: choose **More info > Run anyway**.
+
+          **Already installed:** the program offers the update itself. When only the program's code changed, it downloads the small ``Update`` file instead of the full installer.
+          "@
+          gh release create "${{ github.ref_name }}" (Get-ChildItem dist\Aertak-Reality-Studio-*.exe).FullName `
+            --title "Aertak Reality Studio ${{ steps.version.outputs.version }}" --notes $notes --generate-notes --verify-tag

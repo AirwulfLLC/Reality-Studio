@@ -1,6 +1,11 @@
-"""Build the Windows installer: dist/Aertak-Reality-Studio-Setup-<version>.exe.
+"""Build the Windows installers in dist/:
 
-    runtime\\python\\python.exe installer\\build.py
+    Aertak-Reality-Studio-Setup-<version>.exe              everything, for a new install
+    Aertak-Reality-Studio-Update-<version>-r<runtime>.exe  the app's code only, for a copy whose
+                                                           runtime\\python has that runtime ID
+
+    runtime\\python\\python.exe installer\\build.py            build both
+    runtime\\python\\python.exe installer\\build.py --lock     write requirements.lock from this runtime
 
 Needs the installed runtime (install.bat) and Windows' own .NET Framework compiler; nothing to download.
 The installer is a small C# program (Setup.cs) with the app appended to it as a zip: the committed
@@ -28,6 +33,8 @@ RUNTIME = ROOT / "runtime" / "python"
 DIST = ROOT / "dist"
 CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / r"Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 MAGIC = b"AERTAK-PAYLOAD-1"
+LOCK = HERE / "requirements.lock"
+RUNTIME_FORMAT = 1  # raise when the staged runtime changes in a way the package list does not show
 # Committed files the installed app does not run from.
 LEFT_OUT = ("tests/", "scripts/", "installer/", "docs/images/", ".github/", ".claude/", ".gitignore",
             "MANIFEST.in", "setup.py", "install.bat", "install.ps1")
@@ -99,6 +106,16 @@ def stage_runtime(stage: Path) -> None:
     (out / "aertak.pth").write_text("../../../../src\n", encoding="utf-8")
 
 
+def pinned() -> list[str]:
+    return sorted(f"{md.distribution(n).metadata['Name']}=={md.distribution(n).version}" for n in needed())
+
+
+def runtime_id() -> str:
+    """Changes only when the bundled Python or a package in it changes."""
+    what = "\n".join([f"format {RUNTIME_FORMAT}", f"python {sys.version.split()[0]}", *PYTHON_LEFT_OUT, *pinned()])
+    return hashlib.sha256(what.encode()).hexdigest()[:10]
+
+
 def stage(at: Path) -> None:
     if at.exists():
         shutil.rmtree(at)
@@ -107,6 +124,7 @@ def stage(at: Path) -> None:
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, copy)
     stage_runtime(at)
+    (at / "runtime" / "id.txt").write_text(runtime_id(), encoding="ascii")
     # Unchecked: the zip does not keep file times exactly, and an update replaces whole folders.
     compileall.compile_dir(str(at), quiet=1, workers=0, rx=re.compile(r"[\\/](test|tests)[\\/]"),
                            invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
@@ -145,42 +163,58 @@ def compile_cs(source: Path, out: Path, ico: Path, defines: dict[str, str] | Non
                     str(work)], check=True)
 
 
-def pack(folder: Path, out: Path) -> None:
+def pack(folder: Path, out: Path, code_only: bool = False) -> None:
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=7) as z:
         for path in sorted(folder.rglob("*")):
-            if path.is_file():
-                z.write(path, path.relative_to(folder).as_posix())
+            name = path.relative_to(folder).as_posix()
+            if path.is_file() and not (code_only and name.startswith("runtime/")):
+                z.write(path, name)
+        if code_only:
+            # Setup.cs refuses it unless the installed runtime/id.txt matches.
+            z.writestr("needs-runtime.txt", (folder / "runtime" / "id.txt").read_text(encoding="ascii"))
+
+
+def installer(stub: bytes, payload: Path, out: Path) -> None:
+    with open(out, "wb") as f:
+        f.write(stub)
+        with open(payload, "rb") as z:
+            shutil.copyfileobj(z, f, 1 << 24)
+        f.write(struct.pack("<q", len(stub)) + MAGIC)
+    digest = hashlib.sha256(out.read_bytes()).hexdigest()
+    print(f"{out.name}: {out.stat().st_size / 1e6:.1f} MB, sha256 {digest}")
 
 
 def main() -> None:
     if not RUNTIME.is_dir():
         sys.exit("Run install.bat first: the installer bundles runtime\\python.")
+    if "--lock" in sys.argv:
+        LOCK.write_text("# The runtime's packages, pinned: installer/build.py --lock\n" + "\n".join(pinned()) + "\n",
+                        encoding="utf-8")
+        print(f"wrote {LOCK}")
+        return
     if not CSC.is_file():
         sys.exit(f"Windows' C# compiler is missing: {CSC}")
     t0 = time.perf_counter()
     v = version()
     DIST.mkdir(exist_ok=True)
+    for old in DIST.glob("Aertak-Reality-Studio-*.exe"):
+        old.unlink()
     app = DIST / "stage"
     stage(app)
+    rid = (app / "runtime" / "id.txt").read_text(encoding="ascii")
     ico = DIST / "build" / "aertak.ico"
     ico.parent.mkdir(parents=True, exist_ok=True)
     icon(ico)
     compile_cs(HERE / "Launcher.cs", app / "Aertak Reality Studio.exe", ico)
-    payload = DIST / "build" / "app.zip"
-    pack(app, payload)
     stub = DIST / "build" / "Setup.exe"
     compile_cs(HERE / "Setup.cs", stub, ico, {"@VERSION@": v})
-    setup = DIST / f"Aertak-Reality-Studio-Setup-{v}.exe"
     head = stub.read_bytes()
-    with open(setup, "wb") as out:
-        out.write(head)
-        with open(payload, "rb") as z:
-            shutil.copyfileobj(z, out, 1 << 24)
-        out.write(struct.pack("<q", len(head)) + MAGIC)
-    digest = hashlib.sha256(setup.read_bytes()).hexdigest()
+    for code_only, name in ((False, f"Setup-{v}"), (True, f"Update-{v}-r{rid}")):
+        payload = DIST / "build" / ("code.zip" if code_only else "app.zip")
+        pack(app, payload, code_only)
+        installer(head, payload, DIST / f"Aertak-Reality-Studio-{name}.exe")
     unpacked = sum(p.stat().st_size for p in app.rglob("*") if p.is_file())
-    print(f"{setup}\n  {setup.stat().st_size / 1e6:.0f} MB ({unpacked / 1e6:.0f} MB installed), "
-          f"sha256 {digest}, {time.perf_counter() - t0:.0f} s")
+    print(f"runtime {rid}, {unpacked / 1e6:.0f} MB installed, {time.perf_counter() - t0:.0f} s")
 
 
 if __name__ == "__main__":
