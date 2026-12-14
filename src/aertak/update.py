@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -104,7 +105,7 @@ def check(force: bool = False, quiet: bool = True) -> dict | None:
 
 def download(found: dict, progress=None) -> Path:
     """The installer, checked against the release's SHA-256 when GitHub gives one."""
-    target = Path(tempfile.gettempdir()) / f"Aertak-Reality-Studio-Setup-{found['version']}.exe"
+    target = Path(tempfile.gettempdir()) / Path(urllib.parse.urlparse(found["installer"]).path).name
     part = target.with_suffix(".part")
     digest = hashlib.sha256()
     ask = urllib.request.Request(found["installer"], headers={"User-Agent": "Aertak-Reality-Studio"})
