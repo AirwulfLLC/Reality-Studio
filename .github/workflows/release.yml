@@ -15,10 +15,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # The runtime ID covers the Python version: keep it pinned so updates stay code-only.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11.9"
 
@@ -26,7 +26,7 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          $v = (Select-String src/aertak/__init__.py '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          $v = (Select-String -Path src/aertak/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
           if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$v") {
             throw "The tag is ${{ github.ref_name }} but the version is $v"
           }
@@ -47,7 +47,7 @@ jobs:
         shell: pwsh
         run: runtime\python\python.exe installer\build.py
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: installers
           path: dist/Aertak-Reality-Studio-*.exe
