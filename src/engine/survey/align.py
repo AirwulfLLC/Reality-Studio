@@ -33,6 +33,7 @@ class Fit:
     degenerate: bool
     inliers: np.ndarray | None = None
     tolerance: float = 0.0
+    local: bool = False  # levelled only: no GPS
 
     @property
     def trusted(self) -> bool:
@@ -44,6 +45,8 @@ class Fit:
         return self.scale * np.asarray(x) @ self.rotation.T + self.shift
 
     def summary(self) -> str:
+        if self.local:
+            return f"no GPS: levelled from the cameras, scale {self.scale:.4g}, no coordinate system"
         a = f", neighbours {self.anchor_rms:.2f} m ({self.anchors} shared photos)" \
             if self.anchor_rms is not None else ""
         return (f"scale {self.scale:.4g}, GPS residual {self.gps_rms:.2f} m over {self.used} photos"
@@ -78,6 +81,54 @@ def reconstruction_up(rotations: np.ndarray) -> np.ndarray:
     if up @ z_axes.mean(axis=0) > 0:
         up = -up
     return up / np.linalg.norm(up)
+
+
+def level(centres: np.ndarray, rotations: np.ndarray, spacing: float | None = None,
+          ground: np.ndarray | None = None) -> Fit:
+    """For photos without GPS: turn the reconstruction's up to +z, scale it so neighbouring photos
+    are ``spacing`` apart (else keep the scale), the photos centred on x, y = 0 and the ground
+    (median of ``ground`` points, else the photos) at z = 0."""
+    centres = np.asarray(centres, dtype=np.float64)
+    rotations = np.asarray(rotations, dtype=np.float64)
+    # Up is perpendicular to every (level) camera x axis; with one heading, also to the (level) line
+    # the photos were taken along. Upright photos have their image's down (y) and view (z) axes
+    # pointing down, from a drone or from the hand: that picks the side, or the direction when
+    # nothing else does.
+    down = (rotations[:, 1, :] + rotations[:, 2, :]).mean(axis=0)
+    _, sv, vt = np.linalg.svd(rotations[:, 0, :], full_matrices=True)
+    up = vt[-1]
+    if len(sv) < 2 or sv[1] < 0.1 * sv[0]:
+        spread = centres - centres.mean(axis=0)
+        line = np.linalg.svd(spread, full_matrices=False)[2][0] if len(centres) > 1 else vt[0]
+        across = np.cross(vt[0], line)
+        if np.linalg.norm(across) > 0.3:
+            up = across / np.linalg.norm(across)
+        else:
+            plane = vt[1:]
+            up = -(plane.T @ (plane @ down))
+            up = up / np.linalg.norm(up) if np.linalg.norm(up) > 1e-9 else vt[-1]
+    if up @ down > 0:
+        up = -up
+    axis = np.cross(up, [0.0, 0.0, 1.0])
+    sin, cos = float(np.linalg.norm(axis)), float(up[2])
+    if sin < 1e-9:
+        r = np.eye(3) if cos > 0 else np.diag([1.0, -1.0, -1.0])
+    else:
+        k = axis / sin
+        kx = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+        r = np.eye(3) + sin * kx + (1 - cos) * kx @ kx
+    s = 1.0
+    if spacing and len(centres) > 1:
+        from scipy.spatial import cKDTree
+        d, _ = cKDTree(centres).query(centres, k=2)
+        near = float(np.median(d[:, 1]))
+        s = spacing / near if near > 1e-12 else 1.0
+    moved = s * centres @ r.T
+    base = s * np.asarray(ground, dtype=np.float64) @ r.T if ground is not None and len(ground) else moved
+    t = -np.array([moved[:, 0].mean(), moved[:, 1].mean(), float(np.median(base[:, 2]))])
+    n = len(centres)
+    return Fit(scale=s, rotation=r, shift=t, gps_rms=0.0, anchor_rms=None, used=n, anchors=0, degenerate=False,
+               inliers=np.ones(n, dtype=bool), tolerance=float("inf"), local=True)
 
 
 VERTICAL = np.array([1.0, 1.0, 1.0 / 3.0])

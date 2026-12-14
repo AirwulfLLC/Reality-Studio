@@ -89,3 +89,12 @@ assert default_cache_dir() == Path.cwd() / '.stbn'
     result = subprocess.run([sys.executable, "-I", "-c", check, str(site)],
                             cwd=tmp_path, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_changelog_has_this_version():
+    """The release page takes this version's section of CHANGELOG.md (release.yml)."""
+    import re
+
+    from aertak import __version__
+    log = (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert re.search(rf"(?m)^## {re.escape(__version__)}\s*$", log)

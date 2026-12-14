@@ -17,6 +17,7 @@ import contextlib
 import math
 import os
 import queue
+import sys
 import threading
 import time
 from collections.abc import Sequence
@@ -71,10 +72,41 @@ _CameraRig = CameraRig
 
 TRAINING_SCENE_FPS = 30.0
 TRAINING_UI_FPS = 30.0
+IDLE_AFTER_S = 2.0  # no input, no motion and nothing training for this long: draw at IDLE_FPS
+IDLE_FPS = 5.0
 RENDER_ALLOC_STEP = 128
 ADAPTIVE_MIN = 0.35
 PIVOT_FADE_S = 0.6
 DOUBLE_CLICK_S = 0.35
+
+
+def _set_window_icon(path) -> None:
+    """Give this process's windows the icon at ``path`` (title bar and taskbar), on Windows."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.LoadImageW.restype = wintypes.HANDLE
+    user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, ctypes.c_uint, ctypes.c_int,
+                                  ctypes.c_int, ctypes.c_uint]
+    user32.SendMessageW.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM]
+    load = lambda size: user32.LoadImageW(None, str(path), 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+    big, small = load(user32.GetSystemMetrics(11)), load(user32.GetSystemMetrics(49))
+    if not big:
+        return
+    me = ctypes.windll.kernel32.GetCurrentProcessId()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == me:
+            user32.SendMessageW(hwnd, 0x80, 1, big)            # WM_SETICON, ICON_BIG
+            user32.SendMessageW(hwnd, 0x80, 0, small or big)   # ICON_SMALL
+        return True
+
+    user32.EnumWindows(each, 0)
 
 
 def _copy_splats(encoder, src, dst, count: int, capacity: int) -> None:
@@ -1292,8 +1324,11 @@ class Viewer:
 
 
     def _run_inner(self):
+        extension = getattr(self, "extension", None)
         window = spy.Window(width=self.width, height=self.height,
-                            title=getattr(getattr(self, "extension", None), "title", "PERF-GS"))
+                            title=getattr(extension, "title", "PERF-GS"))
+        if getattr(extension, "icon", None):
+            _set_window_icon(extension.icon)
 
         surface = self.device.create_surface(window)
         present_format = _linear_present_format(surface)
@@ -1348,7 +1383,10 @@ class Viewer:
                 except Exception:  # noqa: BLE001 - cosmetic
                     pass
 
+        last_input = [time.perf_counter()]
+
         def on_key(event):
+            last_input[0] = time.perf_counter()
             if ui is not None:
                 ui.handle_keyboard(event)
                 typing = ui.wants_keyboard
@@ -1375,6 +1413,7 @@ class Viewer:
                 print(f"[Viewer] depth pick failed: {error}")
 
         def on_mouse(event):
+            last_input[0] = time.perf_counter()
             x, y = float(event.pos[0]), float(event.pos[1])
             if event.is_scroll():
                 x, y = mouse["hover"]
@@ -1653,6 +1692,7 @@ class Viewer:
                 render_lock.release()
 
         def on_resize(w, h):
+            last_input[0] = time.perf_counter()
             if self._suspend.is_set():
                 return
             try:
@@ -1770,6 +1810,17 @@ class Viewer:
                 interval = self._training_frame_interval()
                 if interval:
                     interval = interval if self._camera_moving else max(interval, 1.0 / TRAINING_UI_FPS)
+                idle = (not self._camera_moving and not self._training_active and not keys.held
+                        and not self._scene_dirty.is_set() and now - last_input[0] > IDLE_AFTER_S)
+                if idle:
+                    # Nothing changes on screen: draw a few frames a second, and wake at once on input.
+                    seen = last_input[0]
+                    until = now + 1.0 / IDLE_FPS
+                    while (time.perf_counter() < until and last_input[0] == seen
+                           and not self._stop_event.is_set() and not window.should_close()):
+                        self._stop_event.wait(0.01)
+                        window.process_events()
+                    continue
                 remaining = interval - (time.perf_counter() - now)
                 if remaining > 0:
                     self._stop_event.wait(remaining)

@@ -21,8 +21,17 @@ class SiteFrame:
     origin: tuple[float, float, float]
 
     @property
+    def local(self) -> bool:
+        """Photos without GPS: a frame of their own, level but in no coordinate system."""
+        return self.zone == 0
+
+    @property
     def crs(self) -> str:
-        return utm_code(self.zone, self.south)
+        return "local" if self.local else utm_code(self.zone, self.south)
+
+    @classmethod
+    def unplaced(cls) -> SiteFrame:
+        return cls(0, False, (0.0, 0.0, 0.0))
 
     @classmethod
     def around(cls, lat: float, lon: float, alt: float) -> SiteFrame:
@@ -37,6 +46,8 @@ class SiteFrame:
         return (e - ox, n - oy, alt - oz)
 
     def to_lonlat(self, x: float, y: float) -> tuple[float, float]:
+        if self.local:
+            raise ValueError("these photos have no GPS: the model is in no coordinate system")
         return utm_to_wgs84(x + self.origin[0], y + self.origin[1], self.zone, self.south)
 
     def to_json(self) -> dict:

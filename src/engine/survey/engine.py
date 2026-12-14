@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""The survey engine: geotagged photos to one georeferenced, undistorted COLMAP scene.
+"""The survey engine: photos to one undistorted COLMAP scene, georeferenced when they are geotagged.
 
 All photos are aligned together in one pass: working copies at the feature size, SIFT features
 and matching of the pairs chosen from the photos' GPS look points (:mod:`engine.survey.pairs`)
@@ -9,7 +9,8 @@ adjustment from the photos' own poses (:mod:`engine.survey.aligner`), or from po
 matches alone (:mod:`engine.sfm.mapper`) where the photos lack them. Undistortion is
 :mod:`engine.sfm.undistort`. The GPU work is Slang on Vulkan or D3D12. When the photos
 cover separate sites there is one model per site; each is placed in the site frame
-by its GPS (:mod:`engine.survey.align`) and they are merged into one scene."""
+by its GPS (:mod:`engine.survey.align`) and they are merged into one scene. Photos without GPS
+are aligned from the matches alone and levelled, in a frame with no coordinate system."""
 from __future__ import annotations
 
 import json
@@ -46,6 +47,8 @@ def aligner_of(name: str) -> str:
 STAGES = ("reading photos", "preparing photos", "features", "matching", "mapping",
           "refining", "placing", "undistorting", "tiling")
 MIN_MODEL = 8
+MIN_LOCATED = 3  # fewer photos with GPS: all are aligned without it
+LOCAL_SPACING = 5.0  # photos without GPS: their median spacing, in the frame's units
 
 
 @dataclass
@@ -152,13 +155,13 @@ class SurveyEngine(threading.Thread):
         self._step("reading photos", self._read)
         names = self.photos.kept
         if len(names) < 3:
-            raise RuntimeError(f"only {len(names)} usable geotagged photos")
+            raise RuntimeError(f"only {len(names)} usable photos")
         self._step("preparing photos", lambda: self._shrink(names))
         found = Correspondences(gpu, self.database, self.images, progress=self._counted,
                                 stopped=self._cancel.is_set)
         self._step("features", lambda: found.extract(
             {n: self.photos.photos[n].camera for n in names},
-            {n: (self.photos.photos[n].lat, self.photos.photos[n].lon, self.photos.photos[n].alt) for n in names}))
+            {n: (p.lat, p.lon, p.alt) for n in names if (p := self.photos.photos[n]).located}))
         missing = found.missing(names)
         if missing:
             self.log(f"{len(missing):,} of {len(names):,} photos gave no features "
@@ -171,7 +174,11 @@ class SurveyEngine(threading.Thread):
         found.close()
         sparse = self.work / "sparse"
         shutil.rmtree(sparse, ignore_errors=True)
-        models = self._align_gps(names, sparse) if self.aligner == "gps" else None
+        if self.frame.local:
+            self.aligner = "global"
+            models = self._align_local(names, sparse)
+        else:
+            models = self._align_gps(names, sparse) if self.aligner == "gps" else None
         if models is None:
             self.aligner = "global"
             models = self._align_global(names, sparse)
@@ -188,21 +195,30 @@ class SurveyEngine(threading.Thread):
         jobs = [(p, root, label) for root, label in labelled(self.roots)
                 for p in list_photos(root, self.opts.exclude)]
         with ThreadPoolExecutor(16) as pool:
-            photos = list(pool.map(lambda j: read_photo(*j), jobs))
-        good = [p for p in photos if p is not None]
+            photos = [p for p in pool.map(lambda j: read_photo(*j, need_gps=False), jobs) if p is not None]
+        if not photos:
+            raise RuntimeError("no photos could be read in " + ", ".join(map(str, self.roots)))
+        good = [p for p in photos if p.located]
+        if len(good) < MIN_LOCATED:
+            # Too few photos know where they were: align them all from the matches, in a frame of
+            # their own (level, but in no coordinate system).
+            good = photos
+            self.frame = SiteFrame.unplaced()
+            for p in good:
+                p.xyz = (0.0, 0.0, 0.0)
+        else:
+            first = min(good, key=lambda p: (p.stream, p.order))
+            self.frame = SiteFrame.around(first.lat, first.lon, first.alt)
+            for p in good:
+                p.xyz = self.frame.to_site(p.lat, p.lon, p.alt)
         self.photo_count, self.unusable = len(jobs), len(jobs) - len(good)
-        if not good:
-            raise RuntimeError("no geotagged photos in " + ", ".join(map(str, self.roots)))
-        first = min(good, key=lambda p: (p.stream, p.order))
-        self.frame = SiteFrame.around(first.lat, first.lon, first.alt)
-        for p in good:
-            p.xyz = self.frame.to_site(p.lat, p.lon, p.alt)
         self.photos.add(good)
         self.log(f"{len(jobs):,} photos" + (f" in {len(self.roots)} folders" if len(self.roots) > 1 else "")
                  + f", {len(self.photos.kept):,} used"
                  + (f" ({self.photos.skipped:,} video frames thinned)" if self.photos.skipped else "")
-                 + (f", {self.unusable} without GPS" if self.unusable else "")
-                 + f"; site frame {self.frame.crs}, origin {self.frame.origin}")
+                 + (f", {self.unusable} without GPS or unreadable" if self.unusable else "")
+                 + ("; no GPS: aligned from the matches alone, in no coordinate system" if self.frame.local
+                    else f"; site frame {self.frame.crs}, origin {self.frame.origin}"))
 
     def _shrink(self, names: list[str]) -> None:
         """Working copies at the feature size (see :mod:`engine.survey.shrink`); features and
@@ -248,6 +264,16 @@ class SurveyEngine(threading.Thread):
         self._step("refining", lambda: self.adjuster.refine(got, rots, centres, looks, sparse))
         return self._step("placing", lambda: self._place(sparse))
 
+    def _align_local(self, names: list[str], sparse: Path):
+        """Photos without GPS: poses from the matches alone, levelled, at a drone-like scale."""
+        got, rots, centres = self._step("mapping", lambda: self.adjuster.start_from_matches(names, None))
+        fit = A.level(centres, rots, LOCAL_SPACING)
+        centres = fit.apply(centres)
+        rots = rots @ fit.rotation.T
+        looks = centres[:, :2]
+        self._step("refining", lambda: self.adjuster.refine(got, rots, centres, looks, sparse))
+        return self._step("placing", lambda: self._place(sparse))
+
     def _place(self, sparse: Path) -> list[tuple[Path, A.Fit]]:
         """Every sub-model the mapper returned that agrees with its GPS, with its placement."""
         placed = []
@@ -255,6 +281,13 @@ class SurveyEngine(threading.Thread):
         for d in dirs:
             model = io.read_model(d)
             if len(model.names) < MIN_MODEL:
+                continue
+            if self.frame.local:
+                fit = A.level(model.centres, model.rotations, ground=model.points)
+                self.sites.append({"label": f"site {len(self.sites) + 1}", "photos": len(model.names),
+                                   "fit": fit.summary(), "used": fit.used})
+                placed.append((d, fit))
+                self._add_placed(model, fit)
                 continue
             gps = np.array([self.photos.photos[n].xyz for n in model.names])
             fit = A.fit(model.centres, model.rotations, gps)
@@ -266,16 +299,24 @@ class SurveyEngine(threading.Thread):
             self.sites.append({"label": label, "photos": len(model.names), "fit": fit.summary(),
                                "used": fit.used})
             placed.append((d, fit))
-            moved = io.transformed(io.subset(model, fit.inliers), fit.scale, fit.rotation, fit.shift)
-            self.dirs = np.vstack([self.dirs, moved.rotations[:, 2, :]])
-            self.site_of = np.r_[self.site_of, np.full(len(moved.names), len(self.sites) - 1)]
-            self.eyes = np.vstack([self.eyes, moved.centres])
-            self.placed_names += moved.names
-            self.on_change()
-            self.log(f"{label}: {int(fit.inliers.sum())} photos placed; {fit.summary()}")
+            self._add_placed(model, fit)
         if not placed:
             raise RuntimeError("the alignment does not agree with the photos' GPS")
         return placed
+
+    def _add_placed(self, model, fit: A.Fit) -> None:
+        moved = io.transformed(io.subset(model, fit.inliers), fit.scale, fit.rotation, fit.shift)
+        self.dirs = np.vstack([self.dirs, moved.rotations[:, 2, :]])
+        self.site_of = np.r_[self.site_of, np.full(len(moved.names), len(self.sites) - 1)]
+        self.eyes = np.vstack([self.eyes, moved.centres])
+        self.placed_names += moved.names
+        if self.frame.local:
+            ground = float(np.median(moved.points[:, 2])) if len(moved.points) else 0.0
+            for name, eye, look in zip(moved.names, moved.centres, moved.rotations[:, 2, :]):
+                down = min(look[2], -0.2)  # where the optical axis meets the ground; near-level looks are capped
+                self.photos.look[name] = eye[:2] + look[:2] * (ground - eye[2]) / down
+        self.on_change()
+        self.log(f"{self.sites[-1]['label']}: {int(fit.inliers.sum())} photos placed; {fit.summary()}")
 
     def _undistort(self, models: list[tuple[Path, A.Fit]]) -> None:
         """One undistorted scene from all placed sub-models, in the site frame."""

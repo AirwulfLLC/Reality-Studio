@@ -143,7 +143,7 @@ class Views:
         from engine.frontend.geo import utm_to_wgs84
         report, out = read_report(project, alignment), {}
         frame = report.get("frame")
-        if frame:
+        if frame and frame.get("zone"):  # zone 0: photos without GPS, in no coordinate system
             e, n, z = frame["origin"]
             lon, lat = utm_to_wgs84(e, n, frame["zone"], frame["south"])
             out["origin"] = {"lon": lon, "lat": lat, "altitude": z, "epsg": frame["crs"], "easting": e,

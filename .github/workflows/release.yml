@@ -59,8 +59,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # This version's section of CHANGELOG.md, then how to install.
+          $log = Get-Content CHANGELOG.md -Raw -Encoding utf8
+          $m = [regex]::Match($log, "(?ms)^## ${{ steps.version.outputs.version }}\s*\r?\n(.*?)(?=^## |\z)")
+          if (-not $m.Success) { throw "CHANGELOG.md has no section for ${{ steps.version.outputs.version }}" }
+          $changes = $m.Groups[1].Value.Trim()
           $notes = @"
-          **New install:** download ``Aertak-Reality-Studio-Setup-${{ steps.version.outputs.version }}.exe`` and run it. No admin rights needed. Windows may warn about an unknown publisher: choose **More info > Run anyway**.
+          $changes
+
+          **New install:** download ``Aertak-Reality-Studio-Setup-${{ steps.version.outputs.version }}.exe`` and run it. It asks for admin rights and installs for all users. Windows may warn about an unknown publisher: choose **More info > Run anyway**.
 
           **Already installed:** the program offers the update itself. When only the program's code changed, it downloads the small ``Update`` file instead of the full installer.
           "@

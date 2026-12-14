@@ -140,7 +140,7 @@ def stage(at: Path) -> None:
 
 
 def icon(path: Path) -> None:
-    """The logo in white on the app's blue, as a Windows icon."""
+    """The logo in white on the app's blue, as a Windows icon (src/aertak/aertak.ico is made by this)."""
     from PIL import Image, ImageDraw
     big = 1024
     im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
@@ -209,9 +209,7 @@ def main() -> None:
     app = DIST / "stage"
     stage(app)
     rid = (app / "runtime" / "id.txt").read_text(encoding="ascii")
-    ico = DIST / "build" / "aertak.ico"
-    ico.parent.mkdir(parents=True, exist_ok=True)
-    icon(ico)
+    ico = ROOT / "src" / "aertak" / "aertak.ico"
     compile_cs(HERE / "Launcher.cs", app / "Aertak Reality Studio.exe", ico)
     stub = DIST / "build" / "Setup.exe"
     compile_cs(HERE / "Setup.cs", stub, ico, {"@VERSION@": v}, admin=True)

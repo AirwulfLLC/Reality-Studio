@@ -135,9 +135,25 @@ def _open_map(job: Job, rasters: list[dict]) -> None:
         maptiles.build(Path(raster["path"]), job.folder("model") / "levels", job.check)
 
 
+def _no_gps(job: Job, what: str) -> bool:
+    """Whether the photos had no GPS (the model is in no coordinate system); then the step is skipped."""
+    import json as J
+    try:
+        frame = J.loads((job.folder("alignment") / "survey.json").read_text(encoding="utf-8"))["frame"]
+    except (OSError, KeyError, ValueError):
+        return False
+    if frame.get("zone"):
+        return False
+    job.log(f"skipped: the photos have no GPS, so the model is in no coordinate system and has no {what}")
+    job.result(skipped="no GPS")
+    return True
+
+
 def ortho(job: Job) -> None:
     """The orthophoto of a model."""
     from PIL import Image
+    if _no_gps(job, "orthophoto"):
+        return
 
     from engine.frontend.viewer import exports as X
     from engine.survey import products as P
@@ -180,6 +196,8 @@ def ortho(job: Job) -> None:
 
 def surface(job: Job) -> None:
     """The surface model (DSM) of a model."""
+    if _no_gps(job, "surface model"):
+        return
     from engine.frontend.viewer import exports as X
     from engine.survey import products as P
     started = time.perf_counter()

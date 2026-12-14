@@ -84,6 +84,7 @@ class ShownRegion:
 
 class StudioLink:
     title = APP_NAME
+    icon = Path(__file__).resolve().parent.parent / "aertak.ico"
     short_title = "Aertak"
 
     def __init__(self, hub) -> None:

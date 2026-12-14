@@ -7,6 +7,7 @@ their XMP block; frames extracted from a video (``<clip>_frame_<n>.jpg``) carry 
 their order comes from the frame number and their stream from the clip name."""
 from __future__ import annotations
 
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -38,6 +39,10 @@ class Photo:
     xyz: tuple[float, float, float] | None = None
     camera: str = ""
 
+    @property
+    def located(self) -> bool:
+        return math.isfinite(self.lat)
+
 
 def _dms(value) -> float:
     d, m, s = (float(v) for v in value)
@@ -58,9 +63,10 @@ def _timestamp(text: str | None, subsec: str | None) -> float | None:
     return t
 
 
-def read_photo(path: Path, root: Path | None = None, label: str = "") -> Photo | None:
-    """The photo's position and metadata; None when it has no GPS. ``label`` prefixes its name
-    when the survey has several folders."""
+def read_photo(path: Path, root: Path | None = None, label: str = "", need_gps: bool = True) -> Photo | None:
+    """The photo's position and metadata; None when it cannot be read, or has no GPS while
+    ``need_gps`` (without it, its position is NaN). ``label`` prefixes its name when the survey has
+    several folders."""
     from PIL import Image
     try:
         with Image.open(path) as im:
@@ -70,15 +76,19 @@ def read_photo(path: Path, root: Path | None = None, label: str = "") -> Photo |
             sub = exif.get_ifd(0x8769)
     except OSError:
         return None
-    if not gps or 2 not in gps or 4 not in gps:
+    try:
+        located = bool(gps) and 2 in gps and 4 in gps and math.isfinite(_dms(gps[2]) + _dms(gps[4]))
+    except (TypeError, ValueError, ZeroDivisionError):
+        located = False
+    if not located and need_gps:
         return None
-    lat, lon = _dms(gps[2]), _dms(gps[4])
+    lat, lon = (_dms(gps[2]), _dms(gps[4])) if located else (math.nan, math.nan)
     if str(gps.get(1, "N")).upper().startswith("S"):
         lat = -lat
     if str(gps.get(3, "E")).upper().startswith("W"):
         lon = -lon
-    alt = float(gps.get(6, 0.0) or 0.0)
-    if gps.get(5) in (b"\x01", 1):
+    alt = float(gps.get(6, 0.0) or 0.0) if located else math.nan
+    if located and gps.get(5) in (b"\x01", 1):
         alt = -alt
     with path.open("rb") as f:
         head = f.read(131072)

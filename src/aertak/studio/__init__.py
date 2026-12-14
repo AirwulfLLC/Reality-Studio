@@ -18,6 +18,9 @@ def main() -> None:
     import sys
 
     from aertak import config, single
+    if sys.platform == "win32":  # its own taskbar button and icon, not Python's
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Aertak.RealityStudio")
     if not single.first("studio"):
         print("Studio is already open", flush=True)
         single.show("studio", 20.0)

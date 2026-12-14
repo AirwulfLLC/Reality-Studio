@@ -7,7 +7,10 @@ and, when the photo records it, the gimbal pitch and yaw (straight down otherwis
 matched with their nearest neighbours by look point, so pairs follow what the photos show and
 not the order they were taken in: two zigzag lines flown minutes apart pair up as well as two
 consecutive shots. Consecutive frames of a video are also paired. Video clips are thinned to
-every ``video_stride``-th frame."""
+every ``video_stride``-th frame.
+
+Photos without GPS have no look point: up to ``ALL_PAIRS_UP_TO`` of them every pair is matched,
+beyond that each photo with the ``UNLOCATED_WINDOW`` taken after it."""
 from __future__ import annotations
 
 import numpy as np
@@ -15,6 +18,10 @@ from scipy.spatial import cKDTree
 
 from engine.survey.frame import look_point
 from engine.survey.photos import Photo
+
+
+ALL_PAIRS_UP_TO = 150
+UNLOCATED_WINDOW = 25
 
 
 class PhotoSet:
@@ -69,6 +76,8 @@ class PhotoSet:
         names = self.kept
         if len(names) < 2:
             return []
+        if not all(self.photos[n].located for n in names):
+            return self._unlocated_pairs(names)
         xy = self._xy(names)
         tree = cKDTree(xy)
         radius = self.reach()
@@ -88,3 +97,8 @@ class PhotoSet:
                 for m in seq[i + 1:i + sequential + 1]:
                     out.add((n, m) if n < m else (m, n))
         return sorted(out)
+
+    def _unlocated_pairs(self, names: list[str]) -> list[tuple[str, str]]:
+        seq = sorted(names, key=lambda n: (self.photos[n].stream, self.photos[n].order, n))
+        reach = len(seq) if len(seq) <= ALL_PAIRS_UP_TO else UNLOCATED_WINDOW
+        return sorted({(a, b) if a < b else (b, a) for i, a in enumerate(seq) for b in seq[i + 1:i + 1 + reach]})
