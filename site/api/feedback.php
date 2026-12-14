@@ -8,9 +8,11 @@ declare(strict_types=1);
  *
  * Settings, outside the website in ~/.aertak-feedback.php:
  *   <?php return ['github_token' => 'github_pat_...', 'github_repo' => 'MiroRavaProj/Aertak-Reality-Studio',
- *                 'mail_to' => '...', 'mail_from' => '...'];
- * The token needs only "Issues: write" on that repository. Without mail_to and mail_from, the
- * addresses of aertak.com's contact form are used. Answers JSON.
+ *                 'mail_token' => '...', 'mailbox' => 'AC...', 'mail_to' => '...', 'mail_from' => '...'];
+ * The GitHub token needs only "Issues: write" on that repository. The email goes out through the
+ * Hostinger Mail API as the mailbox (mail_token, mailbox) so it is not taken for spam; without them,
+ * through PHP's mail(). Without mail_to and mail_from, aertak.com's contact form addresses are used.
+ * Answers JSON.
  */
 
 $home = getenv('HOME') ?: dirname(__DIR__, 5);
@@ -121,7 +123,7 @@ $from = (string) ($settings['mail_from'] ?? '');
 $to = (string) ($settings['mail_to'] ?? '');
 $boundary = 'aertak-' . bin2hex(random_bytes(8));
 $body = "Feedback from Aertak Reality Studio $version (report $id)\n\n"
-    . ($email !== '' ? "From: $email\n" : '') . ($issue !== null ? "Issue: $issue\n" : '')
+    . ($email !== '' ? "From: $email (reply to this address)\n" : '') . ($issue !== null ? "Issue: $issue\n" : '')
     . "\nTitle: $title\n\n$description\n\n--- Machine ---\n" . ($machine !== '' ? $machine : '(not included)') . "\n";
 $mime = "--$boundary\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
     . chunk_split(base64_encode($body)) . "\r\n";
@@ -140,7 +142,30 @@ $headers = [
 if ($email !== '') {
     $headers['Reply-To'] = $email;
 }
-$sent = $to !== '' && $from !== '' && @mail($to, mb_encode_mimeheader("[Aertak feedback] $title", 'UTF-8', 'B', "\r\n"),
+$subject = "[Aertak feedback] $title";
+$sent = false;
+if (($settings['mail_token'] ?? '') !== '' && ($settings['mailbox'] ?? '') !== '' && $to !== '' && function_exists('curl_init')) {
+    $message = ['to' => [$to], 'subject' => $subject, 'text' => $body, 'displayName' => 'Aertak feedback'];
+    if ($zipData !== '') {
+        $message['attachments'] = [['filename' => "aertak-$id.zip", 'content' => base64_encode($zipData),
+            'contentType' => 'application/zip']];
+    }
+    $curl = curl_init('https://api.mail.hostinger.com/api/v1/mailboxes/' . rawurlencode($settings['mailbox']) . '/send');
+    curl_setopt_array($curl, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . $settings['mail_token']],
+        CURLOPT_POSTFIELDS => json_encode($message, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+    ]);
+    $reply = (string) curl_exec($curl);
+    $sent = curl_getinfo($curl, CURLINFO_RESPONSE_CODE) === 204;
+    curl_close($curl);
+    if (!$sent) {
+        error_log('AERTAK feedback: Mail API did not send ' . $id . ': ' . substr($reply, 0, 200));
+    }
+}
+$sent = $sent || $to !== '' && $from !== '' && @mail($to, mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n"),
     $mime, $headers, '-f' . $from);
 
 if (!$sent && !$saved && $issue === null) {
