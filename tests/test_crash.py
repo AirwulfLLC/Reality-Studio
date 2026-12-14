@@ -96,3 +96,34 @@ def test_log_names(tmp_path) -> None:
     crash_log.note("[diagnostics] GPU: Test (D3D12)")
     assert "GPU: Test" in session.log.read_text(encoding="utf-8")
     crash_log.end_session(tmp_path)
+
+
+def test_gpu_check_uses_the_first_api_that_works_and_remembers_it(tmp_path, monkeypatch) -> None:
+    from aertak import config, gpucheck
+    monkeypatch.setattr(config, "HOME", tmp_path)
+    tried = []
+
+    def probe(api):
+        tried.append(api)
+        return {"ok": api == "d3d12", **({} if api == "d3d12" else {"error": "exit code 0xC0000005"})}
+    monkeypatch.setattr(gpucheck, "probe", probe)
+    assert gpucheck.check()["api"] == "d3d12" and config.gpu_api() == "d3d12"
+    assert gpucheck.check()["api"] == "d3d12" and len(tried) == 2  # remembered
+    gpucheck.failed("d3d12", "Studio stopped with 0xC0000005")
+    assert gpucheck.cached()["api"] == "" and "0xC0000005" in gpucheck.summary(gpucheck.cached())
+    monkeypatch.setattr(gpucheck, "_driver", lambda: "a newer driver")
+    assert gpucheck.cached() is None and gpucheck.check()["api"] == "d3d12" and len(tried) == 4
+
+
+def test_gpu_check_survives_a_crashing_driver(tmp_path, monkeypatch) -> None:
+    import subprocess
+    import sys
+
+    from aertak import config, gpucheck
+    monkeypatch.setattr(config, "HOME", tmp_path)
+    run = subprocess.run
+    # A fail-fast exit: like a driver crash, nothing in the process can catch it.
+    crash = [sys.executable, "-c", "import ctypes; ctypes.windll.kernel32.RaiseFailFastException(None, None, 0)"]
+    monkeypatch.setattr(gpucheck.subprocess, "run", lambda _args, **kw: run(crash, **kw))
+    found = gpucheck.probe("vulkan")
+    assert not found["ok"] and "0xC0000602" in found["error"]

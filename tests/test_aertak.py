@@ -565,8 +565,10 @@ def test_settings_written_with_a_bom_still_read(tmp_path, monkeypatch):
 
 
 def test_an_unknown_gpu_api_falls_back_to_vulkan(tmp_path, monkeypatch):
+    from aertak import gpucheck
     monkeypatch.setattr(config, "HOME", tmp_path)
-    assert config.gpu_api() == "vulkan"
+    monkeypatch.setattr(gpucheck, "chosen", lambda: "d3d12")
+    assert config.gpu_api() == "d3d12"  # auto: what the check found
     config.change(gpu_api="metal")
     assert config.gpu_api() == "vulkan"
 

@@ -95,8 +95,10 @@ to download, and asks once where to keep your projects. It adds a desktop and St
 and an entry in Apps & features to remove it. Settings, logs and working files go to your own
 `.aertak` folder (`%USERPROFILE%\.aertak`); the error logs are in its `logs` folder.
 
-If Studio stops in the graphics driver, it starts again on the other graphics API (Vulkan or
-Direct3D 12). If that fails too, a window says what happened, with the error code and the log, and
+On the first start, and after a graphics driver update, it checks in a few seconds which graphics
+API works on the GPU by drawing a small test model with each, and uses the first that works:
+Vulkan, else Direct3D 12. If Studio still stops in the graphics driver, it starts again on the
+other one. If that fails too, a window says what happened, with the error code and the log, and
 lets you pick the graphics API and the GPU.
 
 The program looks for a newer release once a day and offers it on the start window; Help >

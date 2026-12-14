@@ -495,13 +495,13 @@ class StudioPanels:
                   "non-commercial use. Turn this on for paid work.")
         imgui.align_text_to_frame_padding()
         imgui.text_unformatted("GPU API")
-        for value, label in (("vulkan", "Vulkan"), ("d3d12", "Direct3D 12")):
+        for value, label in (("auto", "Automatic"), ("vulkan", "Vulkan"), ("d3d12", "Direct3D 12")):
             imgui.same_line()
-            if imgui.radio_button(f"{label}##gpu_api", s.get("gpu_api", "vulkan") == value):
+            if imgui.radio_button(f"{label}##gpu_api", s.get("gpu_api", "auto") == value):
                 link.set(gpu_api=value)
         self._tip("What the next steps, and Studio from its next start, run on. Both give the same "
-                  "results; Direct3D 12 is a little faster on Windows.")
-        names = self._gpu_names(s.get("gpu_api", "vulkan"))
+                  "results. Automatic: the first that passed a test on this GPU, Vulkan then Direct3D 12.")
+        names = self._gpu_names(s.get("gpu_api") if s.get("gpu_api") in ("vulkan", "d3d12") else "vulkan")
         if len(names) > 1 or s.get("gpu"):
             current = s.get("gpu") or "Automatic"
             imgui.set_next_item_width(-1)

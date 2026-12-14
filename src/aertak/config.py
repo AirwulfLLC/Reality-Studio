@@ -17,10 +17,11 @@ DEFAULTS = {
     "free_noise": False,
     "basemap": "osm",
     "region_points": 90,
-    "gpu_api": "vulkan",  # or "d3d12": the graphics API every step runs on.
+    "gpu_api": "auto",  # "vulkan" or "d3d12": the graphics API every step runs on; auto: one that works.
     "gpu": "",  # The GPU's name; empty: a dedicated GPU before an integrated one.
 }
 GPU_APIS = ("vulkan", "d3d12")
+GPU_CHOICES = ("auto", *GPU_APIS)
 
 
 def write_json(path: Path, data) -> None:
@@ -72,6 +73,9 @@ def gpu_api() -> str:
     s = settings()
     if s.get("gpu"):
         os.environ["AERTAK_GPU"] = str(s["gpu"])
+    if s["gpu_api"] == "auto":
+        from aertak import gpucheck
+        return gpucheck.chosen()
     return s["gpu_api"] if s["gpu_api"] in GPU_APIS else "vulkan"
 
 

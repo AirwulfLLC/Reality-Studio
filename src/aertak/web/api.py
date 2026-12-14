@@ -553,8 +553,8 @@ def make_app(service, local: bool) -> FastAPI:
             raise ValueError("at_once is smart or one")
         if not 1024 <= values.get("port", 8870) <= 65535:
             raise ValueError("the port must be between 1024 and 65535")
-        if values.get("gpu_api", "vulkan") not in config.GPU_APIS:
-            raise ValueError(f"gpu_api is one of {', '.join(config.GPU_APIS)}")
+        if values.get("gpu_api", "auto") not in config.GPU_CHOICES:
+            raise ValueError(f"gpu_api is one of {', '.join(config.GPU_CHOICES)}")
         config.change(**values)
         if "web" in values or "port" in values:
             service.set_web(bool(config.settings()["web"]))

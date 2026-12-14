@@ -11,7 +11,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import messagebox
 
-from aertak import APP_NAME, config, crash, single, update
+from aertak import APP_NAME, config, crash, gpucheck, single, update
 from aertak.client import Client
 from aertak.tray import icon
 
@@ -70,6 +70,11 @@ class Window:
         self.look()
         if update.enabled():
             threading.Thread(target=lambda: self.seen.put(("update", update.check())), daemon=True).start()
+        self.checking: threading.Thread | None = None
+        if config.settings()["gpu_api"] == "auto" and gpucheck.cached() is None:
+            # First start on this GPU or driver: find which graphics API works before Studio needs one.
+            self.checking = threading.Thread(target=gpucheck.check, daemon=True, name="aertak-gpucheck")
+            self.checking.start()
 
     def _words(self, parent, text):
         return tk.Label(parent, text=text, font=("Segoe UI", 10), bg=parent["bg"], fg=TEXT, wraplength=400,
@@ -179,6 +184,20 @@ class Window:
             self.panel.pack_forget()
 
     def open_studio(self) -> None:
+        if self.checking is not None and self.checking.is_alive():
+            self.say("Checking which graphics API works on this GPU (only the first time)")
+            self.busy = True
+            self._enable()
+            self.root.after(300, self.open_studio)
+            return
+        if self.checking is not None:
+            self.checking = None
+            found = gpucheck.cached() or {}
+            if not found.get("api"):
+                self.busy = False
+                self._enable()
+                self.say(f"No graphics API passed the test on this GPU. {gpucheck.summary(found)}")
+                return
         self.say("Opening Studio")
         config.HOME.mkdir(parents=True, exist_ok=True)
         with open(config.HOME / "studio.log", "wb") as log:
@@ -202,12 +221,17 @@ class Window:
             if gpu and not self.retried:
                 # A driver that fails on one graphics API often works on the other (integrated GPUs).
                 self.retried = True
-                api = "d3d12" if config.gpu_api() == "vulkan" else "vulkan"
-                config.change(gpu_api=api)
-                self.say(f"Studio stopped in the graphics driver: starting it again on "
-                         f"{'Direct3D 12' if api == 'd3d12' else 'Vulkan'}.")
-                self.root.after(800, self.open_studio)
-                return
+                used = config.gpu_api()
+                if config.settings()["gpu_api"] == "auto":
+                    gpucheck.failed(used, f"Studio stopped with {crash.code_text(proc.returncode)}")
+                    api = (gpucheck.cached() or {}).get("api", "")
+                else:
+                    api = "d3d12" if used == "vulkan" else "vulkan"
+                    config.change(gpu_api=api)
+                if api and api != used:
+                    self.say(f"Studio stopped in the graphics driver: starting it again on {gpucheck.NAMES[api]}.")
+                    self.root.after(800, self.open_studio)
+                    return
             self.root.deiconify()
             self.say("Studio stopped with an error.")
             crash.Window(self.root, proc.returncode, other)
