@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
 [build-system]
-requires = ["setuptools>=70.1"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -10,7 +10,8 @@ version = "0.1.0"
 description = "Aertak Reality Studio: drone photos to aligned cameras, Gaussian splat models, orthophotos and surface models, on any Vulkan or D3D12 GPU"
 readme = "README.md"
 requires-python = ">=3.10"
-license = {file = "LICENSE"}
+license = "BSD-3-Clause"
+license-files = ["LICENSE", "NOTICE.md"]
 keywords = ["photogrammetry", "3d-gaussian-splatting", "orthophoto", "drone", "slang", "vulkan", "d3d12"]
 dependencies = [
     # The trainer uses the native NDBuffer API removed in SlangPy 0.43.
@@ -35,8 +36,8 @@ dependencies = [
 dev = [
     "pytest",
     "ruff",
-    # bdist_wheel moved into setuptools in 70.1 (needed by test_packaging.py).
-    "setuptools>=70.1",
+    # SPDX licence fields need setuptools 77 (test_packaging.py builds a wheel).
+    "setuptools>=77",
 ]
 
 [project.scripts]
@@ -44,9 +45,6 @@ aertak = "aertak.cli:main"
 
 [project.urls]
 Repository = "https://github.com/MiroRavaProj/Aertak-Reality-Studio"
-
-[tool.setuptools]
-license-files = ["LICENSE", "NOTICE.md"]
 
 [tool.ruff.lint]
 select = ["E9", "F"]

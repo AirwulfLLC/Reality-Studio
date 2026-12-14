@@ -47,9 +47,9 @@ if (-not (Test-Path $python)) {
     }
 }
 
-& $python -m pip install --upgrade pip
+& $python -m pip install --upgrade --no-warn-script-location pip
 $target = if ($Dev) { "$root[dev]" } else { $root }
 $pinned = if ($Constraints) { @("-c", $Constraints) } else { @() }
-& $python -m pip install @pinned -e $target
+& $python -m pip install --no-warn-script-location @pinned -e $target
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 & $python -c "import slangpy; print('Aertak is installed:', slangpy.__version__)"
