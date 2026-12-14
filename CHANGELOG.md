@@ -2,6 +2,14 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## 0.2.3
+
+**New**
+- Aertak looks for a newer version once a day and offers to install it, from the start window or Studio. It is on by default; turn it off in Preferences.
+
+**Faster**
+- Photo matching during alignment picks the fastest way on each computer: at the start of an alignment it times the GPU with its built-in byte dot products, the GPU with them done by hand, and the CPU, and keeps the fastest. The matches are the same either way. On Intel integrated graphics with DirectX 12, matching is about 10 times faster.
+
 ## 0.2.2
 
 **New**
