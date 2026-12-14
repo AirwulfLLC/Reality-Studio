@@ -8,7 +8,7 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("AERTAK_HOME") or Path.home() / ".aertak")
 DEFAULTS = {
-    "projects": "D:/Aertak Projects" if os.path.isdir("D:/") else str(Path.home() / "Aertak Projects"),
+    "projects": str(Path.home() / "Aertak Projects"),
     "last_folder": "",
     "at_once": "smart",
     "web": False,

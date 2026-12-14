@@ -86,6 +86,21 @@ alignment and its measurements are in [docs/alignment.md](docs/alignment.md).
 
 ## Install (Windows)
 
+Download **Aertak-Reality-Studio-Setup-<version>.exe** from the
+[latest release](https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/latest) and run it.
+It installs for your user, with no admin rights and nothing else to download, and asks once where
+to keep your projects. It adds a desktop and Start menu shortcut and an entry in Apps & features
+to remove it.
+
+The program looks for a newer release once a day and offers it on the start window; Help >
+Check for updates in Studio looks at once. Updating keeps your projects and settings. Set
+`AERTAK_NO_UPDATE_CHECK=1` to turn the check off.
+
+Windows may warn about an unknown publisher, because the installer is not signed: choose
+**More info > Run anyway**.
+
+### From the source
+
 Double-click `install.bat`. It builds a self-contained Python in `runtime\python` and installs
 everything into it; nothing is installed system-wide. For development, with the test tools:
 
@@ -93,16 +108,16 @@ everything into it; nothing is installed system-wide. For development, with the 
 .\install.bat -Dev
 ```
 
-## Start
-
-- `start-aertak.bat`: open Studio, or run in the background and use it from a browser.
-- `start-studio.bat`: open Studio directly; give it a project folder to open that project.
+Then `start-aertak.bat` opens Studio or runs it in the background for the web pages, and
+`start-studio.bat` opens Studio directly (give it a project folder to open that project):
 
 ```powershell
 .\aertak new "Survey"
 .\aertak add "Survey" "E:\photos\survey"
 .\aertak run "Survey" --preset balanced --wait
 ```
+
+`installer\build.py` makes the installer from an installed copy (`dist\`).
 
 The [guide](docs/studio.md) covers projects, presets, the reconstruction region, the command
 line, the web pages, users and the API. The steps from photos to products are described in
@@ -121,6 +136,7 @@ line, the web pages, users and the API. The steps from photos to products are de
 | `src/aertak` | the service, queue, projects, Studio, web pages and API, the processing steps |
 | `src/engine` | the GPU runtime, alignment (`sfm`, `survey`), training, viewer |
 | `shaders` | Slang compute shaders |
+| `installer` | the Windows installer: `build.py`, the setup program and the launcher (C#) |
 | `tests` | `.\runtime\python\python.exe -m pytest -q` |
 
 ## Acknowledgements

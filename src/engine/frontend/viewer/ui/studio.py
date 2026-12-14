@@ -700,6 +700,8 @@ class StudioUI:
                     except OSError as error:
                         print(f"[diagnostics] could not open the logs folder: {error}")
                 imgui.separator()
+                if self.extension is not None and hasattr(self.extension, "help_menu"):
+                    self.extension.help_menu(self)
                 if imgui.menu_item_simple(_label(ICON.CIRCLE_INFO, "About")):
                     self._show_about = True
                 imgui.end_menu()

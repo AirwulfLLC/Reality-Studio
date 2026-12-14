@@ -155,6 +155,13 @@ class StudioLink:
     def about(self, st) -> None:
         self.ui.about(st)
 
+    def help_menu(self, st) -> None:
+        from imgui_bundle import imgui
+
+        from aertak import update
+        if imgui.menu_item_simple("Check for updates..."):
+            update.open_window()
+
     def status(self) -> tuple[str, str]:
         """(badge, line) about everything that runs."""
         running = [r for r in self.runs if r["state"] == "running"]

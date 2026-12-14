@@ -11,7 +11,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import messagebox
 
-from aertak import APP_NAME, config, single
+from aertak import APP_NAME, config, single, update
 from aertak.client import Client
 from aertak.tray import icon
 
@@ -38,6 +38,10 @@ class Window:
         tk.Label(root, text=APP_NAME, font=("Segoe UI Semibold", 17), bg=GROUND, fg=TEXT).pack(anchor="w")
         tk.Label(root, text="How do you want to start?", font=("Segoe UI", 10), bg=GROUND, fg=DIM).pack(
             anchor="w", pady=(0, 16))
+        self.news = tk.Frame(root, bg=PANEL, padx=16, pady=10)
+        self.news_words = self._words(self.news, "")
+        self.news_words.pack(side="left")
+        self._button(self.news, "Update", GREEN, self.update).pack(side="right", padx=(12, 0))
         self.studio = self._choice("Open Studio", "The full program, in a window on this PC.", BLUE, self.open_studio)
         self.hidden = self._choice("Run in the background",
                                    "No window. Use it from a web browser, on this PC or another one on your network.",
@@ -63,6 +67,8 @@ class Window:
         self.line.pack(side="bottom", anchor="w", pady=(14, 0))
         root.after(100, self._listen)
         self.look()
+        if update.enabled():
+            threading.Thread(target=lambda: self.seen.put(("update", update.check())), daemon=True).start()
 
     def _words(self, parent, text):
         return tk.Label(parent, text=text, font=("Segoe UI", 10), bg=parent["bg"], fg=TEXT, wraplength=400,
@@ -118,7 +124,11 @@ class Window:
             else:
                 then(result)
         while not self.seen.empty():
-            self.show(self.seen.get_nowait())
+            seen = self.seen.get_nowait()
+            if isinstance(seen, tuple):
+                self._news(seen[1])
+            else:
+                self.show(seen)
         self.root.after(100, self._listen)
 
     def _enable(self) -> None:
@@ -144,6 +154,15 @@ class Window:
         except Exception:
             found = {}
         self.seen.put(found)
+
+    def _news(self, found: dict | None) -> None:
+        if found:
+            self.news_words.configure(text=f"Version {found['version']} is available.")
+            self.news.pack(fill="x", pady=(0, 10), before=self.studio.master)
+
+    def update(self) -> None:
+        update.open_window()
+        self.root.destroy()
 
     def show(self, settings: dict) -> None:
         if self.busy:
