@@ -2,6 +2,16 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## 0.2.4
+
+**New**
+- A Feedback button at the top of Studio and of the web pages. Write a title and what happened; tick whether to include the recent logs (with the crash report, if any) and this computer's description. The title and description become an issue on GitHub; the email, logs and computer description reach only the developer.
+- Photos without GPS: photos that look alike are matched too, wherever they are in the folder, so separate flights and clips of the same place join up.
+- Sequential matching by clip, an advanced alignment setting (off by default): for video frames, matches frames within each clip, as told by the file names.
+
+**Fixed**
+- Photos without GPS align far more often. Where the old way stopped with "the photos do not fit together", the cameras are now placed step by step from a consistent core, and parts that could only be placed on their own are joined to the rest. On a 372-photo test from three drone clips, 344 photos align, where none did before.
+
 ## 0.2.3
 
 **New**
