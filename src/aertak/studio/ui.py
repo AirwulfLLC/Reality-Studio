@@ -499,8 +499,27 @@ class StudioPanels:
             imgui.same_line()
             if imgui.radio_button(f"{label}##gpu_api", s.get("gpu_api", "vulkan") == value):
                 link.set(gpu_api=value)
-        self._tip("What the next steps run on. Both give the same results; Direct3D 12 is a "
-                  "little faster on Windows.")
+        self._tip("What the next steps, and Studio from its next start, run on. Both give the same "
+                  "results; Direct3D 12 is a little faster on Windows.")
+        names = self._gpu_names(s.get("gpu_api", "vulkan"))
+        if len(names) > 1 or s.get("gpu"):
+            current = s.get("gpu") or "Automatic"
+            imgui.set_next_item_width(-1)
+            if imgui.begin_combo("##gpu", f"GPU: {current}"):
+                for name in ["", *names]:
+                    if imgui.selectable(name or "Automatic", name == (s.get("gpu") or ""))[0]:
+                        link.set(gpu=name)
+                imgui.end_combo()
+            self._tip("The GPU the next steps, and Studio from its next start, run on. Automatic picks "
+                      "a dedicated GPU before an integrated one.")
+
+    def _gpu_names(self, api: str) -> list[str]:
+        """The GPUs ``api`` can use, listed once per API."""
+        cache = self.__dict__.setdefault("_gpus", {})
+        if api not in cache:
+            from engine.backend.compute.device import adapters
+            cache[api] = list(dict.fromkeys(a.name for a in adapters(api)))
+        return cache[api]
 
     # dialogs
 

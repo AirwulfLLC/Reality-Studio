@@ -243,8 +243,8 @@ function stepForm(runOne) {
 }
 
 async function uploadAll(id, chunk, files, say) {
-  const photos = [...files].filter(f => /\.jpe?g$/i.test(f.name));
-  if (!photos.length) throw new Error("Those are not JPEG photos");
+  const photos = [...files].filter(f => /\.(jpe?g|png|tiff?|webp|bmp)$/i.test(f.name));
+  if (!photos.length) throw new Error("Those are not photos (JPEG, PNG, TIFF, WebP or BMP)");
   let done = 0;
   const groups = [];
   for (let i = 0; i < photos.length; i += 4) groups.push(photos.slice(i, i + 4));
@@ -332,7 +332,7 @@ function showProject(id) {
   document.body.classList.add("work");
   const title = el("h1", {}, "..."), chunkBox = el("select", { "aria-label": "Chunk", hidden: true });
   const photoLine = el("span", {}, ""), uploadLine = el("p", { class: "dim", hidden: true }), uploadBar = el("div");
-  const picker = el("input", { type: "file", multiple: true, accept: ".jpg,.jpeg,image/jpeg", hidden: true });
+  const picker = el("input", { type: "file", multiple: true, accept: ".jpg,.jpeg,.png,.tif,.tiff,.webp,.bmp,image/jpeg,image/png,image/tiff,image/webp,image/bmp", hidden: true });
   const send = files => can("upload") && act(async () => {
     uploadLine.hidden = false;
     const n = await uploadAll(id, chunkBox.value, files, (a, b) => {

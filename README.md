@@ -30,7 +30,9 @@ alignment and its measurements are in [docs/alignment.md](docs/alignment.md).
 
 - **GPU from end to end**: features, matching, geometric verification, bundle adjustment,
   training, orthophoto and surface model all run as GPU compute shaders.
-- **Any GPU**: Vulkan or Direct3D 12, chosen in Studio's settings. No CUDA toolkit, no vendor lock-in.
+- **Any GPU**: Vulkan or Direct3D 12, dedicated or integrated, chosen in Studio's settings (a
+  dedicated GPU is picked first). No CUDA toolkit, no vendor lock-in.
+- **Any photos**: JPEG, PNG, TIFF, WebP or BMP, with GPS in their EXIF.
 - **Any size**: memory is measured on the GPU and the work is sized to it. Large surveys are
   adjusted whole, so there are no seams, and trained in tiles of 250 photos so a large site keeps
   the detail of a small one.
@@ -88,9 +90,14 @@ alignment and its measurements are in [docs/alignment.md](docs/alignment.md).
 
 Download **Aertak-Reality-Studio-Setup-<version>.exe** from the
 [latest release](https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/latest) and run it.
-It installs for your user, with no admin rights and nothing else to download, and asks once where
-to keep your projects. It adds a desktop and Start menu shortcut and an entry in Apps & features
-to remove it.
+It asks for admin rights, installs in `C:\Program Files\Aertak Reality Studio` with nothing else
+to download, and asks once where to keep your projects. It adds a desktop and Start menu shortcut
+and an entry in Apps & features to remove it. Settings, logs and working files go to your own
+`.aertak` folder (`%USERPROFILE%\.aertak`); the error logs are in its `logs` folder.
+
+If Studio stops in the graphics driver, it starts again on the other graphics API (Vulkan or
+Direct3D 12). If that fails too, a window says what happened, with the error code and the log, and
+lets you pick the graphics API and the GPU.
 
 The program looks for a newer release once a day and offers it on the start window; Help >
 Check for updates in Studio looks at once. Updating keeps your projects and settings. Set

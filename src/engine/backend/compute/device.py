@@ -5,6 +5,7 @@ packaged or source ``shaders/`` directory on the Slang include path."""
 
 from __future__ import annotations
 
+import os
 from importlib.resources import files
 from pathlib import Path
 from typing import Literal
@@ -16,6 +17,9 @@ from engine.backend.compute.fixed_point import fixed_point_shader_defines
 Backend = Literal["vulkan", "d3d12"]
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
+GPU_ENV = "AERTAK_GPU"  # An adapter's name: the GPU to run on.
+_DEDICATED_VENDORS = (0x10DE, 0x1002)  # NVIDIA, AMD
+_SOFTWARE_VENDOR = 0x1414  # Microsoft Basic Render Driver (WARP): very slow, never picked unless named
 SHADERS_DIR = Path(str(files("engine").joinpath("shaders")))
 if not SHADERS_DIR.is_dir():
     SHADERS_DIR = _REPO_ROOT / "shaders"  # editable/source checkout
@@ -24,6 +28,31 @@ _BACKEND_MAP: dict[Backend, spy.DeviceType] = {
     "vulkan": spy.DeviceType.vulkan,
     "d3d12": spy.DeviceType.d3d12,
 }
+
+
+def adapters(backend: Backend = "vulkan") -> list:
+    """The GPUs ``backend`` can run on, software renderers left out."""
+    try:
+        found = spy.Device.enumerate_adapters(_BACKEND_MAP[backend])
+    except Exception:  # noqa: BLE001 - a missing or broken driver lists nothing
+        return []
+    return [a for a in found if a.vendor_id != _SOFTWARE_VENDOR]
+
+
+def pick_adapter(backend: Backend) -> list[int] | None:
+    """The adapter named by ``AERTAK_GPU``, else a dedicated GPU before an integrated one."""
+    wanted = os.environ.get(GPU_ENV, "").strip()
+    if wanted:
+        try:
+            named = [a for a in spy.Device.enumerate_adapters(_BACKEND_MAP[backend]) if a.name == wanted]
+        except Exception:  # noqa: BLE001
+            named = []
+        if named:
+            return list(named[0].luid)
+    found = adapters(backend)
+    if not found:
+        return None
+    return list(min(found, key=lambda a: a.vendor_id not in _DEDICATED_VENDORS).luid)
 
 
 def _open_device(
@@ -36,6 +65,7 @@ def _open_device(
         return spy.create_device(
             type=_BACKEND_MAP[backend],
             enable_debug_layers=enable_debug,
+            adapter_luid=pick_adapter(backend),
             include_paths=[SHADERS_DIR],
         )
 
@@ -50,6 +80,7 @@ def _open_device(
     return spy.Device(
         type=_BACKEND_MAP[backend],
         enable_debug_layers=enable_debug,
+        adapter_luid=pick_adapter(backend),
         enable_hot_reload=True,
         compiler_options=compiler_options,
     )

@@ -19,6 +19,6 @@ def test_unclean_exit_is_reported_at_next_start(tmp_path):
 
 def test_old_logs_are_pruned(tmp_path):
     for i in range(crash_log.KEEP_LOGS + 5):
-        (tmp_path / f"perf-gs_{i:03d}.log").write_text("x")
+        (tmp_path / f"aertak_{i:03d}.log").write_text("x")
     crash_log.begin_session(tmp_path)
-    assert len(list(tmp_path.glob("perf-gs_*.log"))) <= crash_log.KEEP_LOGS
+    assert len(list(tmp_path.glob("aertak_*.log"))) <= crash_log.KEEP_LOGS

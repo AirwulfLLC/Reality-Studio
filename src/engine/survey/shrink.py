@@ -12,6 +12,26 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 
+def exif_bytes(im) -> bytes | None:
+    """The photo's EXIF for a JPEG copy: as stored in a JPEG, PNG or WebP; for a TIFF, its camera, GPS and
+    shot tags only (the rest describe the TIFF's own pixels)."""
+    if im.info.get("exif"):
+        data = im.info["exif"]
+        return data if data.startswith(b"Exif\0\0") else b"Exif\0\0" + data  # WebP stores it bare
+    found = im.getexif()
+    if not found:
+        return None
+    from PIL import Image
+    clean = Image.Exif()
+    for tag in (271, 272, 274):  # make, model, orientation
+        if tag in found:
+            clean[tag] = found[tag]
+    for ifd in (0x8769, 0x8825):  # shot settings, GPS
+        if found.get_ifd(ifd):
+            clean.get_ifd(ifd).update(found.get_ifd(ifd))
+    return clean.tobytes() if len(clean) or any(clean.get_ifd(i) for i in (0x8769, 0x8825)) else None
+
+
 def shrink(job: tuple[str, str, int]) -> str:
     from PIL import Image
     src, dst, size = job
@@ -21,7 +41,7 @@ def shrink(job: tuple[str, str, int]) -> str:
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.name + ".part")
     with Image.open(src) as im:
-        exif = im.info.get("exif")
+        exif = exif_bytes(im)
         scale = size / max(im.size)
         if scale >= 1.0:
             shutil.copy2(src, tmp)

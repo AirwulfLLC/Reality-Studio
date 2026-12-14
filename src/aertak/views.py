@@ -74,7 +74,7 @@ class Views:
                 config.write_json(wanted, inside)
                 if cameras:
                     command += [str(cameras), *([str(wanted)] if inside else [])]
-                proc = subprocess.Popen(command, cwd=str(ROOT),
+                proc = subprocess.Popen(command, cwd=str(config.work_dir()),
                                         env={**os.environ, "PYTHONUTF8": "1"}, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                         encoding="utf-8", errors="replace",

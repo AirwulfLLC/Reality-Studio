@@ -17,7 +17,7 @@ def _path_argument(args: list[str]) -> tuple[str, list[str]]:
 def main() -> None:
     import sys
 
-    from aertak import single
+    from aertak import config, single
     if not single.first("studio"):
         print("Studio is already open", flush=True)
         single.show("studio", 20.0)
@@ -28,7 +28,7 @@ def main() -> None:
     global OPEN_AT_START
     OPEN_AT_START, rest = _path_argument(sys.argv[1:])
     TrainingHub.extension_type = StudioLink
-    sys.argv = [sys.argv[0], "--hub", *rest]
+    sys.argv = [sys.argv[0], "--hub", "--backend", config.gpu_api(), *rest]
     run()
 
 

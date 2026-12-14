@@ -13,10 +13,11 @@ import numpy as np
 from PIL import Image
 
 from engine.data.colmap import _find_sparse_dir
+from engine.survey.photos import PHOTO_SUFFIXES
 
 ProgressCallable = Callable[[str], None]
 
-_IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
+_IMAGE_EXTS = set(PHOTO_SUFFIXES)
 MATCHERS = ("exhaustive", "sequential")
 SEQUENTIAL_OVERLAP = 10  # COLMAP's sequential_matcher: each image with the next ten.
 

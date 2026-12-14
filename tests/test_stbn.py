@@ -439,6 +439,10 @@ def test_default_cache_dir_falls_back_to_cwd_from_clean_worktree(tmp_path, monke
     monkeypatch.setattr(stbn, "__file__", str(fake_file))
     monkeypatch.chdir(main_repo)
 
+    # An installed copy (no .git) never writes into its own, read-only, folder.
+    assert stbn.default_cache_dir() == main_repo / ".stbn"
+    (fake_wt / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+
     # Fresh checkout with no .stbn anywhere still defaults to the code checkout root.
     assert stbn.default_cache_dir() == fake_wt / ".stbn"
 

@@ -108,6 +108,7 @@ class FrameInfo:
     resolution_scale: float = 1.0
     drawn: int = 0
     pivot_flash: float = 0.0
+    busy: str = ""  # Loading: the interface is drawn, greyed out, under a spinner with this caption.
 
 
 @dataclass
@@ -137,6 +138,19 @@ def _u32(*rgba: float) -> int:
     def c(v: float) -> int:
         return max(0, min(255, int(round(v * 255.0))))
     return (c(a) << 24) | (c(b) << 16) | (c(g) << 8) | c(r)
+
+
+def spinner(draw, cx: float, cy: float, s: float, caption: str) -> None:
+    """A turning arc over ``caption`` on a dark card centred at (cx, cy): something is loading."""
+    from imgui_bundle import imgui
+    text_w = imgui.calc_text_size(caption).x
+    half = max(text_w * 0.5 + 24 * s, 90 * s)
+    draw.add_rect_filled(imgui.ImVec2(cx - half, cy - 56 * s), imgui.ImVec2(cx + half, cy + 50 * s),
+                         _u32(0.09, 0.10, 0.11, 0.88), 10 * s)
+    turn = time.monotonic() * 5.0
+    draw.path_arc_to(imgui.ImVec2(cx, cy - 16 * s), 20 * s, turn, turn + math.pi * 1.5, 32)
+    draw.path_stroke(_u32(*ACCENT), thickness=4 * s)
+    draw.add_text(imgui.ImVec2(cx - text_w * 0.5, cy + 18 * s), _u32(*TEXT), caption)
 
 
 def _hex(value: int, a: float = 1.0) -> tuple[float, float, float, float]:
@@ -427,7 +441,23 @@ class StudioUI:
         self._activate()
         bridge.begin_frame(max(1, width), max(1, height), max(1e-4, float(dt)))
         w, h = float(max(1, width)), float(max(1, height))
+        if not info.busy:
+            return self._layout(w, h, view, info)
+        imgui.begin_disabled()
+        try:
+            return self._layout(w, h, view, info)
+        finally:
+            imgui.end_disabled()
+            self._busy_spinner(info.busy)
 
+    def _busy_spinner(self, caption: str) -> None:
+        """A turning arc and a caption over the view while something loads."""
+        from imgui_bundle import imgui
+        vp = self._viewport
+        spinner(imgui.get_foreground_draw_list(), vp.x + vp.w * 0.5, vp.y + vp.h * 0.5, self.scale, caption)
+
+    def _layout(self, w: float, h: float, view: View, info: FrameInfo) -> Rect:
+        from imgui_bundle import imgui
         menu_h = self._menu_bar(view, info)
         status_h = self._status_bar(view, info, w, h)
         top, bottom = menu_h, h - status_h
@@ -449,7 +479,7 @@ class StudioUI:
         if ext is not None and ext.covered:
             ext.flat_view(self)
             self._toasts(view)
-        else:
+        elif not info.busy:  # The scene's overlays read what is being replaced.
             self._viewport_overlays(view, info)
             if self.scene_tools is not None:
                 self.scene_tools.viewport(view, info)

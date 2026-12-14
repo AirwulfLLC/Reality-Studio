@@ -300,8 +300,10 @@ def load_colmap(
         if uniform and img_dir != scene_dir / "images":
             try:
                 from PIL import Image
+
+                from engine.survey.photos import PHOTO_SUFFIXES
                 sample = next(p for p in sorted(img_dir.iterdir())
-                              if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+                              if p.suffix.lower() in PHOTO_SUFFIXES)
                 disk_w, disk_h = Image.open(sample).size
             except (StopIteration, OSError):
                 disk_w = disk_h = None

@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""Survey photos: what each JPEG says about where and when it was taken.
+"""Survey photos (JPEG, PNG, TIFF, WebP, BMP): what each says about where and when it was taken.
 
 GPS comes from EXIF. DJI photos also carry the height above take-off and the gimbal pitch in
 their XMP block; frames extracted from a video (``<clip>_frame_<n>.jpg``) carry GPS only, so
@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-PHOTO_SUFFIXES = (".jpg", ".jpeg")
+PHOTO_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp")
 _FRAME = re.compile(r"^(?P<clip>.+?)_frame_(?P<n>\d+)$", re.IGNORECASE)
 _XMP = {"rel_alt": re.compile(rb'RelativeAltitude="([-+\d.]+)"'),
         "pitch": re.compile(rb'GimbalPitchDegree="([-+\d.]+)"'),
@@ -129,7 +129,7 @@ def labelled(roots: list[Path]) -> list[tuple[Path, str]]:
 
 
 def list_photos(root: Path, exclude: tuple[str, ...] = ()) -> list[Path]:
-    """Every JPEG below ``root``, skipping the survey's own output folders and any folder whose
+    """Every photo below ``root``, skipping the survey's own output folders and any folder whose
     name matches one of ``exclude`` (case-insensitive glob patterns)."""
     import fnmatch
     root = Path(root)

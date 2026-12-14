@@ -46,10 +46,11 @@ COUNT_MASK = 0xFF
 
 
 def default_cache_dir() -> Path:
-    """Downloads and built tables live in the checkout (or the working directory)."""
+    """Downloads and built tables live in the checkout (or the working directory: an installed copy's folder
+    is read-only)."""
     cwd_cache = Path.cwd() / ".stbn"
     root = Path(__file__).resolve().parents[4]
-    if (root / "pyproject.toml").is_file():
+    if (root / ".git").exists():
         root_cache = root / ".stbn"
         if (nvidia_volume_path(root_cache).is_file()
                 or not nvidia_volume_path(cwd_cache).is_file()):

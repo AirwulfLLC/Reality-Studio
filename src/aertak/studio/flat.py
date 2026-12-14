@@ -11,7 +11,7 @@ import numpy as np
 
 from aertak.client import Client, ServiceError
 from aertak.projects import MODEL
-from engine.frontend.viewer.ui.studio import ACCENT, ICON, TEXT, TEXT_DIM, _hex, _label, _u32
+from engine.frontend.viewer.ui.studio import ACCENT, ICON, TEXT, TEXT_DIM, _hex, _label, _u32, spinner
 
 THREE, PHOTOS = "3d", "photos"
 MAPS = {"orthophoto": "ortho", "surface": "dsm"}
@@ -241,8 +241,11 @@ class FlatViews:
                 self._map_view(st, vp, model)
         imgui.end()
 
-    def _note(self, st, vp, text: str) -> None:
+    def _note(self, st, vp, text: str, waiting: bool = False) -> None:
         from imgui_bundle import imgui
+        if waiting:
+            spinner(imgui.get_window_draw_list(), vp.x + vp.w / 2, vp.y + vp.h / 2, st.scale, text)
+            return
         size = imgui.calc_text_size(text)
         imgui.get_window_draw_list().add_text(
             imgui.ImVec2(vp.x + (vp.w - size.x) / 2, vp.y + (vp.h - size.y) / 2), _u32(*TEXT_DIM), text)
@@ -283,7 +286,7 @@ class FlatViews:
         from imgui_bundle import imgui
         about = self._about(model)
         if not about or "error" in about:
-            self._note(st, vp, about.get("error") or "Preparing the map")
+            self._note(st, vp, about.get("error") or "Preparing the map", waiting="error" not in about)
             return
         link, sc, io_ = self.link, st.scale, imgui.get_io()
         x0, y1 = to_world(*about["bounds"][:2])
@@ -323,9 +326,11 @@ class FlatViews:
         if ground:
             self._tiles(st, draw, vp, (x, y, zoom), (0.0, 0.0, 1.0, 1.0), 2, ground["maxzoom"],
                         f"/basemap/{ground['id']}/{{}}/{{}}/{{}}.png")
-        self._tiles(st, draw, vp, (x, y, zoom), (x0, y0, x1, y1), about["minzoom"], about["maxzoom"],
-                    f"{about['path']}/tiles/{{}}/{{}}/{{}}.png?v={about['version']}")
+        shown = self._tiles(st, draw, vp, (x, y, zoom), (x0, y0, x1, y1), about["minzoom"], about["maxzoom"],
+                            f"{about['path']}/tiles/{{}}/{{}}/{{}}.png?v={about['version']}")
         draw.pop_clip_rect()
+        if not shown:
+            spinner(draw, vp.x + vp.w / 2, vp.y + vp.h / 2, sc, "Loading the map")
 
         p = 256 * 2 ** zoom
         lat = from_world(x, y)[1]
@@ -365,7 +370,8 @@ class FlatViews:
             x, y, zoom = fit()
         self._at[key] = (x, y, zoom)
 
-    def _tiles(self, st, draw, vp, at, box, least: int, most: int, url: str) -> None:
+    def _tiles(self, st, draw, vp, at, box, least: int, most: int, url: str) -> int:
+        """Draws the tiles in view; gives back how many it drew, or -1 when none is wanted (or too many)."""
         from imgui_bundle import imgui
         from slangpy.ui import imgui_bundle as bridge
         x, y, zoom = at
@@ -377,7 +383,8 @@ class FlatViews:
         tx1 = min(n - 1, math.floor(min(left + vp.w / p, box[2]) * n))
         ty1 = min(n - 1, math.floor(min(top + vp.h / p, box[3]) * n))
         if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 600:
-            return
+            return -1
+        shown = 0
         for ty in range(ty0, ty1 + 1):
             for tx in range(tx0, tx1 + 1):
                 a = imgui.ImVec2(round(vp.x + (tx / n - left) * p), round(vp.y + (ty / n - top) * p))
@@ -393,6 +400,8 @@ class FlatViews:
                     uv1 = imgui.ImVec2((tx % k + 1) / k, (ty % k + 1) / k)
                 if found is not None:
                     draw.add_image(bridge.texture_ref(found[0]), a, b, uv0, uv1)
+                    shown += 1
+        return shown if tx1 >= tx0 and ty1 >= ty0 else -1
 
     # the photos
 
@@ -418,7 +427,7 @@ class FlatViews:
         found = self._photo_list(chunk)
         photos = found["photos"] if found else []
         if not photos:
-            self._note(st, vp, "Reading the photos" if found is None else "No photos found")
+            self._note(st, vp, "Reading the photos" if found is None else "No photos found", waiting=found is None)
             return
         sc, io_ = st.scale, imgui.get_io()
         if not imgui.is_any_item_active() and not io_.want_text_input:
@@ -462,6 +471,8 @@ class FlatViews:
             draw.add_image(bridge.texture_ref(picture[0]), imgui.ImVec2(cx - rw / 2, cy - rh / 2),
                            imgui.ImVec2(cx + rw / 2, cy + rh / 2))
             draw.pop_clip_rect()
+        else:
+            spinner(draw, vp.x + w / 2, vp.y + h / 2, sc, "Loading the photo")
         self._chip(st, vp.x + 12 * sc, vp.y + 36 * sc,
                    f"{photos[self.photo]['name']}    {self.photo + 1:,} of {len(photos):,}")
         big = imgui.ImVec2(34 * sc, 56 * sc)

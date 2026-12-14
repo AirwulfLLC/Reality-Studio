@@ -169,7 +169,7 @@ class Tray:
 
     def _start(self, module: str, *words: str) -> None:
         with open(config.HOME / f"{module.rsplit('.', 1)[-1]}.log", "wb") as log:
-            subprocess.Popen([sys.executable, "-u", "-m", module, *words], cwd=str(ROOT), stdin=subprocess.DEVNULL,
+            subprocess.Popen([sys.executable, "-u", "-m", module, *words], cwd=str(config.work_dir()), stdin=subprocess.DEVNULL,
                              stdout=log, stderr=log, creationflags=0x08000000)
 
     def _menu(self) -> None:

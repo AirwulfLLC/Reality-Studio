@@ -153,15 +153,19 @@ def icon(path: Path) -> None:
     im.save(path, sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
 
 
-def compile_cs(source: Path, out: Path, ico: Path, defines: dict[str, str] | None = None) -> None:
+def compile_cs(source: Path, out: Path, ico: Path, defines: dict[str, str] | None = None, admin: bool = False) -> None:
     text = source.read_text(encoding="utf-8")
     for k, v in (defines or {}).items():
         text = text.replace(k, v)
     work = DIST / "build" / source.name
     work.parent.mkdir(parents=True, exist_ok=True)
     work.write_text(text, encoding="utf-8")
+    manifest = work.with_suffix(".manifest")
+    level = "requireAdministrator" if admin else "asInvoker"
+    manifest.write_text((HERE / "app.manifest").read_text(encoding="utf-8").replace('"asInvoker"', f'"{level}"'),
+                        encoding="utf-8")
     subprocess.run([str(CSC), "/nologo", "/target:winexe", "/optimize+", "/platform:anycpu",
-                    f"/out:{out}", f"/win32icon:{ico}", f"/win32manifest:{HERE / 'app.manifest'}",
+                    f"/out:{out}", f"/win32icon:{ico}", f"/win32manifest:{manifest}",
                     "/r:System.IO.Compression.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Web.Extensions.dll",
                     str(work)], check=True)
 
@@ -210,7 +214,7 @@ def main() -> None:
     icon(ico)
     compile_cs(HERE / "Launcher.cs", app / "Aertak Reality Studio.exe", ico)
     stub = DIST / "build" / "Setup.exe"
-    compile_cs(HERE / "Setup.cs", stub, ico, {"@VERSION@": v})
+    compile_cs(HERE / "Setup.cs", stub, ico, {"@VERSION@": v}, admin=True)
     head = stub.read_bytes()
     for code_only, name in ((False, f"Setup-{v}"), (True, f"Update-{v}-r{rid}")):
         payload = DIST / "build" / ("code.zip" if code_only else "app.zip")

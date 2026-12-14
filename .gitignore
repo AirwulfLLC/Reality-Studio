@@ -18,3 +18,4 @@ imgui.ini
 .env
 .env.*
 .claude/settings.local.json
+logs/

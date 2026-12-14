@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 HOME = Path(os.environ.get("AERTAK_HOME") or Path.home() / ".aertak")
+ROOT = Path(__file__).resolve().parents[2]
 DEFAULTS = {
     "projects": str(Path.home() / "Aertak Projects"),
     "last_folder": "",
@@ -17,6 +18,7 @@ DEFAULTS = {
     "basemap": "osm",
     "region_points": 90,
     "gpu_api": "vulkan",  # or "d3d12": the graphics API every step runs on.
+    "gpu": "",  # The GPU's name; empty: a dedicated GPU before an integrated one.
 }
 GPU_APIS = ("vulkan", "d3d12")
 
@@ -56,9 +58,21 @@ def swap(new: Path, old: Path, patience: float = 10.0) -> None:
             time.sleep(0.1)
 
 
+def work_dir() -> Path:
+    """Where the programs run, and so where they write logs/, outputs/ and .stbn/: the checkout, or for an
+    installed copy (whose folder needs admin rights to change) the settings folder."""
+    if (ROOT / "Uninstall.exe").is_file():
+        HOME.mkdir(parents=True, exist_ok=True)
+        return HOME
+    return ROOT
+
+
 def gpu_api() -> str:
-    api = settings()["gpu_api"]
-    return api if api in GPU_APIS else "vulkan"
+    """The graphics API to run on; also points the engine at the chosen GPU (``AERTAK_GPU``)."""
+    s = settings()
+    if s.get("gpu"):
+        os.environ["AERTAK_GPU"] = str(s["gpu"])
+    return s["gpu_api"] if s["gpu_api"] in GPU_APIS else "vulkan"
 
 
 def settings() -> dict:

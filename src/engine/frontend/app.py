@@ -499,6 +499,11 @@ class TrainingApplication:
         """Create the GPU device and shared queue lock.
         Separate from the pipeline so the hub can start before a dataset is chosen."""
         self.device = create_training_device(self.args)
+        info = self.device.info
+        from engine.frontend.reporting import crash_log
+        gpu = f"[diagnostics] GPU: {info.adapter_name} ({info.api_name})"
+        print(gpu, flush=True)
+        crash_log.note(gpu)
         self.slang_sessions = SlangSessions(self.device)
         self.gpu_lock = create_gpu_queue_lock(viewer_enabled=not self.args.no_viewer)
 

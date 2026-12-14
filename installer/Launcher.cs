@@ -22,7 +22,12 @@ static class Launcher
         foreach (string arg in args)
             line.Append(" \"").Append(arg.Replace("\"", "\\\"")).Append('"');
         ProcessStartInfo start = new ProcessStartInfo(python, line.ToString());
-        start.WorkingDirectory = root;
+        // The install folder needs admin rights to change: the app works in the user's own folder.
+        string home = Environment.GetEnvironmentVariable("AERTAK_HOME");
+        if (string.IsNullOrEmpty(home))
+            home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".aertak");
+        Directory.CreateDirectory(home);
+        start.WorkingDirectory = home;
         start.UseShellExecute = false;
         start.EnvironmentVariables["PYTHONPATH"] = Path.Combine(root, "src");
         start.EnvironmentVariables["PYTHONNOUSERSITE"] = "1";

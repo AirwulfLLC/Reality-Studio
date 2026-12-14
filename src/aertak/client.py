@@ -88,7 +88,7 @@ class Client:
                 flags = (0x08000000 | 0x00000200) if os.name == "nt" else 0
                 subprocess.Popen([sys.executable, "-u", "-m", "aertak.service"], stdin=subprocess.DEVNULL,
                                  stdout=log, stderr=log, creationflags=flags, close_fds=True,
-                                 cwd=str(Path(__file__).resolve().parents[2]),
+                                 cwd=str(config.work_dir()),
                                  start_new_session=os.name != "nt")
             until = time.time() + 40
             while self.running() is None:

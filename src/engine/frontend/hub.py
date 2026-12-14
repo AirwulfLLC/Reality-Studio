@@ -179,7 +179,8 @@ class TrainingHub:
             sources.update((path / "images_2", path / "poses_bounds.npy"))
         photos = dataset.image_dir
         if photos.is_dir() and photos.name != "images" and (args.width is None or args.height is None):
-            sample = min((p for p in photos.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png")), default=None)
+            from engine.survey.photos import PHOTO_SUFFIXES
+            sample = min((p for p in photos.iterdir() if p.suffix.lower() in PHOTO_SUFFIXES), default=None)
             if sample is not None:
                 sources.add(sample)
         if sparse is not None:

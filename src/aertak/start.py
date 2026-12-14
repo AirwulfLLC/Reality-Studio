@@ -11,7 +11,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import messagebox
 
-from aertak import APP_NAME, config, single, update
+from aertak import APP_NAME, config, crash, single, update
 from aertak.client import Client
 from aertak.tray import icon
 
@@ -34,6 +34,7 @@ class Window:
         self.done: queue.Queue = queue.Queue()
         self.seen: queue.Queue = queue.Queue()
         self.busy = False
+        self.retried = False  # Studio restarted once on the other graphics API after a GPU crash.
 
         tk.Label(root, text=APP_NAME, font=("Segoe UI Semibold", 17), bg=GROUND, fg=TEXT).pack(anchor="w")
         tk.Label(root, text="How do you want to start?", font=("Segoe UI", 10), bg=GROUND, fg=DIM).pack(
@@ -181,7 +182,7 @@ class Window:
         self.say("Opening Studio")
         config.HOME.mkdir(parents=True, exist_ok=True)
         with open(config.HOME / "studio.log", "wb") as log:
-            proc = subprocess.Popen([sys.executable, "-u", "-m", "aertak.studio"], cwd=str(ROOT),
+            proc = subprocess.Popen([sys.executable, "-u", "-m", "aertak.studio"], cwd=str(config.work_dir()),
                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=NO_WINDOW)
         self.busy = True
         self._enable()
@@ -196,8 +197,20 @@ class Window:
         else:
             self.busy = False
             self._enable()
+            other = config.HOME / "studio.log"
+            _what, _advice, gpu = crash.describe(proc.returncode, crash.tail(crash.find_log()) or crash.tail(other))
+            if gpu and not self.retried:
+                # A driver that fails on one graphics API often works on the other (integrated GPUs).
+                self.retried = True
+                api = "d3d12" if config.gpu_api() == "vulkan" else "vulkan"
+                config.change(gpu_api=api)
+                self.say(f"Studio stopped in the graphics driver: starting it again on "
+                         f"{'Direct3D 12' if api == 'd3d12' else 'Vulkan'}.")
+                self.root.after(800, self.open_studio)
+                return
             self.root.deiconify()
-            self.say(f"Studio stopped with an error. Details: {config.HOME / 'studio.log'}")
+            self.say("Studio stopped with an error.")
+            crash.Window(self.root, proc.returncode, other)
 
     def run_hidden(self) -> None:
         self.say("Starting")

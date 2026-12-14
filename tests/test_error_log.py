@@ -169,9 +169,9 @@ def test_main_installs_capture_before_device_setup_and_keeps_failure_exit_code(
     with pytest.raises(SystemExit) as result:
         app_module.main()
     assert result.value.code == 1
-    (log,) = logs.glob("perf-gs_*.log")
+    (log,) = logs.glob("aertak_*.log")
     text = log.read_text(encoding="utf-8")
-    assert "=== PERF-GS session" in text
+    assert "=== Aertak Reality Studio session" in text
     assert "native GPU setup failed" in text
     assert "RuntimeError: VK_ERROR_INITIALIZATION_FAILED" in text
     assert crash_log.begin_session(logs).previous_crash == log.resolve()

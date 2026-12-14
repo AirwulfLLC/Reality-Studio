@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from aertak import APP_NAME, __version__, basemap, config, presets
 from aertak.projects import MODEL, safe_name
+from engine.survey.photos import PHOTO_SUFFIXES
 from aertak.tools import all_tools
 from aertak.users import ADMIN, PERMISSIONS
 
@@ -149,6 +150,7 @@ class Settings(BaseModel):
     free_noise: bool | None = None
     basemap: str | None = None
     gpu_api: str | None = None
+    gpu: str | None = None
 
 
 def make_app(service, local: bool) -> FastAPI:
@@ -365,7 +367,7 @@ def make_app(service, local: bool) -> FastAPI:
         saved, skipped = 0, []
         for file in files:
             name = safe_name(Path(file.filename or "").name)
-            if not name or Path(name).suffix.lower() not in (".jpg", ".jpeg"):
+            if not name or Path(name).suffix.lower() not in PHOTO_SUFFIXES:
                 skipped.append(file.filename)
                 continue
             if shutil.disk_usage(target).free < MIN_FREE:

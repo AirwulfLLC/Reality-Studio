@@ -128,7 +128,7 @@ def open_window() -> None:
     """The update window, beside whatever runs now."""
     python = Path(sys.executable)
     windowless = python.with_name("pythonw.exe")
-    subprocess.Popen([str(windowless if windowless.is_file() else python), "-m", "aertak.update"], cwd=str(ROOT),
+    subprocess.Popen([str(windowless if windowless.is_file() else python), "-m", "aertak.update"], cwd=str(config.work_dir()),
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=NO_WINDOW)
 
@@ -223,7 +223,12 @@ class Window:
                                   f"{total / 1e6:.0f} MB")
 
     def _ready(self, path: Path) -> None:
-        subprocess.Popen([str(path), "/update"], cwd=str(path.parent))
+        try:
+            # The shell, not CreateProcess, so Windows can ask for the installer's admin rights.
+            os.startfile(str(path), "open", "/update", str(path.parent))  # noqa: S606
+        except OSError as error:  # Admin rights refused.
+            self._error(f"the installer did not start ({error.strerror or error})")
+            return
         self.root.destroy()
 
     def _error(self, text: str) -> None:

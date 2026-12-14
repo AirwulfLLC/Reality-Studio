@@ -241,6 +241,7 @@ class ViewerMemoryError(RuntimeError):
 
 
 MAX_FRAME_FAILURES = 5
+BUSY_FRAME_S = 1 / 20  # The interface's rate while a load runs: it leaves that load most of the GIL.
 
 LOD_MIN_SPLATS = 2_000_000
 
@@ -1618,6 +1619,39 @@ class Viewer:
                     self._grab.clear()
                     self._save_frame()
 
+        blank = self.device.create_texture(format=spy.Format.rgba32_float, width=1, height=1,
+                                           usage=spy.TextureUsage.shader_resource, label="viewer_blank")
+
+        def busy_frame(dt: float) -> None:
+            """While a load owns the scene: the interface, greyed out, under a spinner. Touches no scene
+            resource (they are being replaced), and skips the frame when the load holds the render lock."""
+            if not render_lock.acquire(blocking=False):
+                return
+            try:
+                from imgui_bundle import imgui
+                w, h = surf_w, surf_h
+                view.sample()
+                activity = view.activity
+                frame.has_data, frame.splats, frame.drawn = False, 0, 0
+                frame.busy = activity.caption() if activity.active else "Loading"
+                try:
+                    viewport_ = ui.build(w, h, dt, view, frame)
+                finally:
+                    frame.busy = ""
+                surface_tex = window_image.acquire()
+                if surface_tex is None:
+                    imgui.render()
+                    return
+                batch = self.runtime.command_batch("viewer_busy")
+                presenter.ensure(w, h)
+                present = presenter.record(batch.encoder, source=blank, src_size=(1, 1), viewport=viewport_,
+                                           has_scene=False, background=self.view_settings.background)
+                batch.encoder.blit(surface_tex, present)
+                ui.render(surface_tex, batch.encoder)
+                self.runtime.wait_for_submit(self.runtime.submit(batch, after_submit=surface.present))
+            finally:
+                render_lock.release()
+
         def on_resize(w, h):
             if self._suspend.is_set():
                 return
@@ -1637,6 +1671,7 @@ class Viewer:
             self.device, self._pipeline, self.runtime,
             on_reload=self.invalidate_scene) if self.hot_reload else None
         last_time = time.perf_counter()
+        busy_last = 0.0
         failures = 0
 
         def _reset_surface(surface, w, h, fmt) -> None:
@@ -1662,8 +1697,21 @@ class Viewer:
             while not window.should_close() and not self._stop_event.is_set():
                 self._run_main_thread_calls()
                 window.process_events()
-                if self._suspend.is_set():  # hub setup owns the GPU queue right now
-                    time.sleep(0.02)
+                if self._suspend.is_set():  # hub setup owns the scene right now
+                    now = time.perf_counter()
+                    if ui is not None and now - busy_last >= BUSY_FRAME_S:
+                        try:
+                            busy_frame(now - busy_last)
+                        except Exception as error:  # noqa: BLE001 - a spinner must never stop the viewer
+                            print(f"[Viewer] busy frame skipped: {error}")
+                            try:
+                                from imgui_bundle import imgui
+                                imgui.render()
+                            except Exception:  # noqa: BLE001
+                                pass
+                        busy_last = now
+                    time.sleep(0.01)
+                    last_time = time.perf_counter()
                     continue
                 if watcher:
                     watcher.poll()

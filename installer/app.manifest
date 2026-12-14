@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Runs as the user, no admin prompt, sharp on high-DPI screens. -->
+<!-- Sharp on high-DPI screens. build.py asks for admin rights in Setup's copy (the launcher runs as the user). -->
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="Aertak.RealityStudio"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">

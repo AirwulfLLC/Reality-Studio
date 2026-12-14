@@ -361,7 +361,7 @@ class Queue:
             log.write(f"\n== {step['title']} ({step['tool']}) - {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
             log.flush()
             proc = subprocess.Popen(
-                [sys.executable, "-u", "-m", "aertak.work", str(path)], cwd=str(ROOT),
+                [sys.executable, "-u", "-m", "aertak.work", str(path)], cwd=str(config.work_dir()),
                 env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)

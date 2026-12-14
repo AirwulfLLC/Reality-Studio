@@ -2,7 +2,7 @@
 
 """One error log per application session, in a fixed folder, and crash detection.
 
-Every session writes ``outputs/logs/perf-gs_<time>.log`` (stderr, Python tracebacks with
+Every session writes ``logs/aertak_<time>.log`` (in the working folder) (stderr, Python tracebacks with
 timestamps, native aborts via :class:`~engine.frontend.reporting.error_log.ErrorLog`).
 A marker file lives while the session runs; a marker left behind at the next start means
 the previous session did not exit cleanly (a crash, a kill, a power cut) and its log is
@@ -19,7 +19,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-LOG_DIR = Path("outputs/logs")
+LOG_DIR = Path("logs")
+PREFIX = "aertak_"
 KEEP_LOGS = 30
 MARKER = "session.running"
 
@@ -42,7 +43,7 @@ class Session:
 
 
 def _prune(folder: Path, keep: int) -> None:
-    logs = sorted(folder.glob("perf-gs_*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+    logs = sorted(folder.glob(f"{PREFIX}*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
     for old in logs[keep:]:
         try:
             old.unlink()
@@ -63,11 +64,11 @@ def begin_session(folder: Path | None = None, *, now: float | None = None) -> Se
         except (OSError, ValueError, KeyError, TypeError):
             previous = None
     stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now))
-    log = folder / f"perf-gs_{stamp}.log"
+    log = folder / f"{PREFIX}{stamp}.log"
     n = 1
     while log.exists():
         n += 1
-        log = folder / f"perf-gs_{stamp}_{n}.log"
+        log = folder / f"{PREFIX}{stamp}_{n}.log"
     _prune(folder, KEEP_LOGS - 1)
     marker.write_text(json.dumps({"log": str(log.resolve()), "pid": os.getpid()}),
                       encoding="utf-8")
@@ -86,9 +87,20 @@ def end_session(folder: Path | None = None) -> None:
 
 
 def header() -> str:
-    return (f"=== PERF-GS session {time.strftime('%Y-%m-%d %H:%M:%S')} | pid {os.getpid()} | "
+    return (f"=== Aertak Reality Studio session {time.strftime('%Y-%m-%d %H:%M:%S')} | pid {os.getpid()} | "
             f"Python {platform.python_version()} | {platform.platform()} ===\n"
             f"    args: {' '.join(sys.argv[1:])}\n")
+
+
+def note(text: str) -> None:
+    """A line in the session's log only (stderr lines also open the viewer's log panel)."""
+    if _current is None:
+        return
+    try:
+        with _current.open("a", encoding="utf-8") as f:
+            f.write(f"[{stamp()}] {text}\n")
+    except OSError:
+        pass
 
 
 def stamp() -> str:

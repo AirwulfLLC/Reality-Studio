@@ -8,7 +8,8 @@
 // An update with only the app's code carries needs-runtime.txt instead of runtime\: it installs only
 // over a copy whose runtime\id.txt matches, and leaves that runtime in place.
 //
-// Per-user, no admin rights: %LOCALAPPDATA%\Programs\Aertak Reality Studio by default.
+// For all users, with admin rights: C:\Program Files\Aertak Reality Studio by default. The app writes only to
+// the user's own folders (~/.aertak), never to its own.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -70,7 +71,7 @@ static class Setup
 
     public static string DefaultDir()
     {
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", App);
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), App);
     }
 
     // The projects folder lives in the app's own settings, ~/.aertak/settings.json.
@@ -118,13 +119,48 @@ static class Setup
         File.WriteAllText(file, new JavaScriptSerializer().Serialize(found));
     }
 
-    public static string InstalledDir()
+    public static string InstalledDir() { return Location(Registry.LocalMachine); }
+
+    // The folder an install recorded under this registry root, if it is still there.
+    static string Location(RegistryKey root)
     {
-        using (RegistryKey key = Registry.CurrentUser.OpenSubKey(UninstallKey))
+        using (RegistryKey key = root.OpenSubKey(UninstallKey))
         {
             string dir = key == null ? null : key.GetValue("InstallLocation") as string;
             return dir != null && File.Exists(Path.Combine(dir, Launcher)) ? dir : null;
         }
+    }
+
+    // Version 0.1.0 installed per user, in %LOCALAPPDATA%\Programs: removed once this copy is in place.
+    static void RemovePerUser(string dir)
+    {
+        string old = Location(Registry.CurrentUser);
+        if (old != null && !string.Equals(Path.GetFullPath(old).TrimEnd('\\'), dir, StringComparison.OrdinalIgnoreCase)
+            && Directory.Exists(Path.Combine(old, @"src\aertak")))
+        {
+            CloseRunning(old, null, true);
+            try { Remove(old); } catch (Exception) { }
+        }
+        foreach (string link in UserLinks()) if (File.Exists(link)) File.Delete(link);
+        Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+    }
+
+    static string[] UserLinks()
+    {
+        return new string[] {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), App + ".lnk"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), App + ".lnk") };
+    }
+
+    static string MenuLink()
+    {
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), App + ".lnk");
+    }
+
+    // Starts the app as the signed-in user, not with this program's admin rights.
+    public static void StartAsUser(string dir)
+    {
+        Process.Start(new ProcessStartInfo("explorer.exe", "\"" + Path.Combine(dir, Launcher) + "\"") { UseShellExecute = false });
     }
 
     // The zip sits after the program, then its offset (8 bytes) and Magic.
@@ -255,13 +291,12 @@ static class Setup
             }
             if (progress != null) progress(1, "Adding shortcuts");
             string launcher = Path.Combine(dir, Launcher);
-            string menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), App + ".lnk");
-            Shortcut(menu, launcher, dir);
+            Shortcut(MenuLink(), launcher, dir);
             string onDesktop = DesktopLink();
             if (desktop) Shortcut(onDesktop, launcher, dir);
             else if (File.Exists(onDesktop)) File.Delete(onDesktop);
 
-            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(UninstallKey))
+            using (RegistryKey key = Registry.LocalMachine.CreateSubKey(UninstallKey))
             {
                 key.SetValue("DisplayName", App);
                 key.SetValue("DisplayVersion", Version);
@@ -277,11 +312,12 @@ static class Setup
                 key.SetValue("EstimatedSize", (int)(total >> 10), RegistryValueKind.DWord);
             }
         }
+        RemovePerUser(dir);
     }
 
     static string DesktopLink()
     {
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), App + ".lnk");
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), App + ".lnk");
     }
 
     static void Remove(string path)
@@ -328,10 +364,9 @@ static class Setup
                                        App, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return 1;
         if (!CloseRunning(dir, null, silent)) return 1;
-        foreach (string link in new string[] {
-                     DesktopLink(),
-                     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), App + ".lnk") })
+        foreach (string link in new string[] { DesktopLink(), MenuLink(), UserLinks()[0], UserLinks()[1] })
             if (File.Exists(link)) File.Delete(link);
+        Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, false);
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
         foreach (string entry in Directory.GetFileSystemEntries(dir))
         {
@@ -533,7 +568,7 @@ class SetupForm : Form
         bar.Value = 1000;
         if (startAfter.Checked)
         {
-            Process.Start(new ProcessStartInfo(Path.Combine(dir, Setup.Launcher)) { WorkingDirectory = dir });
+            Setup.StartAsUser(dir);
             Close();
             return;
         }
