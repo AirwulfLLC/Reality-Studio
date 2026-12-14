@@ -47,7 +47,7 @@ jobs:
         shell: pwsh
         run: runtime\python\python.exe installer\build.py
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: installers
           path: dist/Aertak-Reality-Studio-*.exe

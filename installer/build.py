@@ -38,6 +38,7 @@ RUNTIME_FORMAT = 1  # raise when the staged runtime changes in a way the package
 # Committed files the installed app does not run from.
 LEFT_OUT = ("tests/", "scripts/", "installer/", "docs/images/", ".github/", ".claude/", ".gitignore",
             "MANIFEST.in", "setup.py", "install.bat", "install.ps1")
+PYTHON_EXES = ("python.exe", "pythonw.exe")
 # Parts of CPython the app never uses.
 PYTHON_LEFT_OUT = ("Doc", "include", "libs", "Tools", "Scripts", "Lib/site-packages", "Lib/test", "Lib/idlelib",
                    "Lib/ensurepip", "Lib/turtledemo", "Lib/lib2to3", "tcl/tix8.4.3")
@@ -88,7 +89,9 @@ def stage_runtime(stage: Path) -> None:
 
     def ignore(folder, names):
         here = Path(folder).resolve()
-        return [n for n in names if (here / n).resolve() in skip or n == "__pycache__"]
+        return [n for n in names if (here / n).resolve() in skip or n == "__pycache__"
+                # CPython's own setup program, in some copies (GitHub's runners)
+                or (here == RUNTIME.resolve() and n.lower().endswith(".exe") and n.lower() not in PYTHON_EXES)]
     shutil.copytree(RUNTIME, target, ignore=ignore)
     site = RUNTIME / "Lib" / "site-packages"
     out = target / "Lib" / "site-packages"
