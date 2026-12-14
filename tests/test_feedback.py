@@ -40,7 +40,8 @@ def site(tmp_path, monkeypatch):
     (tmp_path / "logs").mkdir()
     for k in range(5):
         (tmp_path / "logs" / f"aertak_2026121{k}_000000.log").write_text(f"session {k}\n" * 10)
-    (tmp_path / "service.log").write_text("service\n")
+        __import__("os").utime(tmp_path / "logs" / f"aertak_2026121{k}_000000.log", (k * 100, k * 100))
+    (tmp_path / "service.log").write_bytes(b"[service] started, process 1\nold\n[service] started, process 2\nnew\n")
     yield got, answer
     server.shutdown()
 
@@ -56,9 +57,9 @@ def test_feedback_sends_the_text_and_what_the_user_ticked(site):
     sent = _fields(got[0])
     assert sent["title"] == b"It froze" and sent["description"] == b"During matching."
     assert json.loads(sent["machine"])["gpus"] == ["A GPU"]
-    names = zipfile.ZipFile(io.BytesIO(sent["report"])).namelist()
-    assert "machine.json" in names and "service.log" in names
-    assert len([n for n in names if n.startswith("aertak_")]) == feedback.LOGS  # the newest only
+    zipped = zipfile.ZipFile(io.BytesIO(sent["report"]))
+    assert sorted(zipped.namelist()) == ["aertak_20261214_000000.log", "machine.json", "service.log"]  # the latest session
+    assert zipped.read("service.log") == b"[service] started, process 2\nnew\n"
     feedback.send("Idea", "More views.", with_logs=False, with_machine=False)
     sent = _fields(got[1])
     assert "report" not in sent and sent["machine"] == b""

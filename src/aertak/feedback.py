@@ -18,7 +18,6 @@ from pathlib import Path
 from aertak import __version__, config, crash
 
 URL = os.environ.get("AERTAK_FEEDBACK_URL", "https://studio.aertak.com/api/feedback.php")
-LOGS = 3  # newest session logs sent
 LOG_BYTES = 2 * 1024 * 1024  # of each log, its end
 MAX_ZIP = 8 * 1024 * 1024  # what the site takes
 
@@ -71,20 +70,21 @@ def machine() -> dict:
 
 
 def logs() -> list[Path]:
-    """The logs worth reading: the newest sessions' (with one that did not end cleanly), the service's and Studio's."""
-    found = sorted(crash.logs().glob("aertak_*.log"), key=lambda p: p.stat().st_mtime)[-LOGS:]
-    broken = crash.find_log()
-    if broken is not None and broken not in found:
-        found.append(broken)
-    found += [p for p in (config.HOME / "service.log", config.HOME / "studio.log") if p.is_file()]
-    return found
+    """The latest session's logs: its own (the one that did not end cleanly, if any, else the newest),
+    Studio's (rewritten at each start) and the service's (only its last start is sent)."""
+    return [p for p in (crash.find_log(), config.HOME / "studio.log", config.HOME / "service.log")
+            if p is not None and p.is_file()]
 
 
 def _tail(path: Path, size: int) -> bytes:
     with open(path, "rb") as f:
         f.seek(0, os.SEEK_END)
         f.seek(max(0, f.tell() - size))
-        return f.read()
+        data = f.read()
+    if path.name == "service.log":  # written to by every start: keep the last one
+        start = data.rfind(b"[service] started")
+        data = data[start:] if start >= 0 else data
+    return data
 
 
 def report(with_logs: bool, with_machine: bool) -> bytes:

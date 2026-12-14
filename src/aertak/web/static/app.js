@@ -333,7 +333,7 @@ async function feedbackDialog() {
     el("label", { htmlFor: "fb_text" }, "What happened, or what you would like"), text,
     el("label", { htmlFor: "fb_email" }, "Your email, to get an answer (optional, private)"), email,
     el("div", { class: "ticks" },
-      el("label", { class: "tick" }, logs, "Include the logs (and the crash report, if any)"),
+      el("label", { class: "tick" }, logs, "Include the logs of the latest session (with its crash report, if any)"),
       el("label", { class: "tick" }, machine, "Include this computer's description")),
     el("details", { class: "sent" }, el("summary", { class: "dim" }, "What is sent along"), contents,
       el("p", { class: "dim" }, "Logs hold folder and file names.")),

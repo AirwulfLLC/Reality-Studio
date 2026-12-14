@@ -681,7 +681,7 @@ class StudioPanels:
         _, d["email"] = imgui.input_text("##email", d["email"])
         imgui.spacing()
         contents = d["contents"] or {}
-        _, d["logs"] = imgui.checkbox("Include the logs (and the crash report, if any)", d["logs"])
+        _, d["logs"] = imgui.checkbox("Include the logs of the latest session (with its crash report, if any)", d["logs"])
         if contents.get("logs"):
             self._tip("\n".join(contents["logs"]))
         _, d["machine"] = imgui.checkbox("Include this computer's description", d["machine"])

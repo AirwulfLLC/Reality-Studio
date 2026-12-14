@@ -559,7 +559,7 @@ def make_app(service, local: bool) -> FastAPI:
     @api.post("/feedback")
     def send_feedback(new: Feedback):
         """Send feedback to the developer: title and description become a public GitHub issue; the
-        email, logs and machine description go privately."""
+        email, the latest session's logs and the machine description go privately."""
         try:
             return feedback.send(new.title, new.description, new.email, new.logs, new.machine)
         except ValueError as error:
