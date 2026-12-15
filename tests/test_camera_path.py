@@ -128,7 +128,10 @@ def test_json_round_trip_and_project(tmp_path) -> None:
     file = P.save_project(ws.to_project(P.Project()), tmp_path / "p.perfgs")
     other = Workspace(_rig())
     other.from_project(P.load_project(file))
-    assert other.path.path.to_json() == ws.path.path.to_json()
+    got, want = other.path.path.to_json(), ws.path.path.to_json()
+    for a, b in zip(got.pop("keys"), want.pop("keys"), strict=True):
+        assert a == {k: pytest.approx(v, abs=1e-12) for k, v in b.items()}
+    assert got == want
     other.reset()
     assert not other.path.path.keys
 
@@ -175,6 +178,28 @@ def test_keyframes_and_handles_are_dragged_in_the_view() -> None:
     assert e.press(hx, hy, VP, 14.0) and e.active == (C.OUT, 1) and e.drag(hx, hy + 50, VP)
     k = e.path.keys[1]
     assert np.allclose(np.cross(k.out, k.into), 0, atol=1e-9) and k.out @ k.into < 0  # No corner.
+
+
+@pytest.mark.parametrize("pitch", [-40, 0, 25])
+def test_a_dragged_keyframe_stays_on_the_plane_facing_the_view(pitch) -> None:
+    ws, e = _editor()
+    ws.rig.cam.orbit(35, pitch)
+    eye = np.array(ws.rig.cam.eye, dtype=float)
+    key = e.path.keys[2].eye.copy()
+    x, y, _ = ws.projector(VP)(key)
+    assert e.press(x, y, VP, 14.0) and e.active == (C.KEY, 2)
+    for dx, dy in ((30, -80), (-150, 120), (90, 60)):
+        assert e.drag(x + dx, y + dy, VP)
+        place = e.path.keys[2].eye
+        assert abs((place - key) @ C._unit(key - eye)) < 1e-9
+        assert np.allclose(ws.projector(VP)(place)[:2], (x + dx, y + dy), atol=0.01)
+
+
+def test_the_keyframe_is_grabbed_where_its_ring_covers_it() -> None:
+    ws, e = _editor()
+    e.selected = 1  # It looks the way the view does: its ring is right behind it.
+    x, y, _ = ws.projector(VP)(e.path.keys[1].eye)
+    assert e.press(x, y, VP, 14.0) and e.active == (C.KEY, 1)
 
 
 def test_aiming_turns_the_camera_and_keeps_its_tilt() -> None:

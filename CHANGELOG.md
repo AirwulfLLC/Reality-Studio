@@ -4,8 +4,12 @@ Each release's section here is the top of its release page on GitHub.
 
 ## 0.2.8
 
+**Changed**
+- Camera path: a keyframe dragged in the 3D view now moves across the view, never nearer or further. Turn the view and drag again to place it in the other direction. The handles, the yellow ring and the point looked at move the same way; Shift still moves straight up and down.
+
 **Fixed**
 - Alignment: a clip that only a few photos tie to the rest could end up in the wrong place, as one block, and show its subject twice in the model, while the log reported a good error. The adjustment stopped before such a clip had reached its place. It now goes on until no camera moves any more. On the 372-photo test every camera is now where Metashape puts it, for a few seconds more. Align again the projects without GPS where something shows twice, then train again.
+- Camera path: seen from right behind a camera, a click on it could turn it instead of moving it.
 
 ## 0.2.7
 

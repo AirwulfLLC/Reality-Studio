@@ -19,6 +19,7 @@ from engine.frontend.viewer.tools import _line_param, _ray_plane, view_matrix
 SAMPLES = 48  # Points per segment of the arc-length table.
 KEY, OUT, IN, AIM, TARGET = "key", "out", "in", "aim", "target"
 MAX_UNDO = 50
+KEY_FIRST_PX = 5.0  # A keyframe is grabbed before its ring or handles this much nearer the cursor.
 
 
 def _vec(v) -> np.ndarray:
@@ -650,6 +651,10 @@ class PathEditor:
             if q is None:
                 continue
             d = (q[0] - x) ** 2 + (q[1] - y) ** 2
+            if d >= radius * radius:
+                continue
+            if handle[0] == KEY:  # Over the ring and handles that a view along the camera puts on top of it.
+                d -= KEY_FIRST_PX ** 2
             if d < best_d:
                 best, best_d = handle, d
         return best
@@ -666,8 +671,8 @@ class PathEditor:
         return True
 
     def drag(self, x: float, y: float, viewport, *, vertical: bool = False) -> bool:
-        """The grabbed handle follows the cursor over the ground plane (Shift: up and down; seen
-        from the side: across the view)."""
+        """The grabbed handle follows the cursor on the plane that faces the view through it, so it
+        comes no nearer and goes no further (Shift: straight up and down)."""
         s = self._drag
         if s is None or self.active is None:
             return False
@@ -681,10 +686,7 @@ class PathEditor:
         up = _unit(self.ws.vertical())
         if s["mode"] is None or s["mode"][0] != vertical:
             point = s["point"] if s["mode"] is None else dict(self.positions())[self.active].copy()
-            normal = None
-            if not vertical:
-                steep = abs(float(_unit(point - origin) @ up)) > 0.2
-                normal = up if steep else np.asarray(self.ws.rig.cam.forward, dtype=np.float64)
+            normal = None if vertical else _unit(point - origin)
             start_ray = ray if s["mode"] is not None else np.asarray(
                 self.ws.rig.ray(*s["press"], viewport), dtype=np.float64)
             anchor = (_line_param(origin, start_ray, point, up) if vertical
