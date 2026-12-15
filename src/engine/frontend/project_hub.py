@@ -72,7 +72,10 @@ def recentre_offset(means) -> tuple[float, float, float] | None:
         return None
     sample = means[:: max(1, len(means) // 100_000)]
     centre = np.median(sample, axis=0)
-    if float(np.max(np.abs(centre))) < RECENTRE_ABOVE:
+    # World coordinates are far from zero for the model's size. A model without GPS can have big
+    # numbers about zero too: moving it would part it from its cameras.
+    size = float(np.median(np.linalg.norm(sample - centre, axis=1)))
+    if float(np.max(np.abs(centre))) < max(RECENTRE_ABOVE, 10.0 * size):
         return None
     return tuple(float(v) for v in np.round(centre))
 

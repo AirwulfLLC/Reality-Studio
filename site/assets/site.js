@@ -27,13 +27,15 @@ function progress(section) {
 }
 
 /* ---------- films: short clips without sound that the scroll moves back and forth ---------- */
-// Encoded with a key frame every 12 so that any moment shows at once; fetched whole, when one is near.
+// Encoded with a key frame every 12 so that any moment shows at once; fetched whole, one after
+// the other in page order as soon as the page has loaded.
 
 const square = matchMedia("(max-aspect-ratio: 1/1)").matches ? "-small" : "";
 const frozen = still || navigator.connection?.saveData === true;
 
 class Film {
   constructor(fig) {
+    this.version = fig.dataset.film === "photo" ? 5 : 4;
     this.fig = fig;
     this.at = this.to = 0;
     this.base = `/assets/video/${fig.dataset.film}`;
@@ -41,16 +43,11 @@ class Film {
     Object.assign(this.poster, { alt: "", decoding: "async" });
     fig.append(this.poster);
     this.show(frozen ? "last" : "first");
-    if (frozen) return;
-    const near = new IntersectionObserver(es => {
-      if (es.some(e => e.isIntersecting)) { near.disconnect(); this.load(); }
-    }, { rootMargin: "120% 0px" });
-    near.observe(fig);
   }
-  show(which) { this.poster.src = `${this.base}-${which}${square}.webp?v=4`; }
+  show(which) { this.poster.src = `${this.base}-${which}${square}.webp?v=${this.version}`; }
   async load() {
     try {
-      const answer = await fetch(`${this.base}${square}.mp4?v=4`);
+      const answer = await fetch(`${this.base}${square}.mp4?v=${this.version}`);
       if (!answer.ok) throw new Error(answer.status);
       const v = document.createElement("video");
       Object.assign(v, { muted: true, playsInline: true, preload: "auto", src: URL.createObjectURL(await answer.blob()) });
@@ -87,6 +84,14 @@ const scenes = [...document.querySelectorAll("[data-scene]")].map(el => ({
   el, film: new Film(el.querySelector("[data-film]")),
   captions: [...el.querySelectorAll(".captions li")].map(li => ({ li, from: +li.dataset.from, to: +li.dataset.to })),
 }));
+
+async function loadFilms() {
+  for (const film of [heroFilm, ...scenes.map(s => s.film)]) await film.load();
+}
+if (!frozen) {
+  if (document.readyState === "complete") loadFilms();
+  else addEventListener("load", loadFilms, { once: true });
+}
 
 /* ---------- the statement: one word at a time ---------- */
 

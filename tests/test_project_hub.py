@@ -106,6 +106,8 @@ def test_recentre_offset_only_for_world_coordinates():
     rng = np.random.default_rng(0)
     local = rng.normal(size=(1000, 3)) * 50
     assert recentre_offset(local) is None
+    # No GPS and a huge scale: big numbers about zero, not world coordinates.
+    assert recentre_offset(local * 1e5 + 2e5) is None
     world = local + np.array([2_713_420.4, 1_091_064.7, 295.2])
     shift = recentre_offset(world)
     assert shift is not None and all(float(v).is_integer() for v in shift)

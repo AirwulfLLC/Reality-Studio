@@ -1049,12 +1049,15 @@ class SceneToolsUI:
         tex, (pw, ph) = got
         h = vp.h
         w = h * pw / max(ph, 1)
-        x0 = vp.x + (vp.w - w) * 0.5
+        # The view looks along the lens axis, which is not quite the middle of the photo.
+        proj = ws.rig.sets[hit.set_index].cameras[hit.index][1].proj_matrix
+        x0 = vp.x + (vp.w - w) * 0.5 - float(proj[0][2]) * w * 0.5
+        y0 = vp.y - float(proj[1][2]) * h * 0.5
         alpha = ws.overlay_opacity if ws.overlay_mode == "blend" else 1.0
         if ws.overlay_mode == "swipe":
             draw.push_clip_rect(imgui.ImVec2(vp.x, vp.y),
                                 imgui.ImVec2(vp.x + vp.w * ws.overlay_split, vp.y + vp.h), True)
-        draw.add_image(bridge.texture_ref(tex), imgui.ImVec2(x0, vp.y), imgui.ImVec2(x0 + w, vp.y + h),
+        draw.add_image(bridge.texture_ref(tex), imgui.ImVec2(x0, y0), imgui.ImVec2(x0 + w, y0 + h),
                        imgui.ImVec2(0, 0), imgui.ImVec2(1, 1), self._u32(1, 1, 1, alpha))
         if ws.overlay_mode == "swipe":
             draw.pop_clip_rect()
