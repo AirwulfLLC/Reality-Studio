@@ -202,11 +202,19 @@ SOFTWARE.
 Copyright (c) 2025 World Labs Technologies, Inc. and (c) 2010-2025 three.js authors,
 under the MIT License. Their licence texts are in `src/aertak/web/static/vendor`.
 
+## For use of SkyWater-Seg
+
+The sky mask's network (`skywater_segformer_b2_fp16.onnx`, https://github.com/Vincentqyw/skywater_seg)
+is not part of this repository or its installers: the program downloads it when the sky mask is first used.
+Its author publishes it under the MIT License. It is a fine-tuned SegFormer, whose original weights NVIDIA
+licenses for non-commercial use (https://github.com/NVlabs/SegFormer). For other uses, turn
+**Mask out the sky** off.
+
 ## In the Windows installer
 
 The installer carries CPython (Python Software Foundation License, `runtime\python\LICENSE.txt`)
 and the packages the program runs on: SlangPy (Apache 2.0), NumPy and SciPy (BSD 3-Clause and
-others), OpenCV (Apache 2.0), Pillow (MIT-CMU), imgui-bundle (MIT), FastAPI and Pydantic (MIT),
+others), OpenCV (Apache 2.0), Pillow (MIT-CMU), imgui-bundle (MIT), ONNX Runtime (MIT), FastAPI and Pydantic (MIT),
 Starlette and Uvicorn (BSD 3-Clause), with their dependencies, and plyfile (GPL 3.0 or later,
 used to read and write `.ply` files). Each package's licence is installed with it, in its
 `*.dist-info` folder under `runtime\python\Lib\site-packages`.

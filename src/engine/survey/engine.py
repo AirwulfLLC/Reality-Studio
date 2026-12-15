@@ -63,6 +63,7 @@ class SurveyOptions:
     exclude: tuple[str, ...] = ()
     cache: str = ""
     backend: str = "vulkan"
+    sky: str = ""  # the sky network's file: features in the sky are left out
     clips: bool = False  # photos without GPS: matched along each clip, read from the file names
 
 
@@ -79,7 +80,7 @@ class SurveyEngine(threading.Thread):
         keep.mkdir(parents=True, exist_ok=True)
         self.images = keep / "images"
         self.scene = self.work / "scene"
-        self.database = keep / "database.db"
+        self.database = keep / ("database-sky.db" if options.sky else "database.db")
         self.adjuster = K.Aligner(self.work, self.images, self.database, self.log,
                                    options.chunk_photos, options.memory_gb, options.backend,
                                    options.cg_precision)
@@ -154,19 +155,43 @@ class SurveyEngine(threading.Thread):
 
     def _align(self, gpu: Gpu) -> None:
         self.work.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(self.work / "sky", ignore_errors=True)  # Training's masks of an earlier alignment.
         self._step("reading photos", self._read)
         names = self.photos.kept
         if len(names) < 3:
             raise RuntimeError(f"only {len(names)} usable photos")
         self._step("preparing photos", lambda: self._shrink(names))
+        finder, seen = None, []
+        if self.opts.sky:
+            from engine.data.sky import SkyFinder
+            finder = SkyFinder(self.opts.sky)
+
+        def sky(name: str):
+            """The photo's sky; a network that fails only means keeping the features there."""
+            nonlocal finder
+            if finder is None:
+                return None
+            try:
+                mask = finder.of_file(self.images / name, self.photos.photos[name].pitch)
+            except Exception as error:                 # noqa: BLE001
+                if finder is not None:
+                    self.log(f"the sky could not be masked: {error}")
+                finder = None
+                return None
+            seen.append(mask is not None)
+            return mask
         found = Correspondences(gpu, self.database, self.images, progress=self._counted,
-                                stopped=self._cancel.is_set)
+                                stopped=self._cancel.is_set, sky=sky)
         self.log({"dp4a": "nearest neighbours on the GPU (DP4A)",
                   "bytes": "nearest neighbours on the GPU (bytes by hand: faster than DP4A here)",
                   "cpu": "nearest neighbours on the CPU: faster than this GPU"}[found.matcher.route])
         self._step("features", lambda: found.extract(
             {n: self.photos.photos[n].camera for n in names},
             {n: (p.lat, p.lon, p.alt) for n in names if (p := self.photos.photos[n]).located}))
+        if finder is not None and seen:
+            self.log(f"the sky shows in {sum(seen):,} of {len(seen):,} photos: no features taken there "
+                     f"(found on the {finder.on or 'CPU'})")
+            finder.close()
         missing = found.missing(names)
         if missing:
             self.log(f"{len(missing):,} of {len(names):,} photos gave no features "

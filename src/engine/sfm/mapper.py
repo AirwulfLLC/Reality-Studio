@@ -30,6 +30,7 @@ MIN_INLIERS = 30
 MAX_ROTATION_ERROR = 5.0  # degrees, pairs disagreeing more with the averaged rotations are dropped
 EPIPOLAR_PX = 2.0
 TRACKS_PER_PHOTO = 300
+SAMPLES, SAMPLES_UP_TO = 5, 500  # samples of the tracks to try when one does not place every photo, in so small a group
 THREADS = 8
 FAR = 20.0  # times the median distance from the middle: a camera the track solve flung away
 MIN_CORE = 8
@@ -198,7 +199,7 @@ def pose_tracks(sv, edges: list[Edge], kept: np.ndarray) -> np.ndarray:
 
 
 def positions_from_tracks(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndarray,
-                          iterations: int = 3) -> np.ndarray:
+                          iterations: int = 3, seed: int = 0) -> np.ndarray:
     """Camera centres with the rotations known, by LiGT (Cai et al. 2021): on each of ``tracks``
     the two views of widest parallax give the point's depth linearly in their centres, and every
     other view's ray must pass through that point. The centres (first photo at the origin) are
@@ -208,7 +209,7 @@ def positions_from_tracks(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndar
     where[photos] = np.arange(len(photos))
     offset = np.cumsum([0] + [len(k) for k in sv.kp])
     length = np.bincount(tracks[tracks >= 0])
-    dice = np.random.default_rng(0).random(len(length))
+    dice = np.random.default_rng(seed).random(len(length))
     obs_photo, obs_track, rays = [], [], []
     for p in photos:
         t = tracks[offset[p]:offset[p + 1]]
@@ -290,7 +291,7 @@ def ligt(obs_photo: np.ndarray, obs_track: np.ndarray, rays: np.ndarray, n: int,
     return centres / max(spread, 1e-12)
 
 
-def consistent_positions(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndarray):
+def consistent_positions(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndarray, seed: int = 0):
     """(photos, centres) of the track solve without the photos whose scale the tracks do not tie
     to the rest: the eigenvector flings such groups far out or collapses them onto one point.
     Those are left out and the rest is solved again; None when no solve settles."""
@@ -299,7 +300,7 @@ def consistent_positions(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndarr
         photos = _tied(photos, tracks, offset)
         if len(photos) < MIN_CORE:
             return None
-        centres = positions_from_tracks(sv, photos, R, tracks)
+        centres = positions_from_tracks(sv, photos, R, tracks, seed=seed)
         d = np.linalg.norm(centres - np.median(centres, 0), axis=1)
         scale = max(float(np.median(d)), 1e-12)
         bad = d > FAR * scale
@@ -328,7 +329,7 @@ def _tied(photos: np.ndarray, tracks: np.ndarray, offset: np.ndarray) -> np.ndar
 
 
 def seed_positions(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndarray, edges: list[Edge],
-                   kept: np.ndarray):
+                   kept: np.ndarray, seed: int = 0):
     """A core that the tracks surely tie together: the photo with the most kept pairs and the
     photos it pairs with; None when even that does not settle."""
     member = np.zeros(len(sv.names), bool)
@@ -337,8 +338,8 @@ def seed_positions(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndarray, ed
     if not len(pairs):
         return None
     hub = np.argmax(np.bincount(pairs.reshape(-1), minlength=len(sv.names)))
-    seed = np.unique(np.r_[hub, pairs[pairs[:, 0] == hub, 1], pairs[pairs[:, 1] == hub, 0]])
-    return consistent_positions(sv, seed, R, tracks)
+    near = np.unique(np.r_[hub, pairs[pairs[:, 0] == hub, 1], pairs[pairs[:, 1] == hub, 0]])
+    return consistent_positions(sv, near, R, tracks, seed)
 
 
 def _rays(sv, photo: int, R: np.ndarray) -> np.ndarray:
@@ -497,8 +498,8 @@ def join(main: dict[int, np.ndarray], part: dict[int, np.ndarray], R: np.ndarray
 
 
 def place_all(sv, group: np.ndarray, R: np.ndarray, edges: list[Edge], kept: np.ndarray,
-              say: Callable[[str], None] = print) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(photos, rotations, centres) of the photos of ``group`` the tracks place: a consistent
+              seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray, str]:
+    """(photos, rotations, centres, what was done) of the photos of ``group`` the tracks place: a consistent
     core and the photos placed from its points; then the same for the photos left, each such
     part joined to the first through the pairs between them (also those rotation averaging set
     aside: it averages over all, so a weakly linked part's pairs disagree with it), and a last
@@ -508,7 +509,8 @@ def place_all(sv, group: np.ndarray, R: np.ndarray, edges: list[Edge], kept: np.
     main: dict[int, np.ndarray] = {}
     rest, parts, apart = group, 0, 0
     while len(rest) >= MIN_CORE:
-        found = consistent_positions(sv, rest, R, tracks) or seed_positions(sv, rest, R, tracks, edges, kept)
+        found = (consistent_positions(sv, rest, R, tracks, seed)
+                 or seed_positions(sv, rest, R, tracks, edges, kept, seed))
         if found is None:
             break
         photos, centres = place_rest(sv, rest, *found, R, tracks)
@@ -527,15 +529,38 @@ def place_all(sv, group: np.ndarray, R: np.ndarray, edges: list[Edge], kept: np.
             turned[p] = R[p] @ turn.T
         parts += 1
     if not main:
-        return np.zeros(0, int), np.zeros((0, 3, 3)), np.zeros((0, 3))
+        return np.zeros(0, int), np.zeros((0, 3, 3)), np.zeros((0, 3)), ""
     keys = np.array(sorted(main))
     photos, centres = place_rest(sv, group, keys, np.array([main[p] for p in keys]), turned, tracks)
     joined = f", {parts} more part{'s' if parts != 1 else ''} joined" if parts else ""
     left = len(group) - len(photos)
-    say(f"positions of {len(photos):,} photos from the tracks and the points they see{joined}"
-        + (f"; {left:,} left out" + (f" ({apart:,} in parts with too few pairs to the rest)" if apart else "")
-           if left else ""))
-    return photos, turned[photos], centres
+    done = (f"positions of {len(photos):,} photos from the tracks and the points they see{joined}"
+            + (f"; {left:,} left out" + (f" ({apart:,} in parts with too few pairs to the rest)" if apart else "")
+               if left else ""))
+    return photos, turned[photos], centres, done
+
+
+def place(sv, group: np.ndarray, R: np.ndarray, edges: list[Edge], kept: np.ndarray,
+          say: Callable[[str], None] = print,
+          stopped: Callable[[], bool] = lambda: False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(photos, rotations, centres) of ``group``: one solve of a sample of the tracks when that
+    places all, else :func:`place_all`. Whether a weakly linked clip holds can hang on which
+    tracks were drawn, so other samples are tried and the one that places the most photos wins."""
+    tracks, best = pose_tracks(sv, edges, kept), None
+    for seed in range(SAMPLES if len(group) <= SAMPLES_UP_TO else 1):
+        if stopped():
+            raise RuntimeError("stopped")
+        core = consistent_positions(sv, group, R, tracks, seed)
+        if core is not None and len(core[0]) == len(group):
+            return group, R[group], core[1]
+        found = place_all(sv, group, R, edges, kept, seed)
+        if best is None or len(found[0]) > len(best[0]):
+            best = found
+        if len(best[0]) == len(group):
+            break
+    if len(best[0]):
+        say(best[3])
+    return best[:3]
 
 
 def start(sv, gps: np.ndarray | None = None, say: Callable[[str], None] = print,
@@ -564,13 +589,10 @@ def start(sv, gps: np.ndarray | None = None, say: Callable[[str], None] = print,
             rot[group] = align_to_gps(R, edges, kept, gps)[group]
             pos[group] = gps[group]
         else:
-            core = consistent_positions(sv, group, R, pose_tracks(sv, edges, kept))
-            if core is not None and len(core[0]) == len(group):
-                rot[group], pos[group] = R[group], core[1]  # one solve places all: as before
-            else:
-                group, rot[group], pos[group] = place_all(sv, group, R, edges, kept, say)
-                if not len(group):
-                    say("the tracks do not place these photos together")
-                    continue
+            group, turned, centres = place(sv, group, R, edges, kept, say, stopped)
+            if not len(group):
+                say("the tracks do not place these photos together")
+                continue
+            rot[group], pos[group] = turned, centres
         registered[group] = True
     return rot, pos, registered

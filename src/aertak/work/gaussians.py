@@ -81,7 +81,7 @@ class Trainer:
         from engine.frontend.settings import LARGE, PRESET, SCENE_SIZE, SETTINGS_MAP, TrainingSetup
         self.job = job
         sys.argv = sys.argv[:1]
-        from aertak import config
+        from aertak import config, sky
         args = parse_args(["--no-viewer", "--backend", config.gpu_api()])
         self.setup = TrainingSetup.from_args(args)
         self.setup.set(SCENE_SIZE, LARGE)
@@ -92,6 +92,10 @@ class Trainer:
         self.link = self.app.viewer = _session(job)
         self.app._create_device()
         self._noise()
+        self.sky = None
+        if found := sky.wanted(job):
+            from engine.data.sky import SkyFinder
+            self.sky = SkyFinder(found)
 
     def _noise(self) -> None:
         """The licence-free noise pattern, where the published one is not wanted or not there."""
@@ -124,8 +128,11 @@ class Trainer:
                 seed = P.shifted(seed, -np.asarray(prepared.origin))
 
             def end() -> None:
-                app.refine_seed = app.refine_cameras = app.region = None
+                app.refine_seed = app.refine_cameras = app.region = app.sky = None
             stack.callback(end)
+            if self.sky is not None:
+                from engine.data.sky import SkyTargets
+                app.sky = SkyTargets(self.sky, self.job.folder("alignment") / "_survey" / "sky")
             if region is not None:
                 prepared = prepared or load_colmap(scene, init_opacity=app.args.init_opacity)
                 here = TrainingRegion(region.moved(-np.asarray(prepared.origin)))

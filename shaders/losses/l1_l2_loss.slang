@@ -4,6 +4,7 @@
 // Sum-over-pixels convention (no 1/N), matching the backward rasterizer's accumulation.
 
 #include "../common/stbn.slang"
+#include "target_alpha.slang"
 
 [shader("compute")]
 [numthreads(16, 16, 1)]
@@ -35,9 +36,9 @@ void computeLossGrad(
 
     float4 rendered = output_image[p];
     float4 target = target_image[p];
-    if (w_alpha <= 0.0 && target.a == 0.0)   // a pixel to ignore
+    if (w_alpha <= 0.0 && !isLearned(target.a))
     {
-        dL_dC[p] = float4(0.0);
+        dL_dC[p] = unlearnedGrad(target.a, rendered.a) * stbn_scale;
         return;
     }
 

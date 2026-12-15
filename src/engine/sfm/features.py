@@ -16,6 +16,7 @@ import slangpy as spy
 from engine.backend.compute.gpu import CommandRecorder
 from engine.backend.compute.kernels import KernelLibrary
 from engine.backend.compute.passes import ComputePass
+from engine.data.sky import at_points
 from engine.sfm.state import _USAGE, _Buffer
 
 _SHADER = "sfm/sift.slang"
@@ -73,8 +74,9 @@ class Sift:
             w, h = w // 2, h // 2
         return out
 
-    def extract(self, gray: np.ndarray) -> Features:
-        """The features of a float image in [0, 1]; their descriptors stay on the GPU."""
+    def extract(self, gray: np.ndarray, sky: np.ndarray | None = None) -> Features:
+        """The features of a float image in [0, 1], without those in its ``sky`` (see
+        :mod:`engine.data.sky`); their descriptors stay on the GPU."""
         height, width = gray.shape
         o, b, k = self.options, self.b, self.k
         octaves = self._octaves(width, height)
@@ -132,7 +134,11 @@ class Sift:
         placed = b["placed"].read(np.float32, 4 * count).reshape(count, 4)
         level = b["placed_level"].read(np.uint32, count).astype(np.int64)
         order = np.lexsort((placed[:, 3], placed[:, 0], placed[:, 1], -level))
-        if count > o.hard_max:
+        if sky is not None:
+            order = order[~at_points(sky, placed[order, 0], placed[order, 1], width, height)]
+            if not len(order):
+                return Features(np.zeros((0, 6), np.float32), None)
+        if len(order) > o.hard_max:
             largest = np.argsort(-placed[order, 2], kind="stable")[:o.hard_max]
             order = order[np.sort(largest)]
         n = len(order)

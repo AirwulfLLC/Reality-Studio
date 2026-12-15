@@ -1,4 +1,5 @@
 """Detail refinement: training continued on sharper photos."""
+from aertak import sky
 from aertak.tools.base import REFINE, Setting, Tool
 
 
@@ -10,10 +11,11 @@ def _run(job) -> None:
 TOOL = Tool(
     name="refine", title="Detail refinement", step=REFINE, run=_run,
     about="Continues a trained model on sharper copies of the original photos.",
-    licence="BSD-3-Clause (Electronic Arts)", gpu_gb=lambda facts: 14.0,
+    licence="BSD-3-Clause (Electronic Arts). " + sky.LICENCE, gpu_gb=lambda facts: 14.0,
     settings=(
         Setting("photos", "Photo size", "2x", ("2x", "full"), ("3,200 pixels", "Largest that fits"),
                 about="How sharp the photos it learns from are."),
+        sky.SETTING,
         Setting("steps", "Steps per tile", 4000, minimum=200, maximum=50_000, advanced=True),
         Setting("growth", "Splat growth", 1.6, minimum=1.0, maximum=4.0, advanced=True,
                 about="How many times more splats the model may have."),

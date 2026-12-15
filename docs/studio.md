@@ -58,6 +58,12 @@ The camera button above the view opens a timeline for flying the camera through 
 
 The path is saved with the project.
 
+Aligning, training and refining **mask out the sky** (a setting of each step, on by default): features in the
+sky are not used, and the model stays empty there instead of filling with floating clouds. The network that
+finds the sky (50 MB) is downloaded at its first use into `~/.aertak/models`; without it, or offline, the
+step runs unmasked and its log says so. It runs through DirectML on any DirectX 12 GPU, else on the CPU. Grey (thermal) photos are used whole,
+as are photos looking steeply down when aligning.
+
 On Studio's first page, **GPU API** chooses Vulkan or Direct3D 12 for every step. The alignment's
 advanced **Large-survey solver precision** (Fast, Balanced, Precise) matters only for surveys too large
 for an exact solve on the GPU: higher is slower and places weakly linked photos more exactly.

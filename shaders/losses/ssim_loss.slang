@@ -2,6 +2,7 @@
 
 #include "../common/types.slang"
 #include "../common/stbn.slang"
+#include "target_alpha.slang"
 
 // SSIM over an 11x11 Gaussian window (sigma 1.5, zero padding) as in 3DGS. Separable and LDS-tiled:
 // a 16x16 group stages its tile plus a 5-texel apron (26x26), row-filters it, then column-filters.
@@ -72,7 +73,7 @@ void ssimComputeMaps(
         if (insideFrame(q, frame_dim))
         {
             float4 target = target_image[uint2(q)];
-            if (w_alpha > 0.0 || target.a > 0.0)   // else a pixel to ignore
+            if (w_alpha > 0.0 || isLearned(target.a))
             {
                 x = output_image[uint2(q)].rgb;
                 y = target.rgb;
@@ -253,9 +254,9 @@ void ssimGradient(
 
     float4 rendered = output_image[p];
     float4 target = target_image[p];
-    if (w_alpha <= 0.0 && target.a == 0.0)
+    if (w_alpha <= 0.0 && !isLearned(target.a))
     {
-        dL_dC[p] = float4(0.0);
+        dL_dC[p] = unlearnedGrad(target.a, rendered.a) * stbn_scale;
         return;
     }
     float3 x = rendered.rgb;

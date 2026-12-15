@@ -14,6 +14,7 @@ is `src/engine/survey`.
 | cameras, residuals, Jacobians | `shaders/sfm/camera.slang`, `src/engine/sfm/state.py` |
 | triangulation and tracks | `shaders/sfm/triangulate.slang`, `tracks.slang`, `src/engine/sfm/tracks.py` |
 | bundle adjustment | `shaders/sfm/bundle.slang`, `src/engine/sfm/bundle.py` |
+| sky mask (optional) | `src/engine/data/sky.py` |
 | refinement rounds, large surveys | `src/engine/sfm/refine.py`, `survey.py`, `align.py` |
 | undistortion | `src/engine/sfm/undistort.py` |
 

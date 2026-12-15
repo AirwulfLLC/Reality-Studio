@@ -101,7 +101,7 @@ Vulkan, else Direct3D 12. If Studio still stops in the graphics driver, it start
 other one. If that fails too, a window says what happened, with the error code and the log, and
 lets you pick the graphics API and the GPU.
 
-The program looks for a newer release once a day and offers it on the start window; Help >
+The program looks for a newer release each time it opens and shows what is new, with a button to update; Help >
 Check for updates in Studio looks at once. Updating keeps your projects and settings. Set
 `AERTAK_NO_UPDATE_CHECK=1` to turn the check off.
 

@@ -149,6 +149,8 @@ class TrainingApplication:
         self.refine_cameras: tuple[int, ...] | None = None
         # contains(points) -> mask, pixels(camera) -> mask | None: train on that part only.
         self.region: Any = None
+        # An engine.data.sky.SkyTargets: the sky is kept empty instead of being learned.
+        self.sky: Any = None
 
     @classmethod
     def from_cli(cls) -> "TrainingApplication":
@@ -249,14 +251,26 @@ class TrainingApplication:
                        initial_gaussian_count=int(keep.sum()), morton_min=low, morton_max=high)
 
     def _pack_target(self, index: int) -> np.ndarray:
-        """A photo as the loss reads it; what cannot show the region is transparent: ignored."""
+        """A photo as the loss reads it: transparent (ignored) where it cannot show the region,
+        half transparent (to be left empty) in the sky."""
         packed = self._pipeline.targets.pack(self._targets.srgb[index])
+        if self.sky is not None and self.args.w_alpha <= 0:
+            entry = self._sceneContext.colmapScene.images[index]
+            alpha = self.sky.alpha(entry.image_name, packed[..., :3], entry.camera)
+            if alpha is not None:
+                packed = packed.copy()
+                packed[..., 3] = alpha
         if self.region is not None and self.args.w_alpha <= 0:
             mask = self.region.pixels(self._sceneContext.colmapScene.images[index].camera)
             if mask is not None:
                 packed = packed.copy()
                 packed[~mask, 3] = 0
         return packed
+
+    def _find_sky(self) -> None:
+        if self.sky is None and self.args.sky_model:
+            from engine.data.sky import SkyFinder, SkyTargets
+            self.sky = SkyTargets(SkyFinder(self.args.sky_model), up=None)
 
     def _preset_resolution(self, scale) -> bool:
         """Quality tiers train large scenes on half-resolution photos (more detail for their splat
@@ -588,6 +602,7 @@ class TrainingApplication:
         print(f"[memory] {len(indices)} training targets"
               f"{'/structure fields' if resident_fields else ''} on {where}: "
               f"{planned_bytes / 1024**3:.2f} GiB")
+        self._find_sky()
         packed_targets = map_ordered(self._pack_target, list(indices))
         if self._stream_targets:
             self.target_textures = dict(zip(indices, packed_targets))
@@ -596,6 +611,9 @@ class TrainingApplication:
                 i: pipeline.targets.upload(packed)
                 for i, packed in zip(indices, packed_targets)
             }
+        if self.sky is not None:
+            print(f"[sky] left empty in {self.sky.found} of {self.sky.photos} photos", flush=True)
+            self.sky.finder.close()
 
         self.structure_textures = self._structure_fields()
 

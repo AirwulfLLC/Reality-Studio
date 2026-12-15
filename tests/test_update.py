@@ -1,4 +1,6 @@
-"""The update check: versions, the release it reads, and the daily cache."""
+"""The update check: versions, the release it reads, its notes, and the cache."""
+import time
+
 from aertak import update
 
 RELEASE = {"tag_name": "v0.2.0", "html_url": "https://example.invalid/r",
@@ -26,7 +28,7 @@ def test_release_finds_the_installer():
     assert bare["installer"] is None and bare["sha256"] is None and bare["page"] == update.PAGE
 
 
-def test_check_asks_at_most_once_a_day(tmp_path, monkeypatch):
+def test_each_opening_checks_but_not_twice_in_a_row(tmp_path, monkeypatch):
     monkeypatch.setattr(update.config, "HOME", tmp_path)
     asked = []
     monkeypatch.setattr(update, "latest", lambda: asked.append(1) or update.release(RELEASE))
@@ -34,8 +36,49 @@ def test_check_asks_at_most_once_a_day(tmp_path, monkeypatch):
     assert update.check()["version"] == "0.2.0"
     assert update.check()["version"] == "0.2.0"
     assert len(asked) == 1
+    cache = tmp_path / "update.json"
+    update.config.write_json(cache, {**update.config.read_json(cache), "at": time.time() - update.FRESH - 1})
+    assert update.check()["version"] == "0.2.0" and len(asked) == 2
     monkeypatch.setattr(update, "__version__", "0.2.0")
-    assert update.check(force=True) is None and len(asked) == 2
+    assert update.check(force=True) is None and len(asked) == 3
+
+
+NOTES = """**New**
+- Camera path: press `K`, see [the guide](https://example.invalid).
+
+**Fixed**
+- A **bad** crash.
+
+**New install:** download it.
+
+## What's Changed
+* everything"""
+
+
+def test_the_notes_end_where_installing_starts_and_read_as_plain_lines():
+    text = update.notes({"body": NOTES.replace("\n", "\r\n")})
+    assert text.endswith("- A **bad** crash.")
+    assert update.lines(text) == [("head", "New"), ("item", "Camera path: press K, see the guide."),
+                                  ("head", "Fixed"), ("item", "A bad crash.")]
+    assert update.notes({"body": "Plain.\n\n**Full Changelog**: x"}) == "Plain."
+    assert update.notes({}) == update.notes({"body": None}) == ""
+
+
+def test_what_is_new_covers_the_versions_in_between(monkeypatch):
+    monkeypatch.setattr(update, "__version__", "0.1.0")
+    listed = [{"tag_name": v, "body": f"- {v}"} for v in ("v0.2.0", "v0.1.5", "v0.1.0")]
+    listed += [{"tag_name": "v0.3.0", "body": "- not yet", "draft": True}, {"tag_name": "v0.1.6", "body": ""}]
+    monkeypatch.setattr(update, "_ask", lambda url, timeout: {**RELEASE, "body": "- v0.2.0"}
+                        if url == update.LATEST else listed)
+    assert update.news(update.latest()) == [("0.2.0", "- v0.2.0"), ("0.1.5", "- v0.1.5")]
+
+    def only_latest(url, timeout):
+        if url != update.LATEST:
+            raise OSError("busy")
+        return {**RELEASE, "body": "- v0.2.0"}
+    monkeypatch.setattr(update, "_ask", only_latest)
+    assert update.news(update.latest()) == [("0.2.0", "- v0.2.0")]
+    assert update.news({"version": "0.2.0"}) == []  # An answer kept by an older version.
 
 
 def test_offline_is_quiet_unless_asked(tmp_path, monkeypatch):

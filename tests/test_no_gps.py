@@ -171,6 +171,27 @@ def test_photos_the_tracks_do_not_tie_are_left_out_of_the_core():
     assert _similar(got, centres[photos]) < 1e-6
 
 
+def test_another_sample_of_the_tracks_is_tried_when_one_does_not_place_every_photo(monkeypatch):
+    from engine.sfm import mapper
+    group, placed, said = np.arange(10), {0: 6, 1: 8, 2: 7, 3: 10, 4: 10}, []
+    tried = []
+
+    def place_all(sv, group, R, edges, kept, seed):
+        tried.append(seed)
+        n = placed[seed]
+        return group[:n], R[:n], np.zeros((n, 3)), f"{n} placed"
+    monkeypatch.setattr(mapper, "pose_tracks", lambda *a: None)
+    monkeypatch.setattr(mapper, "consistent_positions", lambda *a: None)
+    monkeypatch.setattr(mapper, "place_all", place_all)
+    R = np.tile(np.eye(3), (10, 1, 1))
+    assert len(mapper.place(None, group, R, [], None, said.append)[0]) == 10
+    assert tried == [0, 1, 2, 3] and said == ["10 placed"]
+    placed[3] = placed[4] = 5
+    assert len(mapper.place(None, group, R, [], None, said.append)[0]) == 8
+    monkeypatch.setattr(mapper, "SAMPLES_UP_TO", 5)  # A large group: one sample.
+    assert len(mapper.place(None, group, R, [], None, said.append)[0]) == 6
+
+
 def test_a_separately_placed_part_joins_through_the_pairs_between_them():
     from engine.sfm import mapper
     from engine.sfm import reference as ref

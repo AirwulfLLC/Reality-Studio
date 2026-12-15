@@ -644,7 +644,7 @@ class StudioPanels:
                 "The default is 90%. It is for new alignments: the regions there are now stay as they are.")
         imgui.spacing()
         _, d["updates"] = imgui.checkbox("Check for updates automatically", d["updates"])
-        st._dim("Once a day; when a newer version is out, Aertak offers to install it.")
+        st._dim("Each time Aertak opens; when a newer version is out, it shows what is new and offers to install it.")
         return self._yes_no(st, "Save", True, lambda: self.link.call(
             "PATCH", "/preferences", region_points=round(d["points"]), update_check=d["updates"]))
 

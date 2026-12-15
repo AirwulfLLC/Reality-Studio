@@ -58,9 +58,10 @@ def _gray(path: Path) -> np.ndarray:
 class Correspondences:
     def __init__(self, gpu: Gpu, database: Path, images: Path, *,
                  progress: Callable[[int, int], None] = lambda done, total: None,
-                 stopped: Callable[[], bool] = lambda: False) -> None:
+                 stopped: Callable[[], bool] = lambda: False,
+                 sky: Callable[[str], np.ndarray | None] = lambda name: None) -> None:
         self.gpu, self.database, self.images = gpu, Path(database), Path(images)
-        self.progress, self.stopped = progress, stopped
+        self.progress, self.stopped, self.sky = progress, stopped, sky
         self.sift = Sift(gpu.commands, gpu.kernels, SiftOptions(MAX_FEATURES, HARD_MAX_FEATURES))
         self.matcher = Matcher(gpu.commands, gpu.kernels, MatchOptions())
         self.features: dict[str, Features] = {}  # Those with descriptors on the GPU.
@@ -99,10 +100,10 @@ class Correspondences:
             # Decoding runs ahead in threads; reading descriptors back and storing them, behind.
             with ThreadPoolExecutor(DECODERS) as pool, ThreadPoolExecutor(1) as writer:
                 pending, resident = [], sum(128 * len(f.keypoints) for f in self.features.values())
-                for k, (name, (image, size)) in enumerate(zip(todo, pool.map(self._load_image, todo))):
+                for k, (name, (image, size, sky)) in enumerate(zip(todo, pool.map(self._load_image, todo))):
                     if self.stopped():
                         raise RuntimeError("stopped")
-                    features = self.sift.extract(image)
+                    features = self.sift.extract(image, sky)
                     if image.shape[::-1] != size:
                         features.keypoints[:, [0, 2, 3]] *= size[0] / image.shape[1]
                         features.keypoints[:, [1, 4, 5]] *= size[1] / image.shape[0]
@@ -120,14 +121,14 @@ class Correspondences:
         db.write_features(image, features.keypoints, features.read_descriptors())
         self.progress(k, n)
 
-    def _load_image(self, name: str) -> tuple[np.ndarray, tuple[int, int]]:
-        """The photo in grey in [0, 1], at most FEATURE_SIZE pixels, and its own size."""
+    def _load_image(self, name: str) -> tuple[np.ndarray, tuple[int, int], np.ndarray | None]:
+        """The photo in grey in [0, 1], at most FEATURE_SIZE pixels, its own size, and its sky."""
         image = _gray(self.images / name)
         height, width = image.shape
         scale = max(width, height) / FEATURE_SIZE
         if scale > 1:
             image = cv2.resize(image, (round(width / scale), round(height / scale)), interpolation=cv2.INTER_AREA)
-        return image.astype(np.float32) / 255, (width, height)
+        return image.astype(np.float32) / 255, (width, height), self.sky(name)
 
     def match(self, pairs: list[tuple[str, str]]) -> float:
         """Matches and two-view geometry of the pairs not verified yet, in blocks whose photos'

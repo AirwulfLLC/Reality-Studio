@@ -142,7 +142,7 @@ class UserChange(BaseModel):
 class Preferences(BaseModel):
     region_points: float | None = Field(
         None, ge=50, le=100, description="Percent of the aligned points a new alignment's region holds")
-    update_check: bool | None = Field(None, description="Look for a newer version once a day and offer it")
+    update_check: bool | None = Field(None, description="Look for a newer version on opening and offer it")
 
 
 class Feedback(BaseModel):

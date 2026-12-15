@@ -298,7 +298,7 @@ async function preferencesDialog() {
       "Higher covers more ground but takes in blurry edges; lower is tighter and faster. " +
       "It is for new alignments: the regions there are now stay as they are."),
     el("div", { class: "ticks" }, el("label", { class: "tick" }, updates, "Check for updates automatically")),
-    el("p", { class: "dim" }, "Once a day; when a newer version is out, Aertak offers to install it."),
+    el("p", { class: "dim" }, "Each time Aertak opens; when a newer version is out, it shows what is new and offers to install it."),
     el("button", {}, "Save")));
 }
 

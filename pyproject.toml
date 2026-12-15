@@ -26,6 +26,9 @@ dependencies = [
     "plyfile",
     "scipy",
     "imgui-bundle>=1.93",
+    # The sky mask's network (engine.data.sky): DirectX 12 on any GPU, or the CPU; without it, no masks.
+    "onnxruntime-directml==1.24.4; sys_platform == 'win32' and python_version >= '3.11'",
+    "onnxruntime; sys_platform != 'win32'",
     # The studio's web pages and its API.
     "fastapi",
     "uvicorn",

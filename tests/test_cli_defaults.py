@@ -63,6 +63,7 @@ EXPECTED_DEFAULTS = {
     "anisotropy_reg": 0.0,
     "max_anisotropy": 10.0,
     "export_cleanup": False,
+    "sky_model": "",
     "w_alpha": 0.0,
     "lambda_ssim": 0.3,
     "max_splats": 2_600_000,

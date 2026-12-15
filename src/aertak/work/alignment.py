@@ -11,7 +11,7 @@ SHARES = {"reading photos": 2, "preparing photos": 8, "features": 30, "matching"
 
 
 def align(job: Job, aligner: str) -> None:
-    from aertak import config
+    from aertak import config, sky
     from engine.survey import products as P
     from engine.survey.engine import STAGES, EngineProcess, SurveyOptions
     from engine.survey.status import phases
@@ -19,7 +19,7 @@ def align(job: Job, aligner: str) -> None:
     options = SurveyOptions(image_size=int(s.get("image_size", 1600)), aligner=aligner,
                             video_stride=int(s.get("video_stride", 2)), cache=str(job["cache"]),
                             backend=config.gpu_api(), cg_precision=int(s.get("cg_precision", 1)),
-                            clips=bool(s.get("clips", False)))
+                            clips=bool(s.get("clips", False)), sky=sky.wanted(job))
     roots = [Path(f) for f in job["photos"]]
     out = job.folder("alignment")
     out.mkdir(parents=True, exist_ok=True)

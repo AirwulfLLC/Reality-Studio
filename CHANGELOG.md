@@ -7,6 +7,11 @@ Each release's section here is the top of its release page on GitHub.
 **New**
 - Camera path: fly the camera through a model along a smooth curve. Press K at each view to add a keyframe, then edit the path in 3D: drag keyframes, bend the curve with its handles, turn the camera. Time it on a timeline, play it, and record it as a video.
 - Orbit: click a point of the model and the camera circles it. The orbit is a path like any other and can be edited.
+- Sky masking, on by default in alignment, training and refinement (**Mask out the sky**): the sky is found in each photo and left out, so clouds neither mislead the alignment nor become floating splats, and the skyline comes out cleaner. It runs on any DirectX 12 GPU, else on the CPU; thermal and other grey photos are used whole. The first use downloads a 50 MB network, whose licence chain includes a non-commercial one (see NOTICE.md): turn the mask off where that matters.
+- Updates: Aertak looks for a newer version each time it opens (it was once a day) and shows what is new in it, and in any version you skipped, with a button to update now. "Later" asks again the next day; **File > Preferences** turns the check off.
+
+**Fixed**
+- Photos without GPS: whether a weakly linked clip was placed could hang on chance, and a whole clip could be left out. Several starts are now tried when the first does not place every photo.
 
 ## 0.2.5
 

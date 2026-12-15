@@ -165,14 +165,11 @@ class Window:
         if found:
             self.news_words.configure(text=f"Version {found['version']} is available.")
             self.news.pack(fill="x", pady=(0, 10), before=self.studio.master)
-            if update.offer(found) and messagebox.askyesno(
-                    APP_NAME, f"Version {found['version']} is available. Install it now?\n\n"
-                              "Your projects and settings are kept. Automatic checks can be turned off in "
-                              "Preferences.", parent=self.root):
-                self.update()
+            if update.offer(found):
+                update.open_window(found=True)
 
     def update(self) -> None:
-        update.open_window()
+        update.open_window(found=True)
         self.root.destroy()
 
     def show(self, settings: dict) -> None:
