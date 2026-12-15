@@ -19,6 +19,7 @@ from engine.frontend.geo import LOCAL, Georef, format_world, is_projected
 from engine.frontend.project import Project, SavedView
 from engine.frontend.refine import RefineOptions
 from engine.frontend.viewer import measure as M
+from engine.frontend.viewer.campath import PathEditor
 from engine.frontend.viewer.measure import MeasureSet, pick_surface
 from engine.frontend.viewer.tools import ClipBox, ClipGizmo, FlyTo, Handle, view_matrix
 
@@ -164,6 +165,7 @@ class Workspace:
         self._hover_req: tuple | None = None
         self._hover_at = 0.0
         self.revision = 0
+        self.path = PathEditor(self)
 
 
     def vertical(self) -> np.ndarray:
@@ -248,6 +250,13 @@ class Workspace:
     def click(self, px: float, py: float, viewport) -> bool:
         """A left click with a measuring tool (add the picked point) or the photo inspector
         (list the photos of the picked spot). False if nothing was hit."""
+        if self.path.picking:
+            p = self.pick(px, py, viewport)
+            if p is None:
+                self._notify("No surface under the cursor")
+                return False
+            self.path.picked(p)
+            return True
         if not self.measures.tool and self.inspect:
             p = self.pick(px, py, viewport)
             if p is None:
@@ -336,6 +345,8 @@ class Workspace:
 
     def go_to(self, view: SavedView, duration: float = 0.9) -> None:
         cam = self.rig.cam
+        self.path.leave(restore=False)
+        self.path.pause()
         self.rig.leave()
         self.rig.fovy = view.fovy
         self.fly = FlyTo((cam.eye, cam.forward, cam.up, cam.pivot_dist),
@@ -413,7 +424,7 @@ class Workspace:
                 if self.tour >= 0:
                     self.go_to(self.views[self.tour], self.tour_fly_s)
         if self.fly is None:
-            return False
+            return self.path.update(dt)
         eye, fwd, up, pivot = self.fly.step(dt)
         self.rig.cam.set_from_view_matrix(view_matrix(eye, fwd, up))
         self.rig.cam.pivot_dist = pivot
@@ -449,8 +460,9 @@ class Workspace:
     def to_project(self, project: Project) -> Project:
         project.origin = tuple(float(v) for v in self.georef.origin)
         project.crs = self.georef.crs
-        project.camera = self.current_view("Camera")
+        project.camera = self.path.outside or self.current_view("Camera")
         project.views = list(self.views)
+        project.path = self.path.path.to_json()
         project.measurements = self.measures.to_json()
         project.clip = self.clip.to_json()
         project.basemap = self.map.to_json()
@@ -459,6 +471,7 @@ class Workspace:
     def from_project(self, project: Project, *, animate: bool = False) -> None:
         self.set_georef(project.origin, project.crs or LOCAL)
         self.views = list(project.views)
+        self.path.load_json(project.path)
         self.measures.load_json(project.measurements)
         self.clip.load_json(project.clip)
         self.map.load_json(project.basemap)
@@ -479,6 +492,8 @@ class Workspace:
         self.measures.clear()
         self.measures.reset_calibration()
         self.views.clear()
+        self.path.load_json(None)
+        self.path.shown, self.path.picking, self.path.orbit_center = False, "", None
         self.region = None
         self.clip_edit = True
         self.clip = ClipBox()

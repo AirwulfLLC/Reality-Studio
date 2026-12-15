@@ -9,7 +9,7 @@ A project is a small JSON document next to the trained model it points at::
     figino.model.origin.json  geo-offset sidecar when the scene is georeferenced
 
 It records the dataset folder, the training settings, the georeference (origin + CRS), the
-camera, viewport preferences, measurements, saved views and the clip box. Paths are stored
+camera, viewport preferences, measurements, saved views, the camera path and the clip box. Paths are stored
 relative to the project when they sit below it, so a project folder can be moved or shared.
 """
 from __future__ import annotations
@@ -56,6 +56,7 @@ class Project:
     crs: str = "local"
     camera: SavedView | None = None
     views: list[SavedView] = field(default_factory=list)
+    path: dict = field(default_factory=dict)
     measurements: dict = field(default_factory=dict)
     viewport: dict = field(default_factory=dict)
     clip: dict = field(default_factory=dict)
@@ -73,7 +74,7 @@ class Project:
             "dataset": rel(self.dataset), "scene_dir": rel(self.scene_dir), "model": rel(self.model),
             "setup": self.setup, "origin": [float(v) for v in self.origin], "crs": self.crs,
             "camera": asdict(self.camera) if self.camera else None,
-            "views": [asdict(v) for v in self.views],
+            "views": [asdict(v) for v in self.views], "path": self.path,
             "measurements": self.measurements, "viewport": self.viewport, "clip": self.clip,
             "basemap": self.basemap, "notes": self.notes,
             "created": self.created or time.time(), "saved": time.time(),
@@ -99,6 +100,7 @@ class Project:
             origin=tuple(float(v) for v in origin[:3]), crs=str(data.get("crs", "local")),
             camera=SavedView.from_json(cam) if cam else None,
             views=[SavedView.from_json(v) for v in data.get("views", [])],
+            path=dict(data.get("path") or {}),
             measurements=dict(data.get("measurements") or {}),
             viewport=dict(data.get("viewport") or {}), clip=dict(data.get("clip") or {}),
             basemap=dict(data.get("basemap") or {}), notes=str(data.get("notes", "")),

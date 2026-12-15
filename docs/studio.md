@@ -41,6 +41,23 @@ The buttons above the view choose what is shown, in Studio and in the browser:
 floaters. The slider sets how much larger, from 3 to 100 times; the default, 20, hides about one splat
 in 1,700 on a typical model, and works for small and large models alike. Only the view changes.
 
+## Camera path
+
+The camera button above the view opens a timeline for flying the camera through a model.
+
+- **Make a path**: go to a view and press **K**, go on and press **K** again. Or start from your saved views.
+- **Orbit**: press the orbit button and click a point of the model. The camera circles it at its present
+  distance and height; radius, height, time and direction are in the **Camera path** panel.
+- **Edit it in 3D**: drag a keyframe to move it (Shift: up and down), its white handles to bend the curve,
+  and the yellow ring to turn the camera. The panel has the view angle, the tilt and **Set from view**.
+- **Time it**: drag the diamonds on the timeline. The speed is even by default, with a soft start and stop.
+- **Keep looking at a point**: the camera faces the point you click, all along the path.
+- **Play**: Space. Moving the view stops it where it is; **Stop** goes back to the view from before. With the
+  eye button off, you watch the camera move along the path instead.
+- **Record**: an MP4 of exactly what plays, up to 4K and 60 frames a second.
+
+The path is saved with the project.
+
 On Studio's first page, **GPU API** chooses Vulkan or Direct3D 12 for every step. The alignment's
 advanced **Large-survey solver precision** (Fast, Balanced, Precise) matters only for surveys too large
 for an exact solve on the GPU: higher is slower and places weakly linked photos more exactly.

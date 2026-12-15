@@ -1131,7 +1131,9 @@ class Viewer:
     def _escape(self, mouse: dict) -> None:
         mouse.update(captured=False, mode=NAV_NONE)
         measures = self.workspace.measures
-        if measures.draft is not None:
+        if self.workspace.path.picking:
+            self.workspace.path.picking = ""
+        elif measures.draft is not None:
             measures.cancel()
         elif measures.tool:
             measures.set_tool("")
@@ -1139,6 +1141,18 @@ class Viewer:
     def _bookmark_view(self) -> None:
         view = self.workspace.save_view()
         self.state.notify(f"Saved {view.name}")
+
+    def _add_path_key(self) -> None:
+        self.state.notify(f"Keyframe {self.workspace.path.add_view() + 1} added to the camera path")
+
+    def _play_path(self) -> None:
+        path = self.workspace.path
+        path.pause() if path.playing else path.play()
+
+    def _remove_path_key(self) -> None:
+        path = self.workspace.path
+        if path.editing and path.selected >= 0:
+            path.remove(path.selected)
 
     def _set_up_ref(self) -> None:
         self._rig.cam.set_ref_up_to_current()
@@ -1181,6 +1195,9 @@ class Viewer:
         keys.press(spy.KeyCode.backspace, self.workspace.measures.undo_point)
         keys.press(spy.KeyCode.enter, self.workspace.measures.finish)
         keys.press(spy.KeyCode.b, self._bookmark_view)
+        keys.press(spy.KeyCode.k, self._add_path_key)
+        keys.press(spy.KeyCode.space, self._play_path)
+        keys.press(spy.KeyCode.delete, self._remove_path_key)
         return (keys
                 .document("Left drag", "pan")
                 .document("Right drag", "orbit around the screen centre")
@@ -1197,6 +1214,9 @@ class Viewer:
                 .document("Click (measure tool)", "add a point; double-click / Enter / right-click to finish")
                 .document("Backspace / Esc", "undo last point / cancel the measurement")
                 .document("B", "save the current view")
+                .document("K", "add the current view to the camera path")
+                .document("Space", "play / pause the camera path")
+                .document("Delete", "remove the selected keyframe of the camera path")
                 .document("F1", "show / hide panel")
                 .document("F2", "controls and shortcuts"))
 
@@ -1430,7 +1450,8 @@ class Viewer:
                     return
                 if (ui is not None and event.button == spy.MouseButton.left and not ctrl
                         and not mouse["captured"]
-                        and self.workspace.clip_press(x, y, viewport, 14.0 * ui.scale)):
+                        and (self.workspace.path.press(x, y, viewport, 14.0 * ui.scale)
+                             or self.workspace.clip_press(x, y, viewport, 14.0 * ui.scale))):
                     mouse.update(captured=True, x=x, y=y, button=event.button, mode=NAV_NONE,
                                  gizmo=True)
                     mouse["press"] = None
@@ -1454,6 +1475,7 @@ class Viewer:
             if event.is_button_up():
                 if mouse.get("gizmo"):
                     if event.button == mouse["button"]:
+                        self.workspace.path.release()
                         self.workspace.clip_release()
                         mouse.update(captured=False, mode=NAV_NONE, button=None, gizmo=False)
                     return
@@ -1464,7 +1486,8 @@ class Viewer:
                 if mouse["captured"] and event.button == mouse["button"]:
                     mouse.update(captured=False, mode=NAV_NONE, button=None)
                 mouse["press"] = None
-                if clicked and ui is not None and (measures.tool or self.workspace.inspect):
+                if clicked and ui is not None and (measures.tool or self.workspace.inspect
+                                                   or self.workspace.path.picking):
                     if event.button == spy.MouseButton.left and not ctrl:
                         try:
                             self.workspace.click(x, y, viewport)
@@ -1487,10 +1510,14 @@ class Viewer:
                 return
             if event.is_move() and not mouse["captured"] and ui is not None:
                 if over_ui:
-                    self.workspace.gizmo.hover = None
+                    self.workspace.gizmo.hover = self.workspace.path.hover = None
                 else:
                     self.workspace.request_hover(x, y, viewport)
+                    self.workspace.path.hover = self.workspace.path.hit(x, y, viewport, 14.0 * ui.scale)
                     self.workspace.clip_hover(x, y, viewport, 14.0 * ui.scale)
+            if event.is_move() and mouse.get("gizmo") and self.workspace.path.active is not None:
+                self.workspace.path.drag(x, y, viewport, vertical=event.has_modifier(spy.KeyModifier.shift))
+                return
             if event.is_move() and mouse.get("gizmo"):
                 self.workspace.clip_drag(x, y, viewport,
                                          vertical=event.has_modifier(spy.KeyModifier.shift),
@@ -1810,7 +1837,7 @@ class Viewer:
                 interval = self._training_frame_interval()
                 if interval:
                     interval = interval if self._camera_moving else max(interval, 1.0 / TRAINING_UI_FPS)
-                idle = (not self._camera_moving and not self._training_active and not keys.held
+                idle = (not self._camera_moving and not self.workspace.path.playing and not self._training_active and not keys.held
                         and not self._scene_dirty.is_set() and now - last_input[0] > IDLE_AFTER_S)
                 if idle:
                     # Nothing changes on screen: draw a few frames a second, and wake at once on input.

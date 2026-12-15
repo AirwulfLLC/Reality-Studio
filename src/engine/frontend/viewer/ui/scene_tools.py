@@ -69,6 +69,8 @@ class SceneToolsUI:
         from engine.frontend.viewer.ui.photos import PhotoCache
         self._photos = PhotoCache()
         self._shown = False
+        from engine.frontend.viewer.ui.camera_path import CameraPathUI
+        self.camera_path = CameraPathUI(self)
 
 
     def _icon(self, name: str) -> str:
@@ -127,6 +129,9 @@ class SceneToolsUI:
         if imgui.menu_item_simple(_label(I("FILM"), "Record tour video..."), None, False,
                                   idle and len(self.ws.views) >= 2):
             self._request("export_video")
+        if imgui.menu_item_simple(_label(I("FILM"), "Record camera path video..."), None, False,
+                                  idle and self.ws.path.path.segments > 0):
+            self.camera_path.request_video()
         if imgui.menu_item_simple(_label(I("CODE_COMPARE"), "Compare with another model..."),
                                   None, False, idle):
             self._request("compare_open")
@@ -154,6 +159,8 @@ class SceneToolsUI:
         if imgui.menu_item_simple(_label(I("PLAY"), "Play saved-view tour"), None, ws.tour >= 0,
                                   len(ws.views) >= 2):
             ws.stop_tour() if ws.tour >= 0 else ws.start_tour()
+        if imgui.menu_item_simple(_label(I("VIDEO"), "Camera path"), None, ws.path.shown):
+            self.camera_path.toggle()
         imgui.separator()
         if imgui.menu_item_simple(_label(I("CROP"), "Region"), None, ws.clip.enabled):
             self._toggle_clip()
@@ -217,10 +224,12 @@ class SceneToolsUI:
         self._measurements_3d(draw, vp)
         self._inspect_marker(draw, vp)
         self._clip_outline(draw, vp)
+        self.camera_path.overlay(draw, vp)
         self._scale_bar(draw, vp)
         if self.ws.georef.georeferenced:
             self._compass(draw, vp)
         self._toolbar(vp)
+        self.camera_path.bar(draw, vp)
         if self.ws.compare_split >= 0.0:
             self.ws.compare_split = self._divider("compare", self.ws.compare_split, vp,
                                                   self.ws.compare_label or "other model", "current")
@@ -276,6 +285,8 @@ class SceneToolsUI:
                      "Adjust the region" if ws.region else "Region: hide everything outside it",
                      self._edit_region if ws.region else self._toggle_clip),
                     ("BOOKMARK", False, "Save this view (B)", lambda: ws.save_view()),
+                    ("VIDEO", ws.path.shown, "Camera path: fly the camera along a curve, or around a point",
+                     self.camera_path.toggle),
                     ("MAP", ws.map.visible, "Minimap",
                      lambda: setattr(ws.map, "visible", not ws.map.visible))):
                 imgui.same_line()
@@ -903,6 +914,7 @@ class SceneToolsUI:
         self._photos_section()
         self._products_section(view)
         self._views_section()
+        self.camera_path.section(view)
         self._clip_section()
         self._big_splats_section()
         self._georef_section()

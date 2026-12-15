@@ -2,6 +2,12 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## Unreleased
+
+**New**
+- Camera path: fly the camera through a model along a smooth curve. Press K at each view to add a keyframe, then edit the path in 3D: drag keyframes, bend the curve with its handles, turn the camera. Time it on a timeline, play it, and record it as a video.
+- Orbit: click a point of the model and the camera circles it. The orbit is a path like any other and can be edited.
+
 ## 0.2.5
 
 **Fixed**

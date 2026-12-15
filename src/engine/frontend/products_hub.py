@@ -91,21 +91,27 @@ class ProductsController:
                   f"{time.time() - started:.1f} s")
 
 
-    def export_video(self) -> None:
+    def export_video(self, *, path: bool = False) -> None:
+        """Record the camera path, or the tour of the saved views."""
         ws, state = self.ws, self.state
         if ws is None or not self._ready("recording a video"):
             return
-        if len(ws.views) < 2:
+        sampler = ws.path.sampler() if path else None
+        if path and sampler is None:
+            state.notify("Add at least two keyframes (K) to the camera path to record it", WARN)
+            return
+        if not path and len(ws.views) < 2:
             state.notify("Save at least two views (B) to record a tour", WARN)
             return
-        path = self.hub.projects._ask_path("save", [("MP4 video", "*.mp4")])
-        if path is None:
+        file = self.hub.projects._ask_path("save", [("MP4 video", "*.mp4")])
+        if file is None:
             return
         opts = ws.products
         w, h = opts.video_size
-        poses = X.tour_poses(ws.views, opts.video_fps, opts.video_fly_s, opts.video_hold_s)
+        poses = (sampler.poses(opts.video_fps) if sampler is not None else
+                 X.tour_poses(ws.views, opts.video_fps, opts.video_fly_s, opts.video_hold_s))
         near, far = self.viewer._rig.clip_planes()
-        state.begin_activity("Recording the tour video", 0.0)
+        state.begin_activity("Recording the video", 0.0)
         total = max(1, len(poses))
 
         def frames():
@@ -114,7 +120,7 @@ class ProductsController:
                 self._progress(f"video frame {k + 1}/{total}", (k + 1) / total)
                 yield self.viewer.render_image(cam, w, h)
         try:
-            out = X.write_video(path, frames(), (w, h), opts.video_fps)
+            out = X.write_video(file, frames(), (w, h), opts.video_fps)
         except Exception as error:                 # noqa: BLE001
             state.end_activity()
             state.notify("Video export failed", ERROR)

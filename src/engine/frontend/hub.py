@@ -311,6 +311,8 @@ class TrainingHub:
                 self.products.export_ortho()
             elif command == "export_video":
                 self.products.export_video()
+            elif command == "export_path":
+                self.products.export_video(path=True)
             elif command == "quality_check":
                 self.products.quality_check()
             elif command == "compare_open":

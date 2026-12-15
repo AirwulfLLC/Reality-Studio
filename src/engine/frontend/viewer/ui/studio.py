@@ -407,9 +407,10 @@ class StudioUI:
         self._activate()
         if not imgui.get_io().want_capture_mouse:
             tools = self.scene_tools
-            if tools is not None and (tools.ws.gizmo.active or tools.ws.gizmo.hover):
+            if tools is not None and (tools.ws.gizmo.active or tools.ws.gizmo.hover
+                                      or tools.ws.path.active or tools.ws.path.hover):
                 return spy.CursorShape.hand
-            if tools is not None and (tools.ws.measures.tool or tools.ws.inspect):
+            if tools is not None and (tools.ws.measures.tool or tools.ws.inspect or tools.ws.path.picking):
                 return spy.CursorShape.crosshair
             return None
         cursor = imgui.get_mouse_cursor()
