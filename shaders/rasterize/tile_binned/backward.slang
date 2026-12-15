@@ -9,6 +9,7 @@
 #include "../../primitives/gaussian/eval.slang"
 
 #include "common/execution.slang"
+#include "common/waves.slang"
 
 static const float ALPHA_MAX = 0.99;
 static const float ALPHA_MIN_TRACK = 1.0 / 255.0;
@@ -26,13 +27,15 @@ static const uint CH_ITER_X    = 9;
 static const uint CH_ITER_Y    = 10;
 static const uint NUM_CHANNELS = 11;
 
-// One partial sum per (channel, native wave). A 64-lane wave covers the whole tile.
-static const uint MAX_WARPS = TILE_AREA / 32u;
+// One partial sum per (channel, native wave), down to 4-lane waves.
+static const uint MAX_WARPS = TILE_AREA / 4u;
 groupshared float gs_warp[NUM_CHANNELS * MAX_WARPS];
 
 // Final atomic operands, one InterlockedAdd per thread 0..15 in the slot order used below.
 static const uint NUM_ATOMICS = 16u;
 groupshared float gs_atomic[NUM_ATOMICS];
+
+groupshared float gs_projection[5];  // channel totals 0..4, the projection backward's input
 
 groupshared uint gs_max_processed;
 groupshared Gaussian3D gs_gauss;
@@ -71,6 +74,7 @@ void backwardRasterize(
     RWStructuredBuffer<fixed_t> grad_2d_x_iter,
     RWStructuredBuffer<fixed_t> grad_2d_y_iter)
 {
+    initWaveLanes();
     uint2 pixel = dtid.xy;
     uint tid = gtid.y * TILE_WIDTH + gtid.x;
     uint2 frame_dim_px = uint2(camera[0].image_size);
@@ -181,7 +185,7 @@ void backwardRasterize(
         }
 
         uint lane = WaveGetLaneIndex();
-        uint warp_idx = tid / WaveGetLaneCount();
+        uint warp_idx = tid / waveLanes();
 
         float w_mean2d_x = WaveActiveSum(local_dp_mean_2d.x);
         float w_mean2d_y = WaveActiveSum(local_dp_mean_2d.y);
@@ -215,7 +219,7 @@ void backwardRasterize(
         float total = 0.0;
         if (tid < NUM_CHANNELS)
         {
-            for (uint w = 0u; w < (TILE_AREA + WaveGetLaneCount() - 1u) / WaveGetLaneCount(); ++w)
+            for (uint w = 0u; w < (TILE_AREA + waveLanes() - 1u) / waveLanes(); ++w)
                 total += gs_warp[tid * MAX_WARPS + w];
         }
         // Slot mapping matches the InterlockedAdd order below.
@@ -225,19 +229,18 @@ void backwardRasterize(
         if (tid == CH_COLOR_B) gs_atomic[3] = total;
         if (tid == CH_ITER_X)  gs_atomic[4] = total;
         if (tid == CH_ITER_Y)  gs_atomic[5] = total;
-        // Projection-input totals reuse gs_warp[0..4]; the per-warp partial writes are already complete.
-        if (tid == CH_MEAN2D_X) gs_warp[0] = total;
-        if (tid == CH_MEAN2D_Y) gs_warp[1] = total;
-        if (tid == CH_COV2D_0)  gs_warp[2] = total;
-        if (tid == CH_COV2D_1)  gs_warp[3] = total;
-        if (tid == CH_COV2D_2)  gs_warp[4] = total;
+        if (tid == CH_MEAN2D_X) gs_projection[0] = total;
+        if (tid == CH_MEAN2D_Y) gs_projection[1] = total;
+        if (tid == CH_COV2D_0)  gs_projection[2] = total;
+        if (tid == CH_COV2D_1)  gs_projection[3] = total;
+        if (tid == CH_COV2D_2)  gs_projection[4] = total;
         GroupMemoryBarrierWithGroupSync();
 
         // The projection backward is small serial compute that doesn't parallelize, so thread 0 runs it.
         if (tid == 0)
         {
-            float2 sum_dp_mean_2d = float2(gs_warp[0], gs_warp[1]);
-            float3 sum_dp_cov2d   = float3(gs_warp[2], gs_warp[3], gs_warp[4]);
+            float2 sum_dp_mean_2d = float2(gs_projection[0], gs_projection[1]);
+            float3 sum_dp_cov2d   = float3(gs_projection[2], gs_projection[3], gs_projection[4]);
 
             var dp_mean      = diffPair(g.mean);
             var dp_log_scale = diffPair(g.log_scale);

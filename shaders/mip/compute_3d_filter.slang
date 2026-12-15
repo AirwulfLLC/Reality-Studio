@@ -2,6 +2,7 @@
 
 #include "../common/types.slang"
 #include "../primitives/gaussian/project.slang"
+#include "common/waves.slang"
 
 // One group of THREADS_PER_SPLAT lanes per gaussian, each striding over cameras for a min
 // view-space depth; this cuts per-splat latency when few live gaussians under-occupy the device.
@@ -60,6 +61,7 @@ void computeMip3DFilter(
     uniform float filter_coef,               // sqrt(0.2) / max_focal
     uniform uint max_splats)
 {
+    initWaveLanes();
     uint gid = group_id.x + group_id.y * MIP_DISPATCH_WIDTH;
     uint lane = gtid.x;               // 0 .. THREADS_PER_SPLAT-1
     if (gid >= max_splats) return;
@@ -102,7 +104,7 @@ void computeMip3DFilter(
     // The group usually fits in one wave; narrower waves merge their results after one barrier.
     float group_min = WaveActiveMin(min_z);
     bool group_any = WaveActiveAnyTrue(any_valid);
-    uint wave_size = WaveGetLaneCount();
+    uint wave_size = waveLanes();
     if (wave_size < THREADS_PER_SPLAT)
     {
         s_min_z[lane] = group_min;

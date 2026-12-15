@@ -2,6 +2,15 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## 0.2.5
+
+**Fixed**
+- 3D models trained on Intel graphics came out blurred and broken. Training assumed the GPU works on 32 values at a time; Intel graphics often work on 16, so most of what the model learned from the photos was wrong. Models now train correctly there, on DirectX 12 and Vulkan: on a test scene, the detail kept from the photos went from 9% to 86%. Train such models again to get the better result; the alignment can be kept. NVIDIA and AMD cards were not affected.
+- Sorting on Intel graphics with Vulkan gave wrong results, which also affected the 3D view.
+
+**Changed**
+- Feedback includes only the latest session's logs.
+
 ## 0.2.4
 
 **New**

@@ -18,6 +18,7 @@ static const uint SCAN_DIM = 128u;
 
 // Downsweep sizes are shared with the host; the 1D dispatch limit caps n at 65535 * PART_SIZE.
 #include "common/execution.slang"
+#include "common/waves.slang"
 static const uint D_DIM = RADIX_DIGITS;
 static const uint KEYS_PER_THREAD = RADIX_KEYS_PER_THREAD;
 static const uint PART_SIZE = RADIX_PART_SIZE;
@@ -57,12 +58,12 @@ uint extractDigit(uint word, uint radix_shift)
 
 uint getWaveIndex(uint gtid)
 {
-    return gtid / WaveGetLaneCount();
+    return gtid / waveLanes();
 }
 
 uint waveHistsSize()
 {
-    return (D_DIM / WaveGetLaneCount()) * RADIX;
+    return (D_DIM / waveLanes()) * RADIX;
 }
 
 // Clears b_global_hist once per sort; dispatch one thread per entry (2048).
@@ -123,6 +124,7 @@ void upsweep(
     uniform uint pass_idx,
     uniform uint max_blocks)
 {
+    initWaveLanes();
     uint n = n_buf[0];
     uint active_blocks = activeBlocksOf(n);
     uint g = gid.x;
@@ -161,7 +163,7 @@ void upsweep(
 
     // GlobalHistExclusiveScanWGE16: wave scans -> 256-wide exclusive scan, added to this pass's row.
     GroupMemoryBarrierWithGroupSync();
-    uint lane_count = WaveGetLaneCount();
+    uint lane_count = waveLanes();
     if (t < (RADIX / lane_count))
     {
         g_us[(t + 1u) * lane_count - 1u] +=
@@ -192,13 +194,14 @@ void scan(
     StructuredBuffer<uint> n_buf,
     uniform uint max_blocks)
 {
+    initWaveLanes();
     uint n = n_buf[0];
     uint active_blocks = activeBlocksOf(n);
     uint digit = gid.x;
     uint t = gtid.x;
 
     uint device_offset = digit * max_blocks;
-    uint lane_count = WaveGetLaneCount();
+    uint lane_count = waveLanes();
     uint lane_mask = lane_count - 1u;
     uint circular_lane_shift = (WaveGetLaneIndex() + 1u) & lane_mask;
 
@@ -274,7 +277,7 @@ void warpLevelMultiSplitWGE16(uint key, uint radix_shift, uint wave_parts,
 
 uint waveFlagsWGE16()
 {
-    return ((WaveGetLaneCount() & 31u) != 0u) ? ((1u << WaveGetLaneCount()) - 1u) : 0xFFFFFFFFu;
+    return ((waveLanes() & 31u) != 0u) ? ((1u << waveLanes()) - 1u) : 0xFFFFFFFFu;
 }
 
 void countPeerBits(inout uint peerBits, inout uint totalBits,
@@ -312,7 +315,7 @@ uint findLowestRankPeer(uint4 waveFlags, uint wave_parts)
 OffsetStruct rankKeysWGE16(uint gtid, KeyStruct keys, uint radix_shift)
 {
     OffsetStruct offsets;
-    uint wave_parts = (WaveGetLaneCount() + 31u) / 32u;
+    uint wave_parts = (waveLanes() + 31u) / 32u;
     [unroll]
     for (uint i = 0u; i < KEYS_PER_THREAD; ++i)
     {
@@ -358,14 +361,14 @@ void waveHistReductionExclusiveScanWGE16(uint gtid, uint histReduction)
 {
     if (gtid < RADIX)
     {
-        uint lane_mask = WaveGetLaneCount() - 1u;
+        uint lane_mask = waveLanes() - 1u;
         g_d[((WaveGetLaneIndex() + 1u) & lane_mask) + (gtid & ~lane_mask)] = histReduction;
     }
     GroupMemoryBarrierWithGroupSync();
 
-    if (gtid < RADIX / WaveGetLaneCount())
+    if (gtid < RADIX / waveLanes())
     {
-        g_d[gtid * WaveGetLaneCount()] = WavePrefixSum(g_d[gtid * WaveGetLaneCount()]);
+        g_d[gtid * waveLanes()] = WavePrefixSum(g_d[gtid * waveLanes()]);
     }
     GroupMemoryBarrierWithGroupSync();
 
@@ -377,7 +380,7 @@ void waveHistReductionExclusiveScanWGE16(uint gtid, uint histReduction)
 void updateOffsetsWGE16(uint gtid, inout OffsetStruct offsets, KeyStruct keys,
                         uint radix_shift)
 {
-    if (gtid >= WaveGetLaneCount())
+    if (gtid >= waveLanes())
     {
         uint tw = getWaveIndex(gtid) * RADIX;
         [unroll]
@@ -413,12 +416,12 @@ KeyStruct loadKeysWGE16Sel(uint gtid, uint part_index, uint key_word,
                            StructuredBuffer<uint> keys_hi)
 {
     KeyStruct keys;
-    uint base = WaveGetLaneIndex() + getWaveIndex(gtid) * KEYS_PER_THREAD * WaveGetLaneCount()
+    uint base = WaveGetLaneIndex() + getWaveIndex(gtid) * KEYS_PER_THREAD * waveLanes()
               + part_index * PART_SIZE;
     [unroll]
     for (uint i = 0u; i < KEYS_PER_THREAD; ++i)
     {
-        keys.k[i] = readWord(base + i * WaveGetLaneCount(), key_word, keys_lo, keys_hi);
+        keys.k[i] = readWord(base + i * waveLanes(), key_word, keys_lo, keys_hi);
     }
     return keys;
 }
@@ -429,12 +432,12 @@ KeyStruct loadKeysPartialWGE16Sel(uint gtid, uint part_index, uint key_word,
                                   uint n_bound)
 {
     KeyStruct keys;
-    uint base = WaveGetLaneIndex() + getWaveIndex(gtid) * KEYS_PER_THREAD * WaveGetLaneCount()
+    uint base = WaveGetLaneIndex() + getWaveIndex(gtid) * KEYS_PER_THREAD * waveLanes()
               + part_index * PART_SIZE;
     [unroll]
     for (uint i = 0u; i < KEYS_PER_THREAD; ++i)
     {
-        uint idx = base + i * WaveGetLaneCount();
+        uint idx = base + i * waveLanes();
         keys.k[i] = (idx < n_bound) ? readWord(idx, key_word, keys_lo, keys_hi) : SENTINEL;
     }
     return keys;
@@ -444,11 +447,11 @@ KeyStruct loadKeysPartialWGE16Sel(uint gtid, uint part_index, uint key_word,
 KeyStruct loadKeysWGE16(uint gtid, uint part_index, StructuredBuffer<uint> buf)
 {
     KeyStruct keys;
-    uint base = WaveGetLaneIndex() + getWaveIndex(gtid) * KEYS_PER_THREAD * WaveGetLaneCount()
+    uint base = WaveGetLaneIndex() + getWaveIndex(gtid) * KEYS_PER_THREAD * waveLanes()
               + part_index * PART_SIZE;
     [unroll]
     for (uint i = 0u; i < KEYS_PER_THREAD; ++i)
-        keys.k[i] = buf[base + i * WaveGetLaneCount()];
+        keys.k[i] = buf[base + i * waveLanes()];
     return keys;
 }
 
@@ -456,12 +459,12 @@ KeyStruct loadKeysPartialWGE16(uint gtid, uint part_index,
                                StructuredBuffer<uint> buf, uint n_bound)
 {
     KeyStruct keys;
-    uint base = WaveGetLaneIndex() + getWaveIndex(gtid) * KEYS_PER_THREAD * WaveGetLaneCount()
+    uint base = WaveGetLaneIndex() + getWaveIndex(gtid) * KEYS_PER_THREAD * waveLanes()
               + part_index * PART_SIZE;
     [unroll]
     for (uint i = 0u; i < KEYS_PER_THREAD; ++i)
     {
-        uint idx = base + i * WaveGetLaneCount();
+        uint idx = base + i * waveLanes();
         keys.k[i] = (idx < n_bound) ? buf[idx] : SENTINEL;
     }
     return keys;
@@ -615,6 +618,7 @@ void downsweep(
     uniform uint pass_idx,
     uniform uint max_blocks)
 {
+    initWaveLanes();
     uint n = n_buf[0];
     uint active_blocks = activeBlocksOf(n);
     uint g = gid.x;

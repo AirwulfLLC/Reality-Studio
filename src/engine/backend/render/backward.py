@@ -7,6 +7,7 @@ from __future__ import annotations
 import slangpy as spy
 
 from engine.backend.compute.algorithms import PrefixScan
+from engine.backend.compute.device import wide_waves
 from engine.backend.compute.execution import TILE_AREA, TILE_HEIGHT, TILE_WIDTH
 from engine.backend.compute.gpu import CommandRecorder
 from engine.backend.compute.kernels import KernelLibrary
@@ -46,6 +47,9 @@ class RasterBackward(ComputePass):
         "bucket_prepare_dispatch": (_LIVE_BUCKETS, "prepareBucketDispatchArgs"),
         "backward_persbucket": (_PER_SPLAT, "backwardRasterizePerBucket"),
     }
+    # The same backward without wave scans, for GPUs without 32- or 64-lane waves.
+    PORTABLE_KERNELS = {**PER_BUCKET_KERNELS, "backward_persbucket": (
+        "rasterize/tile_binned/backward_bucket_portable.slang", "backwardRasterizePerBucket")}
 
     def __init__(self, commands: CommandRecorder, kernels: KernelLibrary, *,
                  rasterizer: Rasterizer, primitive: PrimitiveStorage,
@@ -61,7 +65,10 @@ class RasterBackward(ComputePass):
             raise RuntimeError(
                 "mip_enabled requires the per-splat backward: the per-pixel "
                 "backward does not propagate opacity-compensation gradients.")
-        variant = (self.PER_BUCKET_KERNELS if per_bucket
+        portable = per_splat and not wide_waves(kernels.device)
+        per_bucket = per_bucket or portable  # the per-tile kernel needs wide waves too
+        variant = (self.PORTABLE_KERNELS if portable
+                   else self.PER_BUCKET_KERNELS if per_bucket
                    else self.PER_SPLAT_KERNELS if per_splat else self.PER_PIXEL_KERNELS)
         super().__init__(commands, kernels, extra_kernels=(variant,))
         self._rasterizer = rasterizer

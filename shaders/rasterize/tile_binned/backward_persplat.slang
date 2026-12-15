@@ -2,6 +2,7 @@
 
 // Transposed (per-splat) backward: each warp owns a bucket and each lane a splat, accumulating its
 // gradient over the tile's pixels; T_i is rebuilt from forward checkpoints by wave prefix scans.
+// Needs 32- or 64-lane waves; other GPUs run backward_bucket_portable.slang. Keep the two in step.
 
 #include "../../common/types.slang"
 #include "../../common/math.slang"

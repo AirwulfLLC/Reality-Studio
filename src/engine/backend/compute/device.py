@@ -19,6 +19,7 @@ Backend = Literal["vulkan", "d3d12"]
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 GPU_ENV = "AERTAK_GPU"  # An adapter's name: the GPU to run on.
 _DEDICATED_VENDORS = (0x10DE, 0x1002)  # NVIDIA, AMD
+_WIDE_WAVE_VENDORS = (0x10DE, 0x1002, 0x106B)  # NVIDIA, AMD, Apple: waves of 32 or 64 lanes, truly reported
 _SOFTWARE_VENDOR = 0x1414  # Microsoft Basic Render Driver (WARP): very slow, never picked unless named
 SHADERS_DIR = Path(str(files("engine").joinpath("shaders")))
 if not SHADERS_DIR.is_dir():
@@ -53,6 +54,22 @@ def pick_adapter(backend: Backend) -> list[int] | None:
     if not found:
         return None
     return list(min(found, key=lambda a: a.vendor_id not in _DEDICATED_VENDORS).luid)
+
+
+def wide_waves(device: spy.Device) -> bool:
+    """Whether shaders may count on waves of 32 or 64 lanes. Other GPUs (Intel picks 8, 16 or 32 per
+    shader, and its Vulkan driver misreports it) take kernels that assume no width."""
+    name = getattr(device.info, "adapter_name", "")
+    try:
+        found = spy.Device.enumerate_adapters(device.info.type) if name else []
+    except Exception:  # noqa: BLE001
+        found = []
+    return all(a.vendor_id in _WIDE_WAVE_VENDORS for a in found if a.name == name)
+
+
+def device_shader_defines(device: spy.Device) -> dict[str, str]:
+    """The macros every shader on ``device`` compiles with: its fixed-point format and wave handling."""
+    return {**fixed_point_shader_defines(device), **({} if wide_waves(device) else {"WAVE_LANES_COUNTED": "1"})}
 
 
 def _open_device(
@@ -102,7 +119,7 @@ def create_device(
         raise ValueError(f"unknown backend {backend!r}; expected one of {list(_BACKEND_MAP)}")
 
     device = _open_device(backend, enable_debug, shader_debug_info, defines)
-    device_defines = fixed_point_shader_defines(device)
+    device_defines = device_shader_defines(device)
     if device_defines and not all(k in (defines or {}) for k in device_defines):
         device.close()
         device = _open_device(
@@ -113,10 +130,10 @@ def create_device(
 
 
 def create_slang_session(device: spy.Device, defines: dict[str, str] | None) -> spy.SlangSession:
-    """A session compiling like the device's own, preserving its fixed-point defines."""
+    """A session compiling like the device's own, preserving the device's own defines."""
     # Copied field by field: desc.compiler_options is the device's live object, not a copy.
     own = device.slang_session.desc.compiler_options
-    merged = {**fixed_point_shader_defines(device), **(defines or {})}
+    merged = {**device_shader_defines(device), **(defines or {})}
     if dict(own.defines) == merged:
         return device.slang_session
     return device.create_slang_session(compiler_options=spy.SlangCompilerOptions({

@@ -135,3 +135,19 @@ def test_projection_backward_resets_the_seeds(gpu_device) -> None:
     assert np.any(first["mean_x"] != 0.0) and np.any(first["log_scale_x"] != 0.0)
     for name in GRAD_NAMES[:10]:   # geometry grads: stored, not accumulated
         np.testing.assert_array_equal(second[name], first[name], err_msg=name)
+
+
+@pytest.mark.parametrize(("vendors", "wide"), [
+    ((0x10DE,), True), ((0x1002,), True), ((0x8086,), False), ((), True),
+], ids=["nvidia", "amd", "intel", "unlisted"])
+def test_only_wide_wave_gpus_take_the_wave_kernels(monkeypatch, vendors, wide) -> None:
+    """The wave backward reads 32 lanes; on a GPU with narrower waves its gradients are garbage."""
+    from types import SimpleNamespace
+
+    from engine.backend.compute import device as device_module
+
+    found = [SimpleNamespace(name="GPU", vendor_id=v) for v in vendors]
+    monkeypatch.setattr(device_module.spy, "Device",
+                        SimpleNamespace(enumerate_adapters=lambda _type: found))
+    device = SimpleNamespace(info=SimpleNamespace(adapter_name="GPU", type=None))
+    assert device_module.wide_waves(device) is wide

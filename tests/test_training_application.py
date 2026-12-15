@@ -12,7 +12,7 @@ import pytest
 from PIL import Image
 from _gpu_testkit import require_or_skip_backend
 
-from engine.backend.compute.device import create_device
+from engine.backend.compute.device import create_device, device_shader_defines
 from engine.backend.compute.fixed_point import (
     FIXED_POINT_INT32,
     FIXED_POINT_INT64,
@@ -94,7 +94,7 @@ def test_a_run_compiles_in_the_session_of_its_own_specialization() -> None:
     session = sessions.session_for(opaque)
     assert session is not device.slang_session
     assert session.desc.compiler_options.defines == {
-        **fixed_point_shader_defines(device),
+        **device_shader_defines(device),
         **(shader_defines(opaque) or {}),
     }
     assert sessions.session_for(opaque) is session
@@ -157,7 +157,7 @@ def test_int32_device_preserves_fixed_point_define_across_slang_sessions() -> No
         session = sessions.session_for(opaque)
         assert session is not device.slang_session
         assert session.desc.compiler_options.defines == {
-            "FIXED_POINT_INT32": "1",
+            **device_shader_defines(device),
             **(shader_defines(opaque) or {}),
         }
         assert fixed_point_format(session) is FIXED_POINT_INT32
