@@ -14,7 +14,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
 <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=2">
+<link rel="stylesheet" href="/assets/site.css?v=3">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
@@ -26,6 +26,7 @@
   </a>
   <nav aria-label="Sections">
     <a href="#steps">How it works</a>
+    <a href="#film">Video</a>
     <a href="#speed">Speed</a>
     <a href="#features">Features</a>
     <a class="pill small" href="#download">Download</a>
@@ -47,8 +48,7 @@
       </div>
       <p class="release" data-release>Free for Windows 10 and 11.</p>
     </div>
-    <figure class="slot hero-film" data-hero-film data-video="/assets/video/hero.mp4"
-            data-poster="/assets/img/studio-3d-1600.webp" data-about="A slow flight around a finished 3D model in Studio. 16:9, 15–30 s, loops, no sound."></figure>
+    <figure data-hero-film class="film hero-film" data-film="hero" role="img" aria-label="A flight around a 3D model of a Greek temple at Paestum, in Studio"><noscript><img src="/assets/video/hero-last.webp" alt="" width="1600" height="900"></noscript></figure>
   </div>
 </section>
 
@@ -60,61 +60,70 @@
   </div>
 </section>
 
-<!-- The steps: the text scrolls, the film beside it stays and changes. -->
+<!-- Pinned scenes: scrolling moves the film, and the captions follow it. -->
 <section id="steps" class="steps" aria-labelledby="steps-title">
-  <h2 id="steps-title" class="section-title" data-reveal>From the flight to the finished map.</h2>
-  <div class="story">
-    <div class="story-text">
-      <article class="chapter" data-chapter="0">
-        <span class="n">1</span>
-        <h3>Align the photos</h3>
-        <p>Thousands of features in every photo, matched between overlapping photos, give where each camera stood and
-          where it pointed. GPS and gimbal angles give the start; photos without them are placed from the matches alone.</p>
-        <p class="fact"><b>928 photos</b> aligned in <b>67 seconds</b>, every one placed.</p>
-      </article>
-      <article class="chapter" data-chapter="1">
-        <span class="n">2</span>
-        <h3>Train the 3D model</h3>
-        <p>The aligned photos train a Gaussian splat model: millions of small, soft, coloured shapes that together look like
-          the place itself. It grows in the view while it trains.</p>
-        <p class="fact"><b>17.8 million splats</b> in about <b>5 minutes</b>.</p>
-      </article>
-      <article class="chapter" data-chapter="2">
-        <span class="n">3</span>
-        <h3>Make the orthophoto and the surface model</h3>
-        <p>A true-to-scale photo map and a map of heights, as georeferenced GeoTIFFs in the right coordinate system, from a
-          quick draft to the photos' full resolution.</p>
-        <p class="fact"><b>9,517 × 8,290 px</b> at <b>12.6 cm</b> per pixel, in 54 seconds.</p>
-      </article>
-      <article class="chapter" data-chapter="3">
-        <span class="n">4</span>
-        <h3>Share it</h3>
-        <p>Colleagues on your network open the same projects in a browser, with roles per project. A share link shows the
-          3D model to anyone and serves the maps as tiles for QGIS, Leaflet, Cesium or MapLibre.</p>
-        <p class="fact">A REST API and a command line for scripts.</p>
-      </article>
-    </div>
-    <div class="story-film" aria-live="off">
-      <div class="frames">
-        <figure class="slot" data-frame="0" data-video="/assets/video/align.mp4" data-about="Alignment running: the cameras appear over the site and the points fill in. 16:10, 10–20 s, loops."></figure>
-        <figure class="slot" data-frame="1" data-video="/assets/video/train.mp4" data-poster="/assets/img/studio-training-1600.webp" data-about="Training: the model sharpens in the view while the progress runs. 16:10, 10–20 s, loops."></figure>
-        <figure class="slot" data-frame="2" data-video="/assets/video/ortho.mp4" data-poster="/assets/img/studio-ortho-1600.webp" data-about="The orthophoto, then the surface model, over the map. 16:10, 10–20 s, loops."></figure>
-        <figure class="slot" data-frame="3" data-video="/assets/video/share.mp4" data-poster="/assets/img/studio-projects-1600.webp" data-about="The web pages in a browser: a project opened from another computer, then a share link. 16:10, 10–20 s, loops."></figure>
-      </div>
+  <h2 id="steps-title" class="section-title" data-reveal>From the flight to the finished model.</h2>
+  <p class="section-lead" data-reveal>One press of Start, recorded in Studio. Only the waits are cut.</p>
+  <div class="scene" data-scene data-pin style="--screens: 6">
+    <div class="pinned stage">
+      <figure class="film" data-film="process" role="img" aria-label="Studio turns 116 video frames of a temple into a 3D model: the cameras appear around it, then the model sharpens"><noscript><img src="/assets/video/process-last.webp" alt="" width="1600" height="900"></noscript></figure>
+      <ol class="captions">
+        <li data-from="0" data-to="0.175">
+          <h3>Press Start</h3>
+          <p>Add a folder of photos or video frames and choose a preset. Every step queues by itself.</p>
+        </li>
+        <li data-from="0.175" data-to="0.365">
+          <h3>It finds every camera</h3>
+          <p>Features matched between the photos tell where each one was taken, with GPS or without. <b>116 frames in 29 seconds.</b></p>
+        </li>
+        <li data-from="0.365" data-to="0.86">
+          <h3>The model sharpens as you watch</h3>
+          <p>Millions of small, soft, coloured shapes learn to look like the place itself. <b>45 seconds of training.</b></p>
+        </li>
+        <li data-from="0.86" data-to="1">
+          <h3>Ready to fly around</h3>
+          <p>2.2 million splats. <b>From frames to model in 1 min 14 s.</b></p>
+        </li>
+      </ol>
     </div>
   </div>
 </section>
 
 <!-- Real output, side by side. -->
 <section class="compare-wrap" aria-labelledby="compare-title">
-  <h2 id="compare-title" class="section-title" data-reveal>Every pixel, every height.</h2>
-  <p class="section-lead" data-reveal>The orthophoto and the surface model of the same 928 photos. Drag the line.</p>
+  <h2 id="compare-title" class="section-title" data-reveal>Then the maps.</h2>
+  <p class="section-lead" data-reveal>With GPS in the photos, an orthophoto and a surface model too, as georeferenced GeoTIFFs. This one is 928 photos at 12.6 cm per pixel. Drag the line.</p>
   <figure class="compare" id="compare" data-reveal>
     <img src="/assets/img/studio-ortho-1600.webp" srcset="/assets/img/studio-ortho-900.webp 900w, /assets/img/studio-ortho-1600.webp 1600w" sizes="(max-width: 1100px) 100vw, 1100px" alt="Orthophoto of the town over the background map" loading="lazy" width="1600" height="900">
     <div class="over"><img src="/assets/img/studio-dsm-1600.webp" srcset="/assets/img/studio-dsm-900.webp 900w, /assets/img/studio-dsm-1600.webp 1600w" sizes="(max-width: 1100px) 100vw, 1100px" alt="Surface model of the same area, coloured by height" loading="lazy" width="1600" height="900"></div>
     <input type="range" min="0" max="100" value="50" aria-label="Show more of the surface model or of the orthophoto">
     <span class="handle" aria-hidden="true"></span>
   </figure>
+</section>
+
+<!-- The camera path, the same way. -->
+<section id="film" class="steps" aria-labelledby="film-title">
+  <h2 id="film-title" class="section-title" data-reveal>Direct the flight again.</h2>
+  <p class="section-lead" data-reveal>A camera path through the model becomes a video, long after the drone has landed.</p>
+  <div class="scene" data-scene data-pin style="--screens: 6">
+    <div class="pinned stage">
+      <figure class="film" data-film="path" role="img" aria-label="A camera path is drawn over a 3D model of San Gimignano, one keyframe is dragged into place, then the view flies along it"><noscript><img src="/assets/video/path-last.webp" alt="" width="1600" height="900"></noscript></figure>
+      <ol class="captions">
+        <li data-from="0" data-to="0.19">
+          <h3>Place the views</h3>
+          <p>Each view you add becomes a keyframe, joined by a smooth path.</p>
+        </li>
+        <li data-from="0.19" data-to="0.44">
+          <h3>Drag what is not right</h3>
+          <p>A keyframe moves across your view, never nearer or further. Turn around and drag again to set the rest.</p>
+        </li>
+        <li data-from="0.44" data-to="1">
+          <h3>Fly it</h3>
+          <p>Play it in the window, then export the video. <b>San Gimignano, from 373 photos.</b></p>
+        </li>
+      </ol>
+    </div>
+  </div>
 </section>
 
 <!-- Numbers that count up once they are on screen. -->
@@ -138,6 +147,9 @@
     <div data-reveal><h3>On the map</h3><p>Placed in UTM with a robust GPS fit; every product carries its coordinate system. Shown over OpenStreetMap or other maps.</p></div>
     <div data-reveal><h3>Clean models</h3><p>A reconstruction region keeps every step to the area you flew. One slider hides haze and floaters.</p></div>
     <div data-reveal><h3>Presets</h3><p>Fast ortho, Fast DSM, Fast GS, Balanced, Maximum or Align only. Every step queues; new models never replace old ones.</p></div>
+    <div data-reveal><h3>Measure</h3><p>Distances, areas, volumes and height profiles, taken on the model itself.</p></div>
+    <div data-reveal><h3>Share it</h3><p>Colleagues on your network open the same projects in a browser, with roles per project. A share link shows the model to anyone and serves the maps as tiles for QGIS, Leaflet or Cesium.</p></div>
+    <div data-reveal><h3>Made for scripts</h3><p>Everything Studio does is also in a REST API and a command line.</p></div>
     <div data-reveal><h3>Open to extend</h3><p>A tool is one Python file: its settings appear in Studio, on the web pages and on the command line.</p></div>
   </div>
 </section>
@@ -167,6 +179,6 @@
     OpenStreetMap. Map data © OpenStreetMap contributors.</p>
 </footer>
 
-<script src="/assets/site.js?v=2" defer></script>
+<script src="/assets/site.js?v=3" defer></script>
 </body>
 </html>

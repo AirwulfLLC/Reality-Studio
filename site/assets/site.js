@@ -1,5 +1,5 @@
 "use strict";
-// Scroll effects, the video slots, the compare slider and the latest release.
+// Scroll effects, the films that scrolling plays, the compare slider and the latest release.
 // Everything shows at once, without motion, for people who ask for reduced motion.
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches && !location.search.includes("motion");
@@ -13,37 +13,67 @@ function progress(section) {
   return clamp(-r.top / Math.max(1, r.height - innerHeight));
 }
 
-/* ---------- video slots: the film when it is there, else the poster, else the frame waiting for it ---------- */
+/* ---------- films: short clips without sound that the scroll moves back and forth ---------- */
+// Encoded with a key frame every 15 so that any moment shows at once; fetched whole, when one is near.
 
-async function slot(fig) {
-  const src = fig.dataset.video, name = src.split("/").pop();
-  let there = false;
-  try { there = (await fetch(src, { method: "HEAD" })).ok; } catch { /* offline: show the poster */ }
-  if (there) {
-    const v = document.createElement("video");
-    Object.assign(v, { src, muted: true, loop: true, playsInline: true, preload: "metadata" });
-    if (fig.dataset.poster) v.poster = fig.dataset.poster;
-    v.setAttribute("aria-label", fig.dataset.about || "");
-    fig.append(v);
-    if (!still && fig.classList.contains("on")) v.play().catch(() => {});
-    return;
+const square = matchMedia("(max-aspect-ratio: 1/1)").matches ? "-small" : "";
+const frozen = still || navigator.connection?.saveData === true;
+
+class Film {
+  constructor(fig) {
+    this.fig = fig;
+    this.at = this.to = 0;
+    this.base = `/assets/video/${fig.dataset.film}`;
+    this.poster = new Image();
+    Object.assign(this.poster, { alt: "", decoding: "async" });
+    fig.append(this.poster);
+    this.show(frozen ? "last" : "first");
+    if (frozen) return;
+    const near = new IntersectionObserver(es => {
+      if (es.some(e => e.isIntersecting)) { near.disconnect(); this.load(); }
+    }, { rootMargin: "120% 0px" });
+    near.observe(fig);
   }
-  if (fig.dataset.poster) {
-    const img = new Image();
-    Object.assign(img, { src: fig.dataset.poster, alt: fig.dataset.about || "", decoding: "async" });
-    fig.append(img);
-    fig.insertAdjacentHTML("beforeend", `<span class="tag">Video slot: ${name}</span>`);
-  } else {
-    fig.insertAdjacentHTML("beforeend", `<div class="waiting"><b>Video slot: ${name}</b><span></span></div>`);
-    fig.querySelector(".waiting span").textContent = fig.dataset.about || "";
+  show(which) { this.poster.src = `${this.base}-${which}${square}.webp`; }
+  async load() {
+    try {
+      const answer = await fetch(`${this.base}${square}.mp4?v=3`);
+      if (!answer.ok) throw new Error(answer.status);
+      const v = document.createElement("video");
+      Object.assign(v, { muted: true, playsInline: true, preload: "auto", src: URL.createObjectURL(await answer.blob()) });
+      v.setAttribute("aria-hidden", "true");
+      v.addEventListener("loadeddata", () => {
+        this.video = v;
+        this.fig.append(v);
+        v.play().then(() => v.pause()).catch(() => {});  // Safari draws no frame before a first play.
+        this.at = this.to;
+        this.seek();
+      }, { once: true });
+      v.addEventListener("seeked", () => this.seek());
+    } catch { this.show("last"); }
+  }
+  /** Where the film should be, 0 to 1. */
+  go(part) {
+    this.to = part;
+    if (this.video && !this.running) { this.running = true; requestAnimationFrame(() => this.step()); }
+  }
+  step() {
+    const left = this.to - this.at;
+    this.at = Math.abs(left) < 5e-4 ? this.to : this.at + left * 0.18;
+    this.seek();
+    if (this.at === this.to) this.running = false; else requestAnimationFrame(() => this.step());
+  }
+  /** One seek at a time: the next starts when the last is on screen. */
+  seek() {
+    const v = this.video, time = this.at * (v.duration - 0.04);
+    if (!v.seeking && Math.abs(v.currentTime - time) > 0.016) v.currentTime = time;
   }
 }
-document.querySelectorAll(".slot[data-video]").forEach(slot);
-// The hero film plays only while seen; the step films follow the chapter being read.
-new IntersectionObserver(es => es.forEach(e => {
-  const v = e.target.querySelector("video");
-  if (v && !still) e.isIntersecting ? v.play().catch(() => {}) : v.pause();
-}), { threshold: 0.2 }).observe(document.querySelector("[data-hero-film]"));
+const heroFilm = new Film(document.querySelector("[data-hero-film]"));
+const scenes = [...document.querySelectorAll("[data-scene]")].map(el => ({
+  el, film: new Film(el.querySelector("[data-film]")),
+  captions: [...el.querySelectorAll(".captions li")].map(li => ({ li, from: +li.dataset.from, to: +li.dataset.to })),
+}));
 
 /* ---------- the statement: one word at a time ---------- */
 
@@ -55,43 +85,39 @@ if (words) {
 }
 const wordEls = words ? [...words.querySelectorAll(".w")] : [];
 
-/* ---------- the steps: the chapter being read decides which film shows ---------- */
+/* ---------- compare: the line follows the scroll until someone takes it ---------- */
 
-const chapters = [...document.querySelectorAll("[data-chapter]")];
-const frames = [...document.querySelectorAll("[data-frame]")];
-let shown = -1;
-function chapterAt() {
-  let best = 0, dist = Infinity;
-  chapters.forEach((c, k) => {
-    const r = c.getBoundingClientRect(), d = Math.abs(r.top + r.height / 2 - innerHeight / 2);
-    if (d < dist) { dist = d; best = k; }
-  });
-  if (best === shown) return;
-  shown = best;
-  chapters.forEach((c, k) => c.classList.toggle("on", k === best));
-  frames.forEach((f, k) => {
-    f.classList.toggle("on", k === best);
-    const v = f.querySelector("video");
-    if (!v || still) return;
-    if (k === best) v.play().catch(() => {}); else v.pause();
-  });
+const compare = document.getElementById("compare"), cut = compare.querySelector("input");
+let taken = false;
+cut.addEventListener("input", () => { taken = true; compare.style.setProperty("--cut", `${cut.value}%`); });
+function sweep() {
+  if (taken) return;
+  const r = compare.getBoundingClientRect(), p = clamp((innerHeight - r.top) / (innerHeight + r.height));
+  cut.value = 100 * clamp(1.35 - 1.7 * p, 0.08, 0.92);
+  compare.style.setProperty("--cut", `${cut.value}%`);
 }
 
 /* ---------- the scroll loop ---------- */
 
 const hero = document.querySelector(".hero"), copy = document.querySelector("[data-hero-copy]");
-const film = document.querySelector("[data-hero-film]"), statement = document.querySelector(".statement");
+const statement = document.querySelector(".statement");
 let ticking = false;
 function onScroll() {
   ticking = false;
   if (!still) {
     const p = progress(hero);
     copy.style.setProperty("--p", clamp(p * 1.4).toFixed(4));
-    film.style.setProperty("--q", clamp(p * 1.9).toFixed(4));
+    heroFilm.fig.style.setProperty("--q", clamp(p * 2.2).toFixed(4));
     const lit = Math.round(progress(statement) * 1.15 * wordEls.length);
     wordEls.forEach((w, k) => w.classList.toggle("on", k < lit));
+    heroFilm.go(clamp((p - 0.08) / 0.9));
+    for (const { el, film, captions } of scenes) {
+      const part = clamp((progress(el) - 0.03) / 0.94);
+      film.go(part);
+      for (const { li, from, to } of captions) li.classList.toggle("on", part >= from && (part < to || to === 1));
+    }
+    sweep();
   }
-  chapterAt();
 }
 addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
 addEventListener("resize", onScroll);
@@ -118,14 +144,6 @@ const reveal = new IntersectionObserver(es => es.forEach(e => {
   reveal.unobserve(e.target);
 }), { threshold: 0.2, rootMargin: "0px 0px -8% 0px" });
 document.querySelectorAll("[data-reveal]").forEach(el => reveal.observe(el));
-
-/* ---------- compare ---------- */
-
-const compare = document.getElementById("compare");
-if (compare) {
-  const input = compare.querySelector("input");
-  input.addEventListener("input", () => compare.style.setProperty("--cut", `${input.value}%`));
-}
 
 /* ---------- the latest release ---------- */
 
