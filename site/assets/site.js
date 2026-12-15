@@ -27,7 +27,7 @@ function progress(section) {
 }
 
 /* ---------- films: short clips without sound that the scroll moves back and forth ---------- */
-// Encoded with a key frame every 15 so that any moment shows at once; fetched whole, when one is near.
+// Encoded with a key frame every 12 so that any moment shows at once; fetched whole, when one is near.
 
 const square = matchMedia("(max-aspect-ratio: 1/1)").matches ? "-small" : "";
 const frozen = still || navigator.connection?.saveData === true;
@@ -47,10 +47,10 @@ class Film {
     }, { rootMargin: "120% 0px" });
     near.observe(fig);
   }
-  show(which) { this.poster.src = `${this.base}-${which}${square}.webp`; }
+  show(which) { this.poster.src = `${this.base}-${which}${square}.webp?v=4`; }
   async load() {
     try {
-      const answer = await fetch(`${this.base}${square}.mp4?v=3`);
+      const answer = await fetch(`${this.base}${square}.mp4?v=4`);
       if (!answer.ok) throw new Error(answer.status);
       const v = document.createElement("video");
       Object.assign(v, { muted: true, playsInline: true, preload: "auto", src: URL.createObjectURL(await answer.blob()) });
@@ -92,7 +92,7 @@ const scenes = [...document.querySelectorAll("[data-scene]")].map(el => ({
 
 const words = document.querySelector("[data-words]");
 if (words) {
-  const blue = /^(graphics|card\.|Any|brand\.|minutes,)$/;
+  const blue = /^(digital|twin|Any|brand\.|minutes,)$/;
   words.innerHTML = words.textContent.trim().split(/\s+/)
     .map(w => `<span class="w${blue.test(w) ? " blue" : ""}">${w}</span>`).join(" ");
 }
@@ -140,12 +140,12 @@ onScroll();
 
 function count(b) {
   if (still) return;
-  const to = parseFloat(b.dataset.count), decimals = +(b.dataset.decimals || 0), unit = b.dataset.unit || "";
+  const to = parseFloat(b.dataset.count);
   const start = performance.now();
   const step = now => {
     const t = clamp((now - start) / 1400), e = 1 - (1 - t) ** 3;
     const v = to * e;
-    b.textContent = "time" in b.dataset ? `${Math.floor(v / 60)} min ${Math.floor(v % 60)} s` : v.toFixed(decimals) + unit;
+    b.textContent = v.toFixed(0);
     if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);

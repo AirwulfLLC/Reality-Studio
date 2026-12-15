@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aertak Reality Studio: drone photos to 3D models and orthophotos, on any GPU</title>
-<meta name="description" content="Turn a folder of drone photos into aligned cameras, 3D Gaussian splat models, orthophotos and surface models in minutes. Runs on any NVIDIA, AMD or Intel GPU. Free for Windows.">
+<title>Aertak Reality Studio: digital twins from any camera, on any GPU</title>
+<meta name="description" content="Make digital twins from any camera, with or without GPS: photos or video become 3D Gaussian splat models, orthophotos and surface models in minutes. Measure, compare and share them. Any NVIDIA, AMD or Intel GPU. Free for Windows.">
 <link rel="canonical" href="https://studio.aertak.com/">
 <meta property="og:title" content="Aertak Reality Studio">
-<meta property="og:description" content="Drone photos to 3D models, orthophotos and surface models in minutes, on any GPU.">
+<meta property="og:description" content="Digital twins from any camera, with or without GPS, in minutes, on any GPU.">
 <meta property="og:image" content="https://studio.aertak.com/assets/img/og.jpg">
 <meta property="og:url" content="https://studio.aertak.com/">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
 <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=4">
+<link rel="stylesheet" href="/assets/site.css?v=5">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
@@ -26,8 +26,9 @@
   </a>
   <nav aria-label="Sections">
     <a href="#steps">How it works</a>
-    <a href="#film">Video</a>
+    <a href="#measure">Tools</a>
     <a href="#speed">Speed</a>
+    <a href="#share">Sharing</a>
     <a href="#features">Features</a>
     <a class="pill small" href="#download">Download</a>
   </nav>
@@ -41,32 +42,32 @@
     <div class="hero-copy" data-hero-copy>
       <svg class="logo" viewBox="-6 -6 112 112" aria-hidden="true"><path fill="currentColor" d="M50 0 L0 100 H30 L50 20 L70 100 H100 Z"/></svg>
       <h1 id="hero-title">Aertak Reality Studio</h1>
-      <p class="tagline">Drone photos in. 3D models and maps out.</p>
+      <p class="tagline">Digital twins from any camera.</p>
       <div class="actions">
         <a class="pill" href="https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/latest" data-installer>Download for Windows</a>
         <a class="link" href="#steps">See how it works</a>
       </div>
       <p class="release" data-release>Free for Windows 10 and 11.</p>
     </div>
-    <figure data-hero-film class="film hero-film" data-film="hero" role="img" aria-label="A flight around a 3D model of a Greek temple at Paestum, in Studio"><noscript><img src="/assets/video/hero-last.webp" alt="" width="1600" height="900"></noscript></figure>
+    <figure data-hero-film class="film hero-film" data-film="hero" role="img" aria-label="A flight around a 3D model of a Greek temple at Paestum, in Studio"><noscript><img src="/assets/video/hero-last.webp" alt="" width="1920" height="1080"></noscript></figure>
   </div>
 </section>
 
 <!-- Pinned: the words light up as you read down. -->
 <section class="statement" data-pin aria-label="What it is">
   <div class="pinned">
-    <p data-words>A folder of photos becomes aligned cameras, a 3D Gaussian splat model, an orthophoto and a surface model.
-      Every step runs on the graphics card. Any brand. In minutes, not hours.</p>
+    <p data-words>Phone, camera, drone or video. With GPS or without. Aertak Reality Studio turns what you shot into a digital twin
+      you can explore, measure, map and share. Every step runs on the graphics card. Any brand. In minutes, not hours.</p>
   </div>
 </section>
 
 <!-- Pinned scenes: scrolling moves the film, and the captions follow it. -->
 <section id="steps" class="steps" aria-labelledby="steps-title">
-  <h2 id="steps-title" class="section-title" data-reveal>From the flight to the finished model.</h2>
-  <p class="section-lead" data-reveal>One press of Start, recorded in Studio. Only the waits are cut.</p>
+  <h2 id="steps-title" class="section-title" data-reveal>From photos to the finished model.</h2>
+  <p class="section-lead" data-reveal>One press of Start on frames from a video, with no GPS in them. Recorded in Studio; only the waits are cut.</p>
   <div class="scene" data-scene data-pin style="--screens: 6">
     <div class="pinned stage">
-      <figure class="film" data-film="process" role="img" aria-label="Studio turns 116 video frames of a temple into a 3D model: the cameras appear around it, then the model sharpens"><noscript><img src="/assets/video/process-last.webp" alt="" width="1600" height="900"></noscript></figure>
+      <figure class="film" data-film="process" role="img" aria-label="Studio turns 116 video frames of a temple into a 3D model: the cameras appear around it, then the model sharpens"><noscript><img src="/assets/video/process-last.webp" alt="" width="1920" height="1080"></noscript></figure>
       <ol class="captions">
         <li data-from="0" data-to="0.175">
           <h3>Press Start</h3>
@@ -89,10 +90,63 @@
   </div>
 </section>
 
+<!-- The measuring tools, then the photos over the model. -->
+<section id="measure" class="steps" aria-labelledby="measure-title">
+  <h2 id="measure-title" class="section-title" data-reveal>Measure the twin, not the site.</h2>
+  <p class="section-lead" data-reveal>Every tool works on the model itself. No GPS in the photos? One known distance sets the scale.</p>
+  <div class="scene" data-scene data-pin style="--screens: 6">
+    <div class="pinned stage">
+      <figure class="film" data-film="measure" role="img" aria-label="On a 3D model of a temple, the length of a side, the height of the front and the area of the roof line are measured, then the view turns around it"><noscript><img src="/assets/video/measure-last.webp" alt="" width="1920" height="1080"></noscript></figure>
+      <ol class="captions">
+        <li data-from="0" data-to="0.3">
+          <h3>Click two points</h3>
+          <p>The distance follows the cursor, with its horizontal length, height difference and slope.</p>
+        </li>
+        <li data-from="0.3" data-to="0.48">
+          <h3>Read a height</h3>
+          <p>From the top step to the cornice, straight up.</p>
+        </li>
+        <li data-from="0.48" data-to="0.79">
+          <h3>Outline an area</h3>
+          <p>Plan area, surface area and perimeter at once. Volumes with cut and fill, polylines and cross-sections work the same way.</p>
+        </li>
+        <li data-from="0.79" data-to="1">
+          <h3>They stay on the model</h3>
+          <p>Saved with notes in the project, and exported as CSV or GeoJSON.</p>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section id="photos" class="steps" aria-labelledby="photos-title">
+  <h2 id="photos-title" class="section-title" data-reveal>Hold the model against the photo.</h2>
+  <p class="section-lead" data-reveal>See how true the twin is, from exactly where each photo was taken.</p>
+  <div class="scene" data-scene data-pin style="--screens: 5">
+    <div class="pinned stage">
+      <figure class="film" data-film="photo" role="img" aria-label="A click on the model lists the photos of that spot; one is laid over the model from the same camera, and a divider wipes between photo and model"><noscript><img src="/assets/video/photo-last.webp" alt="" width="1920" height="1080"></noscript></figure>
+      <ol class="captions">
+        <li data-from="0" data-to="0.31">
+          <h3>Click any spot</h3>
+          <p>Studio lists the photos that see it, best first.</p>
+        </li>
+        <li data-from="0.31" data-to="0.47">
+          <h3>Step into the photo</h3>
+          <p>The view moves to that camera and lays the photo over the model.</p>
+        </li>
+        <li data-from="0.47" data-to="1">
+          <h3>Photo left, model right</h3>
+          <p>Drag the line, or blend the two. Studio can also score the model against every photo and list the weakest.</p>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
 <!-- Real output, side by side. -->
 <section class="compare-wrap" aria-labelledby="compare-title">
-  <h2 id="compare-title" class="section-title" data-reveal>Then the maps.</h2>
-  <p class="section-lead" data-reveal>With GPS in the photos, an orthophoto and a surface model too, as georeferenced GeoTIFFs. This one is 928 photos at 12.6 cm per pixel. Drag the line.</p>
+  <h2 id="compare-title" class="section-title" data-reveal>And the maps.</h2>
+  <p class="section-lead" data-reveal>When the photos carry GPS: an orthophoto and a surface model, as georeferenced GeoTIFFs. This one is 928 photos at 12.6 cm per pixel. Drag the line.</p>
   <figure class="compare" id="compare" data-reveal>
     <img src="/assets/img/studio-ortho-1600.webp" srcset="/assets/img/studio-ortho-900.webp 900w, /assets/img/studio-ortho-1600.webp 1600w" sizes="(max-width: 1100px) 100vw, 1100px" alt="Orthophoto of the town over the background map" loading="lazy" width="1600" height="900">
     <div class="over"><img src="/assets/img/studio-dsm-1600.webp" srcset="/assets/img/studio-dsm-900.webp 900w, /assets/img/studio-dsm-1600.webp 1600w" sizes="(max-width: 1100px) 100vw, 1100px" alt="Surface model of the same area, coloured by height" loading="lazy" width="1600" height="900"></div>
@@ -103,11 +157,11 @@
 
 <!-- The camera path, the same way. -->
 <section id="film" class="steps" aria-labelledby="film-title">
-  <h2 id="film-title" class="section-title" data-reveal>Direct the flight again.</h2>
-  <p class="section-lead" data-reveal>A camera path through the model becomes a video, long after the drone has landed.</p>
+  <h2 id="film-title" class="section-title" data-reveal>Direct the camera again.</h2>
+  <p class="section-lead" data-reveal>A camera path through the model becomes a video, long after the shoot.</p>
   <div class="scene" data-scene data-pin style="--screens: 6">
     <div class="pinned stage">
-      <figure class="film" data-film="path" role="img" aria-label="A camera path is drawn over a 3D model of San Gimignano, one keyframe is dragged into place, then the view flies along it"><noscript><img src="/assets/video/path-last.webp" alt="" width="1600" height="900"></noscript></figure>
+      <figure class="film" data-film="path" role="img" aria-label="A camera path is drawn over a 3D model of San Gimignano, one keyframe is dragged into place, then the view flies along it"><noscript><img src="/assets/video/path-last.webp" alt="" width="1920" height="1080"></noscript></figure>
       <ol class="captions">
         <li data-from="0" data-to="0.19">
           <h3>Place the views</h3>
@@ -119,7 +173,7 @@
         </li>
         <li data-from="0.44" data-to="1">
           <h3>Fly it</h3>
-          <p>Play it in the window, then export the video. <b>San Gimignano, from 373 photos.</b></p>
+          <p>Play it in the window, then record an MP4 up to 4K and 60 frames a second. <b>San Gimignano, from 373 photos.</b></p>
         </li>
       </ol>
     </div>
@@ -130,33 +184,58 @@
 <section id="speed" class="speed" aria-labelledby="speed-title">
   <h2 id="speed-title" class="section-title" data-reveal>Minutes, not hours.</h2>
   <div class="numbers">
-    <div data-reveal><b data-count="67" data-unit=" s">67 s</b><span>928 photos to aligned cameras</span></div>
-    <div data-reveal><b data-count="438" data-time>7 min 18 s</b><span>the whole job: cameras, 3D model, orthophoto, surface model</span></div>
-    <div data-reveal><b data-count="17.8" data-decimals="1" data-unit="M">17.8M</b><span>splats in the finished model</span></div>
-    <div data-reveal><b data-count="8" data-unit=" s">8 s</b><span>88 photos to aligned cameras</span></div>
+    <div data-reveal><b>&lt; 5 <i>min</i></b><span>the whole job for about 1,000 photos: cameras, 3D model, orthophoto, surface model</span></div>
+    <div data-reveal><b>&lt; 1 <i>min</i></b><span>to align those photos</span></div>
+    <div data-reveal><b><span data-count="74">74</span> <i>s</i></b><span>116 video frames to a 3D model, without GPS</span></div>
+    <div data-reveal><b><span data-count="8">8</span> <i>s</i></b><span>88 photos to aligned cameras</span></div>
   </div>
-  <p class="note" data-reveal>RTX 4090, Direct3D 12, Balanced preset. Against a Metashape alignment of the same 928 photos, the camera
-    positions agree to 11–17 cm once both are placed on the ground.</p>
+  <p class="fine" data-reveal>First two: Ultrafast mode. RTX 4090.</p>
+</section>
+
+<!-- The web pages, sharing and other programs. -->
+<section id="share" class="features" aria-labelledby="share-title">
+  <h2 id="share-title" class="section-title" data-reveal>One PC works. Everyone sees.</h2>
+  <p class="section-lead" data-reveal>Studio's panels and views, in any browser on your network. Nothing to install on the other computers.</p>
+  <figure class="browser" data-reveal>
+    <img src="/assets/img/web-ui.webp" srcset="/assets/img/web-ui-1000.webp 1000w, /assets/img/web-ui.webp 2000w" sizes="(max-width: 1200px) 94vw, 1200px" alt="The web page of a project: the processing steps on the left and the 3D model of San Gimignano on the right" loading="lazy" width="2000" height="1125">
+  </figure>
+  <div class="grid">
+    <div data-reveal><h3>Process from any PC</h3><p>Open the page, drop in the photos, choose a preset and press Start. The PC with the graphics card does the work.</p></div>
+    <div data-reveal><h3>Share with a link</h3><p>A link opens the 3D model and its maps in a browser, with no login. Stop sharing whenever you like.</p></div>
+    <div data-reveal><h3>Maps in your GIS</h3><p>The same link serves orthophoto and surface model as XYZ tiles for QGIS, Leaflet, Cesium and MapLibre.</p></div>
+    <div data-reveal><h3>Users and roles</h3><p>Viewer, Operator, Manager or Administrator, or single permissions, for all projects or only some.</p></div>
+    <div data-reveal><h3>Driven by other programs</h3><p>A REST API with access keys: another program on the network sends photos, starts the job and fetches the result.</p></div>
+    <div data-reveal><h3>Works without a window</h3><p>A background service runs the queue. Close Studio, and the work and the web pages go on.</p></div>
+    <div data-reveal><h3>Command line</h3><p>Create, add, run, follow and export from a script, on the same projects and queue.</p></div>
+    <div data-reveal><h3>Your data stays with you</h3><p>Photos and models are processed and kept on your own PC. The web pages stay off until you turn them on.</p></div>
+    <div data-reveal><h3>Remote processing <em>Coming soon</em></h3><p>Send the work to a PC outside your network.</p></div>
+  </div>
 </section>
 
 <section id="features" class="features" aria-labelledby="features-title">
-  <h2 id="features-title" class="section-title" data-reveal>Made for the field.</h2>
+  <h2 id="features-title" class="section-title" data-reveal>All in one studio.</h2>
   <div class="grid">
-    <div data-reveal><h3>Any graphics card</h3><p>NVIDIA, AMD or Intel, dedicated or built in, through Vulkan or Direct3D 12. No CUDA. Where the processor is faster for a step, Aertak uses it.</p></div>
-    <div data-reveal><h3>Any survey, any size</h3><p>Drone photos, camera photos and video frames. Work is sized to the GPU's memory; large surveys align whole, without seams.</p></div>
-    <div data-reveal><h3>On the map</h3><p>Placed in UTM with a robust GPS fit; every product carries its coordinate system. Shown over OpenStreetMap or other maps.</p></div>
-    <div data-reveal><h3>Clean models</h3><p>A reconstruction region keeps every step to the area you flew. One slider hides haze and floaters.</p></div>
-    <div data-reveal><h3>Presets</h3><p>Fast ortho, Fast DSM, Fast GS, Balanced, Maximum or Align only. Every step queues; new models never replace old ones.</p></div>
-    <div data-reveal><h3>Measure</h3><p>Distances, areas, volumes and height profiles, taken on the model itself.</p></div>
-    <div data-reveal><h3>Share it</h3><p>Colleagues on your network open the same projects in a browser, with roles per project. A share link shows the model to anyone and serves the maps as tiles for QGIS, Leaflet or Cesium.</p></div>
-    <div data-reveal><h3>Made for scripts</h3><p>Everything Studio does is also in a REST API and a command line.</p></div>
+    <div data-reveal><h3>Any camera</h3><p>Phones, cameras, drones, and frames taken from a video. JPEG, PNG, TIFF, WebP or BMP.</p></div>
+    <div data-reveal><h3>GPS if you have it</h3><p>With it, the twin is placed on the map in UTM. Without it, the photos alone are enough.</p></div>
+    <div data-reveal><h3>Any graphics card</h3><p>NVIDIA, AMD or Intel, dedicated or built in, through Vulkan or Direct3D 12. No CUDA.</p></div>
+    <div data-reveal><h3>Precise</h3><p>On 928 photos, the camera positions agree with a Metashape alignment to 11–17 cm, median per area.</p></div>
+    <div data-reveal><h3>Any size</h3><p>Work is sized to the GPU's memory. Large projects align whole, without seams, and train in tiles.</p></div>
+    <div data-reveal><h3>Presets</h3><p>Fast ortho, Fast DSM, Fast GS, Balanced, Maximum and more, or your own. Every step also runs on its own.</p></div>
+    <div data-reveal><h3>Four qualities</h3><p>From Ultrafast to Quality+, then a refinement on sharper photos for the finest detail.</p></div>
+    <div data-reveal><h3>Watch it learn</h3><p>The model grows in the view while it trains. Fly around it at any time.</p></div>
+    <div data-reveal><h3>Nothing is replaced</h3><p>Every new model is kept beside the others. Star the best one, or compare two with a divider.</p></div>
+    <div data-reveal><h3>No floating clouds</h3><p>The sky is masked out by itself, and one slider hides haze and floaters.</p></div>
+    <div data-reveal><h3>Only what matters</h3><p>A box around your subject keeps every step to it. Drag it in 3D or on the map.</p></div>
+    <div data-reveal><h3>Orthophotos and heights</h3><p>From a quick draft to the full detail of the photos, as GeoTIFFs, shown over OpenStreetMap or another map.</p></div>
+    <div data-reveal><h3>Saved views and tours</h3><p>Keep the best views, with a mini-map to find your way, and play them as a tour.</p></div>
+    <div data-reveal><h3>Queue</h3><p>Line up several projects and let them run overnight. Stop, resume or reorder them.</p></div>
     <div data-reveal><h3>Open to extend</h3><p>A tool is one Python file: its settings appear in Studio, on the web pages and on the command line.</p></div>
   </div>
 </section>
 
 <section id="download" class="get" aria-labelledby="download-title">
   <svg class="logo big" viewBox="-6 -6 112 112" aria-hidden="true" data-reveal><path fill="currentColor" d="M50 0 L0 100 H30 L50 20 L70 100 H100 Z"/></svg>
-  <h2 id="download-title" data-reveal>Try it on your next flight.</h2>
+  <h2 id="download-title" data-reveal>Make your first twin.</h2>
   <p data-reveal>One installer, nothing else to download. New versions are offered as they come out, and keep your projects.</p>
   <div class="actions" data-reveal>
     <a class="pill" href="https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/latest" data-installer>Download for Windows</a>
@@ -165,8 +244,8 @@
   <p class="release" data-release></p>
   <dl class="needs" data-reveal>
     <div><dt>System</dt><dd>Windows 10 or 11, 64-bit</dd></div>
-    <div><dt>Graphics</dt><dd>Vulkan or Direct3D 12; 12 GB of video memory for large surveys</dd></div>
-    <div><dt>Photos</dt><dd>JPEG, PNG, TIFF, WebP or BMP, with or without GPS</dd></div>
+    <div><dt>Graphics</dt><dd>Vulkan or Direct3D 12; 12 GB of video memory for large projects</dd></div>
+    <div><dt>Photos</dt><dd>Any camera: JPEG, PNG, TIFF, WebP or BMP, with or without GPS</dd></div>
   </dl>
 </section>
 
@@ -179,6 +258,6 @@
     OpenStreetMap. Map data © OpenStreetMap contributors.</p>
 </footer>
 
-<script src="/assets/site.js?v=4" defer></script>
+<script src="/assets/site.js?v=5" defer></script>
 </body>
 </html>
