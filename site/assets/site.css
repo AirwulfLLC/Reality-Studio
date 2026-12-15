@@ -63,7 +63,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -.015em; line-height: 1.04; }
 .pinned { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
 
 /* hero */
-.hero { height: 340vh; }
+.hero { height: 300vh; }
 .hero .pinned { display: grid; place-items: center; }
 .hero-copy {
   position: relative; z-index: 2; text-align: center; padding: 0 var(--gap);
@@ -83,7 +83,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -.015em; line-height: 1.04; }
 }
 
 /* the statement: words light up */
-.statement { height: 220vh; }
+.statement { height: 200vh; }
 .statement .pinned { display: grid; place-items: center; padding: 0 var(--gap); }
 .statement p { max-width: 62rem; margin: 0; font-size: clamp(1.8rem, 4.6vw, 4rem); font-weight: 700; font-stretch: 110%; line-height: 1.12; letter-spacing: -.02em; }
 .statement .w { color: #3a4048; transition: color .25s; }
@@ -168,11 +168,27 @@ h1, h2, h3 { margin: 0; letter-spacing: -.015em; line-height: 1.04; }
   .captions { height: 9.5rem; }
   .stage .film { width: min(95vw, (100svh - 15.5rem) * 16 / 9); }
 }
-/* upright screens get the films cut square, without the side panel */
-@media (max-aspect-ratio: 1/1) {
-  .film, .film.hero-film { aspect-ratio: 1; }
-  .stage .film { width: min(94vw, 100svh - 15.5rem); }
-}
+/* phones and tablets: nothing is pinned. The films play by themselves, whole and edge to edge, with every caption under them */
+.flow .hero, .flow .statement, .flow .scene { height: auto; }
+.flow .pinned { position: relative; height: auto; overflow: visible; }
+.flow .hero .pinned { padding-top: clamp(6.5rem, 16svh, 10rem); }
+.flow .hero-copy { transform: none; opacity: 1; }
+.flow .film, .flow .stage .film, .flow .film.hero-film { position: relative; left: auto; top: auto; width: 100%; transform: none; opacity: 1; border-radius: 0; }
+.flow .film.hero-film { margin-top: 3rem; box-shadow: 0 0 0 1px var(--line), 0 0 120px -20px rgba(63, 169, 245, .4); }
+.flow .statement .pinned { padding: clamp(6rem, 18vh, 10rem) var(--gap) 0; }
+.flow .scene { margin-top: 2.2rem; }
+.flow .stage { gap: 0; padding-top: 0; }
+.playing { display: flex; align-items: center; gap: .9rem; width: 100%; padding: .2rem calc(var(--gap) - .8rem) 0 var(--gap); }
+.playing span { flex: 1; height: 2px; border-radius: 2px; background: linear-gradient(var(--blue), var(--blue)) no-repeat var(--line); background-size: calc(var(--at, 0) * 100%) 100%; }
+.playing button { width: 2.75rem; height: 2.75rem; padding: 0; border: 0; background: none; color: #c9ced5; cursor: pointer; display: grid; place-items: center; }
+.playing svg { width: 1rem; height: 1rem; fill: currentColor; }
+.flow .captions { height: auto; width: 100%; padding: .6rem var(--gap) 0; display: grid; gap: 1.5rem; }
+.flow .captions li { position: relative; inset: auto; display: block; padding-left: 1.1rem; opacity: 1; transform: none; }
+.flow .captions li::before { content: ""; position: absolute; left: 0; top: .2rem; bottom: .2rem; width: 2px; border-radius: 2px; background: var(--line); transition: background .35s; }
+.flow .captions li.on::before { background: var(--blue); }
+.flow .captions h3 { font-size: 1.3rem; color: #9aa1aa; transition: color .35s; }
+.flow .captions li.on h3 { color: var(--text); }
+.flow .captions p { margin-top: .3rem; font-size: 1rem; }
 /* reduced motion: a button to stop the motion; the script then sets .still */
 .motion { position: fixed; left: 1rem; bottom: 1rem; z-index: 10; padding: .55rem 1rem; border: 1px solid var(--line); border-radius: 999px; background: rgba(0, 0, 0, .75); color: #c9ced5; font: 600 .8rem "Archivo", system-ui, sans-serif; cursor: pointer; }
 .motion:hover { color: var(--text); border-color: var(--blue); }

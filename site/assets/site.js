@@ -1,5 +1,5 @@
 "use strict";
-// Scroll effects, the films that scrolling plays, the compare slider and the latest release.
+// Scroll effects, the films (scrolling plays them; on phones and tablets they play by themselves), the compare slider and the latest release.
 // Everyone gets the motion; people whose system asks for less also get a button that stops it.
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -30,12 +30,14 @@ function progress(section) {
 // Encoded with a key frame every 12 so that any moment shows at once; fetched whole, one after
 // the other in page order as soon as the page has loaded.
 
-const square = matchMedia("(max-aspect-ratio: 1/1)").matches ? "-small" : "";
+const flow = matchMedia("(max-aspect-ratio: 1/1), (hover: none) and (pointer: coarse)").matches && !still;
+const small = flow || innerWidth < 700 ? "-small" : "";
+document.documentElement.classList.toggle("flow", flow);
 const frozen = still || navigator.connection?.saveData === true;
 
 class Film {
   constructor(fig) {
-    this.version = fig.dataset.film === "photo" ? 5 : 4;
+    this.version = small ? 6 : fig.dataset.film === "photo" ? 5 : 4;
     this.fig = fig;
     this.at = this.to = 0;
     this.base = `/assets/video/${fig.dataset.film}`;
@@ -44,10 +46,10 @@ class Film {
     fig.append(this.poster);
     this.show(frozen ? "last" : "first");
   }
-  show(which) { this.poster.src = `${this.base}-${which}${square}.webp?v=${this.version}`; }
+  show(which) { this.poster.src = `${this.base}-${which}${small}.webp?v=${this.version}`; }
   async load() {
     try {
-      const answer = await fetch(`${this.base}${square}.mp4?v=${this.version}`);
+      const answer = await fetch(`${this.base}${small}.mp4?v=${this.version}`);
       if (!answer.ok) throw new Error(answer.status);
       const v = document.createElement("video");
       Object.assign(v, { muted: true, playsInline: true, preload: "auto", src: URL.createObjectURL(await answer.blob()) });
@@ -55,12 +57,46 @@ class Film {
       v.addEventListener("loadeddata", () => {
         this.video = v;
         this.fig.append(v);
+        if (flow) return this.control();
         v.play().then(() => v.pause()).catch(() => {});  // Safari draws no frame before a first play.
         this.at = this.to;
         this.seek();
       }, { once: true });
-      v.addEventListener("seeked", () => this.seek());
+      if (!flow) v.addEventListener("seeked", () => this.seek());
     } catch { this.show("last"); }
+  }
+  /** Phones and tablets: plays while it is in view, rests on its last frame, then starts again. */
+  control() {
+    const v = this.video, row = document.createElement("div"), button = document.createElement("button"), line = document.createElement("span");
+    row.className = "playing";
+    button.type = "button";
+    row.append(line, button);
+    this.fig.after(row);
+    let seen = false, held = false, rest = 0;
+    const draw = () => {
+      const part = v.currentTime / v.duration || 0;
+      line.style.setProperty("--at", part.toFixed(4));
+      this.onpart?.(part);
+      if (!v.paused) requestAnimationFrame(draw);
+    };
+    const label = () => {
+      button.setAttribute("aria-label", held ? "Play the film" : "Pause the film");
+      button.innerHTML = held ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1l11 7-11 7z"/></svg>'
+        : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1h3.5v14H3zM9.5 1H13v14H9.5z"/></svg>';
+    };
+    const run = () => {
+      clearTimeout(rest);
+      if (!seen || held) return v.pause();
+      if (v.ended) rest = setTimeout(() => { v.currentTime = 0; run(); }, 1800);
+      else v.play().catch(e => { if (e.name === "NotAllowedError") { held = true; label(); } });  // Low power mode: a tap plays it.
+    };
+    v.playbackRate = v.defaultPlaybackRate = 0.8;
+    v.addEventListener("play", draw);
+    v.addEventListener("ended", run);
+    button.addEventListener("click", () => { held = !held; label(); run(); });
+    label();
+    draw();
+    new IntersectionObserver(es => { seen = es.at(-1).isIntersecting; run(); }, { threshold: 0.6 }).observe(this.fig);
   }
   /** Where the film should be, 0 to 1. */
   go(part) {
@@ -93,6 +129,13 @@ if (!frozen) {
   else addEventListener("load", loadFilms, { once: true });
 }
 
+if (flow) for (const { film, captions } of scenes) {
+  film.onpart = part => {
+    for (const { li, from, to } of captions) li.classList.toggle("on", part >= from && (part < to || to === 1));
+  };
+  film.onpart(0);
+}
+
 /* ---------- the statement: one word at a time ---------- */
 
 const words = document.querySelector("[data-words]");
@@ -122,7 +165,11 @@ const statement = document.querySelector(".statement");
 let ticking = false;
 function onScroll() {
   ticking = false;
-  if (!still) {
+  if (flow) {
+    const r = statement.getBoundingClientRect(), p = clamp((innerHeight * 0.75 - r.top) / (r.height + innerHeight * 0.15));
+    wordEls.forEach((w, k) => w.classList.toggle("on", k < Math.round(p * wordEls.length)));
+    sweep();
+  } else if (!still) {
     const p = progress(hero);
     copy.style.setProperty("--p", clamp(p * 1.4).toFixed(4));
     heroFilm.fig.style.setProperty("--q", clamp(p * 2.2).toFixed(4));
