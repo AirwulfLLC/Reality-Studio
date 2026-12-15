@@ -2,6 +2,12 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## 0.2.9
+
+**Fixed**
+- Photo over model: on some projects without GPS the model was shown shifted from its cameras, so a photo laid over it did not line up. Only the display was wrong: there is no need to align or train again.
+- Photo over model: the photo is now placed by the lens's true centre. It was a few pixels off on every project.
+
 ## 0.2.8
 
 **Changed**
