@@ -2,6 +2,11 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## 0.2.10
+
+**Fixed**
+- Smaller downloads: 0.2.9 carried the website's films by mistake, 57 MB the program never used. Nothing else changed.
+
 ## 0.2.9
 
 **Fixed**
