@@ -167,7 +167,9 @@ h1, h2, h3 { margin: 0; letter-spacing: -.015em; line-height: 1.04; }
   .film, .film.hero-film { aspect-ratio: 1; }
   .stage .film { width: min(94vw, 100svh - 15.5rem); }
 }
-/* reduced motion: the script sets .still (the media query, unless ?motion) */
+/* reduced motion: a button to stop the motion; the script then sets .still */
+.motion { position: fixed; left: 1rem; bottom: 1rem; z-index: 10; padding: .55rem 1rem; border: 1px solid var(--line); border-radius: 999px; background: rgba(0, 0, 0, .75); color: #c9ced5; font: 600 .8rem "Archivo", system-ui, sans-serif; cursor: pointer; }
+.motion:hover { color: var(--text); border-color: var(--blue); }
 .still { scroll-behavior: auto; }
 .still .hero, .still .statement, .still .scene { height: auto; }
 .still .pinned { position: relative; height: auto; padding: 7rem 0 3rem; }

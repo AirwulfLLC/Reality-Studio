@@ -1,8 +1,21 @@
 "use strict";
 // Scroll effects, the films that scrolling plays, the compare slider and the latest release.
-// Everything shows at once, without motion, for people who ask for reduced motion.
+// Everyone gets the motion; people whose system asks for less also get a button that stops it.
 
-const still = matchMedia("(prefers-reduced-motion: reduce)").matches && !location.search.includes("motion");
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let stopped = false;
+try { stopped = localStorage.getItem("motion") === "off"; } catch { /* storage is blocked: motion it is */ }
+const still = calm && stopped;
+if (calm) {
+  const b = document.createElement("button");
+  b.className = "motion";
+  b.textContent = still ? "Play animations" : "Stop animations";
+  b.addEventListener("click", () => {
+    try { localStorage.setItem("motion", still ? "on" : "off"); } catch { return; }
+    location.reload();
+  });
+  document.body.append(b);
+}
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 document.documentElement.classList.remove("no-js");
 document.documentElement.classList.toggle("still", still);
