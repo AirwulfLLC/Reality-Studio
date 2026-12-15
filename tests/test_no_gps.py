@@ -217,6 +217,12 @@ def test_a_separately_placed_part_joins_through_the_pairs_between_them():
     s, G, t = got
     assert s == pytest.approx(scale) and np.allclose(G, turn, atol=1e-9) and np.allclose(t, shift, atol=1e-6)
     assert mapper.join({p: centres[p] for p in main}, local, seen, edges[:3]) is None  # too few pairs
+    # Most pairs between the two wrong: the few that agree may do so by chance.
+    across = [e for e in edges if (e.i in main) != (e.j in main)]
+    for e in across[8:]:
+        e.rotation = ref.so3_exp(rng.normal(0, 1, (1, 3)))[0]
+    assert mapper.join({p: centres[p] for p in main}, local, seen, across) is None
+    assert mapper.join({p: centres[p] for p in main}, local, seen, across[:16]) is not None
 
 
 def test_photos_that_look_alike_are_paired():

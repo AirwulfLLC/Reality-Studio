@@ -11,6 +11,7 @@ is `src/engine/survey`.
 | match database (COLMAP format) | `src/engine/sfm/database.py`, `correspondences.py` |
 | start from GPS and gimbal angles | `src/engine/survey/aligner.py` |
 | start from the matches alone | `src/engine/sfm/mapper.py` |
+| focal length where photos do not record it | `src/engine/sfm/focal.py` |
 | cameras, residuals, Jacobians | `shaders/sfm/camera.slang`, `src/engine/sfm/state.py` |
 | triangulation and tracks | `shaders/sfm/triangulate.slang`, `tracks.slang`, `src/engine/sfm/tracks.py` |
 | bundle adjustment | `shaders/sfm/bundle.slang`, `src/engine/sfm/bundle.py` |
@@ -29,6 +30,8 @@ is `src/engine/survey`.
   RANSAC on the fundamental matrix and a homography (adaptive trials, 4 px), seeded by the pair,
   so results repeat exactly whatever the batching.
 - Pairs come from the photos' GPS look points (and video neighbours), not from all pairs.
+- Without GPS: pairs along the sequence and of photos that look alike; groups of photos the matches
+  still leave apart are then matched against each other.
 - Any number of photos: at most 2 GiB of descriptors stay on the GPU; the rest is reloaded from
   the database when a pair needs it. The database grows: photos and pairs already done are kept.
 
@@ -39,6 +42,11 @@ them, or if that start fails, `mapper.py` finds one from the matches: relative p
 rotations averaged over the pair graph (spanning tree, then reweighted least squares), centres from
 GPS, or without GPS from the tracks (LiGT). The rounds only use pixel and angle thresholds, so a
 rough start converges.
+
+Relative poses need the focal length. Where EXIF lacks it (video frames), it is the length at which
+most pairs' fundamental matrices make valid essential matrices; when they do not single one out
+(flat ground seen straight down), 1.2 image widths. Parts placed apart are joined only when at least
+a fifth of the pairs between them agree.
 
 ## Refinement
 

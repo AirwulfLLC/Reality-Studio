@@ -37,7 +37,8 @@ MIN_CORE = 8
 PLACE_PX = 4.0  # reprojection error of a point that supports a photo's centre
 MIN_PLACED = 30  # points a photo needs to be placed by
 MIN_PARALLAX = np.radians(1.0)  # widest angle between a point's rays for it to be used
-MIN_JOIN = 6  # pairs between two parts that must agree to join them
+MIN_JOIN = 6  # pairs between two parts that must agree to join them,
+JOIN_SHARE = 0.2  # and their share of all the pairs between them: fewer agree by chance
 JOIN_DEGREES = 3.0  # how far a joining pair's direction may be off
 STACKED, STACKED_SHARE = 1e-3, 0.05  # more than 5% of the photos within 1e-3 of the scale of another
 
@@ -447,7 +448,8 @@ def join(main: dict[int, np.ndarray], part: dict[int, np.ndarray], R: np.ndarray
     """(scale, turn, shift) taking a separately placed ``part`` into ``main``'s frame (centres
     c -> scale turn c + shift, rotations R -> R turn^T), from the pairs with one photo in each:
     their relative rotations give the turn, their directions between centres the scale and
-    shift (two pairs a sample, RANSAC). None when fewer than MIN_JOIN pairs agree."""
+    shift (two pairs a sample, RANSAC). None when fewer than MIN_JOIN pairs, or JOIN_SHARE of
+    them, agree: a part joined wrongly shows everything twice, one left out only misses."""
     turns, rows = [], []
     for e in edges:
         if e.i in main and e.j in part:      # R_j' = rotation R_i = R_j turn^T
@@ -492,7 +494,7 @@ def join(main: dict[int, np.ndarray], part: dict[int, np.ndarray], R: np.ndarray
     if best.sum() < MIN_JOIN:
         return None
     x = solve(np.flatnonzero(best))
-    if x[0] <= 0 or fits(x).sum() < MIN_JOIN:
+    if x[0] <= 0 or fits(x).sum() < max(MIN_JOIN, JOIN_SHARE * len(rows)):
         return None
     return float(x[0]), turn, x[1:]
 

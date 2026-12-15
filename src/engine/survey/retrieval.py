@@ -3,18 +3,21 @@
 """Pairs of photos that look alike, for photos without GPS: their sequence only pairs neighbours,
 so separate clips (or far parts of one) showing the same place are never matched. Each photo's
 SIFT descriptors are summed into a VLAD signature (residuals to WORDS visual words, a codebook
-learned from the photos themselves); each photo is then paired with its NEAREST most alike."""
+learned from the photos themselves); each photo is then paired with its NEAREST most alike.
+Groups of photos the matches still leave apart are then paired in full (:func:`pairs_between`)."""
 from __future__ import annotations
 
 from pathlib import Path
 
 import numpy as np
 
-from engine.sfm.database import Database
+from engine.sfm.database import MAX_IMAGE_ID, Database
 
 WORDS = 64
 SAMPLE = 100  # descriptors of each photo the codebook learns from
 NEAREST = 10
+TIED = 50        # inliers of a pair that ties its two photos together
+MOST_BETWEEN = 20_000  # pairs tried between the groups left apart
 
 
 def codebook(sample: np.ndarray, words: int = WORDS, rounds: int = 10, seed: int = 0) -> np.ndarray:
@@ -70,3 +73,42 @@ def similar_pairs(database: Path, names: list[str], nearest: int = NEAREST) -> s
     if len(found) < 3:
         return set()
     return {tuple(sorted((found[i], found[j]))) for i, j in alike(descriptors, nearest)}
+
+
+def apart(names: list[str], tied: list[tuple[str, str]]) -> list[list[str]]:
+    """The groups of ``names`` that the ``tied`` pairs connect, largest first."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    at = {n: k for k, n in enumerate(names)}
+    ij = np.array([(at[a], at[b]) for a, b in tied if a in at and b in at], int).reshape(-1, 2)
+    _, label = connected_components(coo_matrix((np.ones(len(ij)), (ij[:, 0], ij[:, 1])),
+                                               shape=(len(names), len(names))), directed=False)
+    groups: dict[int, list[str]] = {}
+    for n, k in zip(names, label):
+        groups.setdefault(int(k), []).append(n)
+    return sorted(groups.values(), key=len, reverse=True)
+
+
+def between(groups: list[list[str]], most: int = MOST_BETWEEN) -> set[tuple[str, str]]:
+    """Every pair (a < b) of photos of different groups; of evenly spaced photos of each group
+    when that is more than ``most``."""
+    step = 1
+    while True:
+        some = [g[::step] for g in groups]
+        sizes = np.array([len(g) for g in some])
+        if (sizes.sum() ** 2 - (sizes ** 2).sum()) // 2 <= most or step >= max(map(len, groups)):
+            break
+        step += 1
+    out = {tuple(sorted((a, b))) for k, g in enumerate(some) for h in some[k + 1:] for a in g for b in h}
+    return out if len(out) <= most else set(sorted(out)[::len(out) // most + 1])
+
+
+def pairs_between(database: Path, names: list[str]) -> tuple[int, set[tuple[str, str]]]:
+    """(groups, pairs): the groups of photos that the matches so far leave apart, and the pairs
+    to try between them; none when all hang together."""
+    with Database(database) as db:
+        name = {i: n for n, i in db.image_ids().items()}
+        tied = [(name[a], name[b]) for a, b in (divmod(row[0], MAX_IMAGE_ID) for row in db.db.execute(
+            "select pair_id from two_view_geometries where rows >= ?", (TIED,))) if a in name and b in name]
+    groups = apart(names, tied)
+    return len(groups), between(groups) if len(groups) > 1 else set()

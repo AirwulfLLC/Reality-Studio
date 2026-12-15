@@ -61,8 +61,8 @@ class Survey:
         db = sqlite3.connect(f"file:{Path(job['database']).as_posix()}?mode=ro", uri=True)
         rows = {name: (i, c) for i, name, c in db.execute("select image_id, name, camera_id from images")}
         at = {rows[name][0]: k for k, name in enumerate(self.names)}
-        cams = {c: (w, h, np.frombuffer(p)) for c, w, h, p in
-                db.execute("select camera_id, width, height, params from cameras")}
+        cams = {c: (w, h, np.frombuffer(p), prior) for c, w, h, p, prior in
+                db.execute("select camera_id, width, height, params, prior_focal_length from cameras")}
         cam_of = [rows[name][1] for name in self.names]
         ids = sorted(set(cam_of))
         self.cameras = np.array([ids.index(c) for c in cam_of])
@@ -90,7 +90,21 @@ class Survey:
         new = [np.cumsum(u) - 1 for u in used]
         self.pairs = [(i, j, np.stack([new[i][m[:, 0]], new[j][m[:, 1]]], 1)) for i, j, m in self.pairs]
         self.kp = [k[u] for k, u in zip(self.kp, used)]
+        self.focals = self._find_focals(np.array([bool(cams[c][3]) for c in ids]))
         self._tracks()
+
+    def _find_focals(self, known: np.ndarray) -> list[tuple[float, float]]:
+        """Set the focal length of the cameras that do not record it from the matches; (guess, found)
+        of those it was found for."""
+        from engine.sfm.focal import estimate
+        out = []
+        for c in np.flatnonzero(~known):
+            photos = self.cameras == c
+            f = estimate(self.kp, self.pairs, photos, self.params[c, 2:4], float(max(self.sizes[photos][0])))
+            if f is not None:
+                out.append((float(self.params[c, 0]), f))
+                self.params[c, :2] = f
+        return out
 
     def _tracks(self) -> None:
         from scipy.sparse import coo_matrix

@@ -2,6 +2,13 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## 0.2.7
+
+**Fixed**
+- Photos that do not record their focal length (video frames, edited photos): it is now found from the matches instead of guessed. With a wrong guess most links between photos were wrong, so a whole clip could be placed crooked and the model showed everything twice. On a 372-photo test from seven clips, all photos now align (340 before, 118 of them in the wrong place), in half the time. Align such projects again to get the better result.
+- Clips left without any match to the rest are now matched against all the others, so they join up more often.
+- A part that only a few links tie to the rest is left out instead of being placed wrongly.
+
 ## 0.2.6
 
 **New**

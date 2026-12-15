@@ -35,7 +35,7 @@ from engine.survey import aligner as K
 from engine.survey.frame import SiteFrame
 from engine.survey.pairs import ALL_PAIRS_UP_TO, PhotoSet
 from engine.survey.photos import labelled, list_photos, read_photo
-from engine.survey.retrieval import similar_pairs
+from engine.survey.retrieval import pairs_between, similar_pairs
 
 Log = Callable[[str], None]
 
@@ -205,7 +205,7 @@ class SurveyEngine(threading.Thread):
         self.pair_count = len(pairs)
         self.on_change()
         self.log(f"{len(pairs):,} photo pairs to match ({len(pairs) / len(names):.1f} per photo)")
-        self._step("matching", lambda: found.match(pairs))
+        self._step("matching", lambda: self._match(found, names, pairs))
         found.close()
         sparse = self.work / "sparse"
         shutil.rmtree(sparse, ignore_errors=True)
@@ -225,6 +225,17 @@ class SurveyEngine(threading.Thread):
         (self.work / "alignment.json").write_text(json.dumps(self.result, indent=1))
         self.log(f"aligned in {sum(self.timings.values()):.0f} s: "
                  + ", ".join(f"{k} {v:.0f} s" for k, v in self.timings.items()))
+
+    def _match(self, found: Correspondences, names: list[str], pairs: list[tuple[str, str]]) -> None:
+        found.match(pairs)
+        if not self.frame.local:
+            return
+        groups, more = pairs_between(self.database, names)
+        more -= set(pairs)
+        if more:
+            self.log(f"the matches leave the photos in {groups:,} groups: {len(more):,} more pairs between them")
+            self.pair_count += len(more)
+            found.match(sorted(more))
 
     def _read(self) -> None:
         jobs = [(p, root, label) for root, label in labelled(self.roots)
