@@ -36,7 +36,7 @@ MAGIC = b"AERTAK-PAYLOAD-1"
 LOCK = HERE / "requirements.lock"
 RUNTIME_FORMAT = 1  # raise when the staged runtime changes in a way the package list does not show
 # Committed files the installed app does not run from.
-LEFT_OUT = ("tests/", "scripts/", "installer/", "docs/images/", ".github/", ".claude/", ".gitignore",
+LEFT_OUT = ("tests/", "scripts/", "installer/", "site/", "docs/images/", ".github/", ".claude/", ".gitignore",
             "MANIFEST.in", "setup.py", "install.bat", "install.ps1")
 PYTHON_EXES = ("python.exe", "pythonw.exe")
 # Parts of CPython the app never uses.
