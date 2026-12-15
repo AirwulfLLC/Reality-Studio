@@ -40,13 +40,16 @@ def say(message: str) -> None:
 def options(**kw) -> SimpleNamespace:
     base = dict(num_rounds=2, num_inner_iterations=3, min_observation_change=1e-3,
                 ba_max_iterations=50, ba_function_tolerance=1e-4, max_angle_error=2.0,
-                min_triangulation_angle=1.5, max_reprojection_error=4.0)
+                min_triangulation_angle=1.5, max_reprojection_error=4.0, extra_rounds=0)
     return SimpleNamespace(**{**base, **kw})
 
 
 ROUGH = options(num_inner_iterations=2, ba_max_iterations=30, ba_function_tolerance=1e-3,
                 max_angle_error=6.0, max_reprojection_error=60.0)
 FINE = options()
+# The whole survey's last stage. A clip that few matches tie to the rest can slide a long way while
+# the error of all the photos together hardly changes: FINE's 1e-4 stops before it arrives.
+WHOLE = options(ba_max_iterations=200, ba_function_tolerance=1e-6, extra_rounds=3)
 
 
 class Survey:
@@ -262,12 +265,12 @@ def run_group(sv: Survey, photos: np.ndarray, gpu: Adjuster, job: dict,
     say(f"adjusting {len(photos):,} photos together on {share * 100:.0f}% of the feature tracks{free}")
     t = time.time()
     try:
-        r, p, k, used, seen, err = gpu.adjust(sv, photos, rot, pos, sv.params, [(ROUGH, False), (FINE, centre)], share)
+        r, p, k, used, seen, err = gpu.adjust(sv, photos, rot, pos, sv.params, [(ROUGH, False), (WHOLE, centre)], share)
     except RuntimeError as error:
         if not centre or isinstance(error, (NotImplementedError, Stopped)):
             raise
         say(f"adjusting again with a simpler lens model ({error})")
-        r, p, k, used, seen, err = gpu.adjust(sv, photos, rot, pos, sv.params, [(ROUGH, False), (FINE, False)], share)
+        r, p, k, used, seen, err = gpu.adjust(sv, photos, rot, pos, sv.params, [(ROUGH, False), (WHOLE, False)], share)
     peak = f", {gpu.peak_gb():.1f} GB of GPU memory used" if gpu.peak_gb() > 0 else ""
     by = getattr(gpu, "solved_by", "")
     by = f", {by}" if by else ""

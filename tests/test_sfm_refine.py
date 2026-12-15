@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from engine.sfm import reference as ref
-from engine.sfm.refine import Options, Refinement, components, configure, free_indices, refine, squared_errors
+from engine.sfm.refine import (SETTLED, Options, Refinement, components, configure, free_indices, moved, refine,
+                               squared_errors)
 from test_sfm_tracks import gpu_tracks, make_track_scene
 
 
@@ -63,6 +64,27 @@ def test_rounds_recover_the_cameras(gpu_device, name):
     focal_error = np.abs(s.params[:, :2] / params[:, :2] - 1)
     assert focal_error.max() < 0.8 * 0.01  # Started 1 % off; focal and height trade off over flat ground.
     assert tracks.live_points() > 200
+
+
+def test_moved_ignores_a_common_similarity_and_sees_one_clip_slide():
+    before = np.random.default_rng(0).normal(0, 10, (60, 3))
+    turn = ref.so3_exp(np.array([[0.3, -0.2, 0.5]]))[0]
+    after = 2.5 * before @ turn.T + [4.0, -7.0, 1.0]
+    assert moved(before, after) < 1e-9
+    after[:6] += [1.0, 0.0, 0.0]
+    assert moved(before, after) > 10 * SETTLED
+
+
+def test_more_rounds_while_the_cameras_move(gpu_device):
+    """One round leaves the cameras moving; more follow until they rest, and none after that."""
+    scene, _ = perturbed_scene("OPENCV", 7)
+    options = Options(num_rounds=1, extra_rounds=6, ba_function_tolerance=1e-6, ba_max_iterations=200)
+    tracks = gpu_tracks(gpu_device, scene)
+    configure(tracks, options)
+    refinement = Refinement(tracks, options)
+    assert refinement.run([])
+    assert 1 < len(refinement.moves) < 7
+    assert all(m >= SETTLED for m in refinement.moves[:-1]) and refinement.moves[-1] < SETTLED
 
 
 def test_gauge_keeps_the_first_image(gpu_device):

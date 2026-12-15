@@ -59,6 +59,9 @@ of the tracks chosen to fit the GPU's free memory, then every point triangulated
   memory, about 13k on 24 GB) it is solved exactly (dense Cholesky). Above, by conjugate gradients
   on the implicit Schur complement with a block-Jacobi preconditioner: memory grows with the
   observations, not with the square of the photos.
+- The whole survey's last stage stops at a relative change of 1e-6 (the rough stage 1e-3), and runs
+  up to three more rounds while any camera still moves by more than a thousandth of the survey's
+  size. A clip that few matches tie to the rest can be far off while the mean error hardly shows it.
 - Surveys past `chunk_photos` photos are adjusted whole on few tracks, then in overlapping chunks
   on many, each laid back onto the whole by the photos they share.
 

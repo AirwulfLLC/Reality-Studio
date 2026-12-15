@@ -22,9 +22,11 @@ from scipy.sparse.csgraph import connected_components
 
 from engine.sfm import bundle
 from engine.sfm.reference import bogus_cameras, model_info
+from engine.sfm.survey import similarity
 from engine.sfm.tracks import Tracks
 
 LOGGER = logging.getLogger(__name__)
+SETTLED = 1e-3  # of the cameras' typical distance from their middle
 
 
 @dataclass
@@ -38,6 +40,7 @@ class Options:
     max_angle_error: float = 2.0
     min_triangulation_angle: float = 1.5
     max_reprojection_error: float = 4.0
+    extra_rounds: int = 0  # Up to so many more while the last one still moved a camera by SETTLED.
     direct_max: int = bundle.MAX_DENSE  # Larger reduced systems take the implicit conjugate gradients.
     cg_max_iterations: int = 200  # Their stopping rule: Keystone's (Ceres') defaults.
     eta: float = 0.1
@@ -63,6 +66,16 @@ def components(num_images: int, pair_images: np.ndarray) -> np.ndarray:
     return np.where(in_pair, labels, -1)
 
 
+def moved(before: np.ndarray, after: np.ndarray) -> float:
+    """How far the camera that moved most went, beyond a common similarity (which no photo sees),
+    as a share of the cameras' typical distance from their middle."""
+    if len(after) < 4:
+        return 0.0
+    scale, turn, shift, _ = similarity(before, after)
+    spread = np.median(np.linalg.norm(after - np.median(after, 0), axis=1))
+    return float(np.linalg.norm(scale * before @ turn.T + shift - after, axis=1).max() / max(spread, 1e-12))
+
+
 class Refinement:
     """The rounds over one ``Tracks``: ``free`` the refined intrinsics (Keystone's free_indices)."""
 
@@ -70,6 +83,7 @@ class Refinement:
         self.tracks, self.state, self.options = tracks, tracks.state, options
         self.component = components(tracks.num_images, tracks.pair_images)
         self.bundles: list[dict] = []
+        self.moves: list[float] = []  # Per round, see moved().
 
     # Helpers -----------------------------------------------------------------------------------
 
@@ -161,9 +175,12 @@ class Refinement:
         self.tracks.filter_points()
         self.tracks.compact()
 
+    def centres(self) -> np.ndarray:
+        return -np.einsum("nji,nj->ni", self.state.rotations, self.state.translations)
+
     def run(self, free) -> bool:
-        """Refine the cameras in place over num_rounds rounds; ``free``: the refined intrinsics.
-        Returns whether any 3D points remain."""
+        """Refine the cameras in place over num_rounds rounds, and up to extra_rounds more while
+        cameras still move; ``free``: the refined intrinsics. Returns whether any 3D points remain."""
         t, s, o = self.tracks, self.state, self.options
         labels = self.component
         shared = False
@@ -178,7 +195,8 @@ class Refinement:
         registered = np.isfinite(s.rotations).all((1, 2)) & np.isfinite(s.translations).all(1)
         if not registered.all():
             raise NotImplementedError("registering images without a pose")
-        for round_index in range(o.num_rounds):
+        for round_index in range(o.num_rounds + o.extra_rounds):
+            before = self.centres()
             with_camera = np.zeros(int(labels.max(initial=-1)) + 2, bool)
             with_camera[labels[registered] + 1] = True
             active = with_camera[labels + 1] & (labels >= 0)
@@ -187,7 +205,12 @@ class Refinement:
                 self.iterative_global_refinement(inner_free, constant_camera)
             if shared:
                 self.refine_shared_intrinsics(list(free))
-            LOGGER.info("Round %d/%d: %d points", round_index + 1, o.num_rounds, t.num_points)
+            self.moves.append(max((moved(before[labels == k], self.centres()[labels == k])
+                                   for k in np.unique(labels[active])), default=0.0))
+            LOGGER.info("Round %d/%d: %d points, cameras moved up to %.1e", round_index + 1, o.num_rounds,
+                        t.num_points, self.moves[-1])
+            if round_index + 1 >= o.num_rounds and self.moves[-1] < SETTLED:
+                break
         return t.live_points() > 0
 
 
