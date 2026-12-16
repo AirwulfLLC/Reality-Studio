@@ -2,6 +2,13 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## 0.2.11
+
+**New**
+- Feedback takes pictures: paste a screenshot with Ctrl+V or choose a file, up to four, in Studio and on the web pages. They are converted to WebP, without a photo's GPS position, and shown on the GitHub issue.
+- The GitHub issue now holds everything you include: the pictures, the logs and the computer's description, so others can see the problem and help. Only your email stays private. Your account's name, share links and keys are taken out of the logs first.
+- Each computer has a short code, such as PC-1A2B3C4D. It is in every log and on every report from that computer, to keep them together, and tells nothing else about you.
+
 ## 0.2.10
 
 **Fixed**
