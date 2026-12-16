@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -223,6 +224,20 @@ def _train_scene(device, tmp_path, monkeypatch, residency: str) -> np.ndarray:
         return app.pipeline.buffers.primitive.values.to_numpy().copy()
     finally:
         app.runtime.artifacts.close_all()
+
+
+@pytest.mark.parametrize(("free", "streamed"), [(1 << 40, False), (1 << 24, True), (None, True)])
+def test_photos_stay_on_the_gpu_only_with_plenty_of_memory(monkeypatch, free, streamed) -> None:
+    monkeypatch.setattr("engine.frontend.app.available_bytes", lambda *_: free)
+    monkeypatch.setattr("engine.frontend.app._module_for_reflection", lambda *_: None)
+    monkeypatch.setattr("engine.frontend.app.query_video_memory", lambda *_: None)
+    monkeypatch.setattr("engine.frontend.app.estimate_pipeline_bytes", lambda *_, max_splats, **__: 8 * max_splats)
+    app = TrainingApplication(build_parser().parse_args(["--no-viewer", "--max-splats", "1000000"]))
+    app.device = SimpleNamespace(info=SimpleNamespace(adapter_name=""))
+    app.config = SimpleNamespace(ppisp=False, densify_mode=None)
+    scene = SimpleNamespace(train_indices=range(2), width=1600, height=1200, initial_gaussian_count=10)
+    assert app._plan_memory(scene, None) == 1_000_000
+    assert app._stream_targets is streamed
 
 
 def test_streamed_training_matches_resident(gpu_device, tmp_path, monkeypatch) -> None:

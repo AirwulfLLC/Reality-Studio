@@ -476,10 +476,11 @@ SETTINGS: tuple[Setting, ...] = (
                  "starting dense is the cheap hedge. 0 (default) = the target "
                  "fraction from step 1. No-op at --stbn-pixel-fraction 1.0.",
             minimum=0, maximum=20_000, speed=10, note="0 = no ramp"),
-    Setting("image_residency", "training images", "perf", str, default="stream",
+    Setting("image_residency", "training images", "perf", str, default="auto",
             about="Streaming saves GPU memory. Keeping all training images on the GPU saves transfer time.",
-            choices=("stream", "gpu"), help="stream photos from host RAM and compute structure fields "
-            "when needed, or keep all training photos and their structure fields on the GPU."),
+            choices=("auto", "stream", "gpu"), help="stream photos from host RAM and compute structure "
+            "fields when needed, or keep all training photos and their structure fields on the GPU. "
+            "auto: on the GPU only when plenty of its memory stays free."),
     Setting("adam_moments", "Adam moments", "perf", str, default="bf16",
             about="Precision of the optimizer state. bf16: the same quality with "
                   "0.7-1.7 GiB less memory, and slightly faster.",

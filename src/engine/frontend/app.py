@@ -76,6 +76,7 @@ from engine.frontend.viewer.session import ResultInfo, TrainingState
 from engine.frontend.viewer.viewer_control import ViewerSession
 
 # t0 for the run report's process_wall_s; trails the true process start by the import cost.
+PLENTY = 0.6  # "auto" keeps the photos on the GPU when they and the splats take up to this share of its free memory.
 _PROCESS_STARTED_AT = time.time()
 
 
@@ -571,9 +572,12 @@ class TrainingApplication:
         requested = args.max_splats
         available = available_bytes(args.vram_budget_gib, self.device.info.adapter_name)
         if available is None:
+            self._stream_targets = args.image_residency != "gpu"
             print(f"[memory] VRAM budget unknown (pass --vram-budget-gib); "
                   f"capacity {requested:,} splats unchecked")
             return requested
+        if args.image_residency == "auto" and cost(requested) > PLENTY * available:
+            self._stream_targets = True
         capacity = fit_capacity(requested, available, cost)
         if capacity < requested and not self._stream_targets:
             print("[memory] the photos do not fit on the GPU beside the splats: streaming them", flush=True)
