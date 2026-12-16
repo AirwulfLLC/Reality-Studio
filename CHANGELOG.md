@@ -2,11 +2,15 @@
 
 Each release's section here is the top of its release page on GitHub.
 
-## Unreleased
+## 0.2.17
 
 **New**
 - A short tour the first time Studio opens. Replay it with **Help > Start guided tour**.
 - The guide is online, with every menu, panel and setting: **Help > Open Studio documentation**.
+
+**Fixed**
+- Studio dims the page behind a dialog again; 0.2.16 did not.
+- Resizing Studio's window on Vulkan no longer reports a failed frame.
 
 ## 0.2.16
 
