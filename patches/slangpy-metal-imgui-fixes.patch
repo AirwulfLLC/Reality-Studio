@@ -1,0 +1,46 @@
+diff --git a/src/sgl/ui/imgui_config.h b/src/sgl/ui/imgui_config.h
+index 13623b5..ae96b46 100644
+--- a/src/sgl/ui/imgui_config.h
++++ b/src/sgl/ui/imgui_config.h
+@@ -9,6 +9,10 @@ class Texture;
+ }
+ #define ImTextureID ::sgl::Texture*
+ 
++// imgui 1.92+ makes the stb_truetype font loader opt-in; without it no font can
++// rasterize ("FontData is incorrect" at first bake) and every UI renders nothing.
++#define IMGUI_ENABLE_STB_TRUETYPE
++
+ #include "sgl/math/vector_types.h"
+ 
+ #define IM_VEC2_CLASS_EXTRA                                                                                            \
+diff --git a/src/sgl/ui/ui.cpp b/src/sgl/ui/ui.cpp
+index a6bc066..420b2de 100644
+--- a/src/sgl/ui/ui.cpp
++++ b/src/sgl/ui/ui.cpp
+@@ -827,16 +827,24 @@ void Context::draw(
+             },
+         },
+     });
++    // Use the draw data's own display size, not the internal imgui context's io:
++    // when rendering external draw data (e.g. imgui_bundle) the internal context
++    // never began a frame and its DisplaySize is 0x0, which zeroes the viewport.
++    const float2 display_size = {draw_data->DisplaySize.x, draw_data->DisplaySize.y};
++    const float2 fb_size = {
++        draw_data->DisplaySize.x * draw_data->FramebufferScale.x,
++        draw_data->DisplaySize.y * draw_data->FramebufferScale.y,
++    };
+     ShaderObject* shader_object = pass_encoder->bind_pipeline(get_render_pipeline(texture_view->desc().format));
+     ShaderCursor shader_cursor = ShaderCursor(shader_object);
+     shader_cursor["sampler"] = m_sampler;
+-    shader_cursor["scale"] = 2.f / float2(io.DisplaySize.x, -io.DisplaySize.y);
++    shader_cursor["scale"] = 2.f / float2(display_size.x, -display_size.y);
+     shader_cursor["offset"] = float2(-1.f, 1.f);
+     shader_cursor["is_srgb_format"] = is_srgb_format;
+     ShaderOffset shader_offset_texture = shader_cursor["texture"].offset();
+ 
+     RenderState render_state = {
+-        .viewports = {Viewport::from_size(io.DisplaySize.x, io.DisplaySize.y)},
++        .viewports = {Viewport::from_size(fb_size.x, fb_size.y)},
+         .scissor_rects = {ScissorRect{}},
+         .vertex_buffers = {vertex_buffer},
+         .index_buffer = index_buffer,
