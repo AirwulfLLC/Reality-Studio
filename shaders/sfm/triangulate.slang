@@ -2,7 +2,7 @@
 // two-view DLT, LO-RANSAC per set of observations with the angular error, the multi-view
 // triangulation of the inliers, cheirality and triangulation-angle checks.
 //
-// All in real, in world coordinates, as Keystone. DXIL here has no real sqrt and no real
+// All in double, in world coordinates, as Keystone. DXIL here has no double sqrt and no double
 // transcendental functions: square roots go through a Newton-refined float rsqrt, the angular
 // error is atan(|r x x| / r.x) by its series (exact for errors up to 0.24 rad, beyond which no
 // threshold applies) and the triangulation angle test compares cosines without an angle.
@@ -11,24 +11,8 @@
 #define SFM_TRIANGULATE_SLANG
 
 #include "sfm/camera.slang"
-#include "common/df64.slang"
 
-// Triangulation numerics follow the device's fp64 support: native real where it
-// exists, df64 emulation (fp32 pairs, same 8-byte layout) under SFM_DF64. Buffers of
-// real keep one indexing on both paths; hosts pack fp64 bits or hi/lo float pairs.
-#ifdef SFM_DF64
-typealias real = df64;
-typealias real2 = df64_2;
-typealias real3 = df64_3;
-typealias real4 = df64_4;
-#else
-typealias real = double;
-typealias real2 = double2;
-typealias real3 = double3;
-typealias real4 = double4;
-#endif
-
-static const uint POSE64 = 12;          // R row-major, then t (cam_from_world), real
+static const uint POSE64 = 12;          // R row-major, then t (cam_from_world), double
 static const uint SET_GROUP = 32;
 static const uint MAX_EXHAUSTIVE = 15;
 static const uint SAMPLED_PAIRS = 256;
@@ -36,35 +20,35 @@ static const uint LOCAL_ITERATIONS = 10;
 static const uint JACOBI_SWEEPS = 12;
 static const uint NONE = 0xFFFFFFFFu;
 
-// --- real helpers ---------------------------------------------------------------------------
+// --- double helpers ---------------------------------------------------------------------------
 
-real dot3(real3 a, real3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-real3 cross3(real3 a, real3 b)
+double dot3(double3 a, double3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+double3 cross3(double3 a, double3 b)
 {
-    return real3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    return double3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
-real dabs(real a) { return a < 0.0 ? -a : a; }
-bool dfinite(real a) { return a - a == 0.0; }
+double dabs(double a) { return a < 0.0 ? -a : a; }
+bool dfinite(double a) { return a - a == 0.0; }
 
-// 1 / sqrt(a), a > 0, to real precision.
-real invSqrt(real a)
+// 1 / sqrt(a), a > 0, to double precision.
+double invSqrt(double a)
 {
-    real y = real(rsqrt(float(a)));
+    double y = double(rsqrt(float(a)));
     [ForceUnroll]
     for (uint k = 0; k < 3; k++)
-        y = y * (real(1.5) - real(0.5) * a * y * y);
+        y = y * (double(1.5) - double(0.5) * a * y * y);
     return y;
 }
-real dsqrt(real a) { return a > 0.0 ? a * invSqrt(a) : real(0.0); }
+double dsqrt(double a) { return a > 0.0 ? a * invSqrt(a) : 0.0; }
 
 // atan(t) for 0 <= t <= 0.25 by its series (t^29 / 29 < 1e-19 t).
-real atanSmall(real t)
+double atanSmall(double t)
 {
-    real t2 = t * t;
-    real sum = 0.0;
+    double t2 = t * t;
+    double sum = 0.0;
     for (int k = 14; k >= 0; k--)
     {
-        real term = real(1) / real(2 * k + 1);
+        double term = double(1) / double(2 * k + 1);
         sum = (k & 1) != 0 ? sum * t2 - term : sum * t2 + term;
     }
     // sum = 1 - t2/3 + t2^2/5 - ...; the loop builds it from the inside with alternating signs.
@@ -73,54 +57,54 @@ real atanSmall(real t)
 
 struct Pose64
 {
-    real3 r0, r1, r2;
-    real3 t;
+    double3 r0, r1, r2;
+    double3 t;
 };
 
-Pose64 loadPose64(StructuredBuffer<real> poses, uint image)
+Pose64 loadPose64(StructuredBuffer<double> poses, uint image)
 {
     uint b = image * POSE64;
     Pose64 p;
-    p.r0 = real3(poses[b + 0], poses[b + 1], poses[b + 2]);
-    p.r1 = real3(poses[b + 3], poses[b + 4], poses[b + 5]);
-    p.r2 = real3(poses[b + 6], poses[b + 7], poses[b + 8]);
-    p.t = real3(poses[b + 9], poses[b + 10], poses[b + 11]);
+    p.r0 = double3(poses[b + 0], poses[b + 1], poses[b + 2]);
+    p.r1 = double3(poses[b + 3], poses[b + 4], poses[b + 5]);
+    p.r2 = double3(poses[b + 6], poses[b + 7], poses[b + 8]);
+    p.t = double3(poses[b + 9], poses[b + 10], poses[b + 11]);
     return p;
 }
 
-real3 toCamera(Pose64 p, real3 x) { return real3(dot3(p.r0, x), dot3(p.r1, x), dot3(p.r2, x)) + p.t; }
-real3 centreOf(Pose64 p) { return -(p.r0 * p.t.x + p.r1 * p.t.y + p.r2 * p.t.z); }
+double3 toCamera(Pose64 p, double3 x) { return double3(dot3(p.r0, x), dot3(p.r1, x), dot3(p.r2, x)) + p.t; }
+double3 centreOf(Pose64 p) { return -(p.r0 * p.t.x + p.r1 * p.t.y + p.r2 * p.t.z); }
 
-real3 loadD3(StructuredBuffer<real> b, uint i) { return real3(b[3 * i], b[3 * i + 1], b[3 * i + 2]); }
+double3 loadD3(StructuredBuffer<double> b, uint i) { return double3(b[3 * i], b[3 * i + 1], b[3 * i + 2]); }
 
 // COLMAP's HasPointPositiveDepth.
-bool positiveDepth(Pose64 p, real3 x) { return dot3(p.r2, x) + p.t.z >= 2.220446049250313e-16; }
+bool positiveDepth(Pose64 p, double3 x) { return dot3(p.r2, x) + p.t.z >= 2.220446049250313e-16; }
 
 // Squared angular error between a unit ray and the camera-frame point; huge beyond 0.24 rad.
-real angularSq(real3 ray, real3 x)
+double angularSq(double3 ray, double3 x)
 {
-    real d = dot3(ray, x);
-    real3 c = cross3(ray, x);
-    real s = dsqrt(dot3(c, c));
+    double d = dot3(ray, x);
+    double3 c = cross3(ray, x);
+    double s = dsqrt(dot3(c, c));
     if (!(d > 0.0) || s > 0.25 * d)
         return 1.0e30;
-    real a = atanSmall(s / d);
+    double a = atanSmall(s / d);
     return a * a;
 }
 
 // min(angle, pi - angle) >= min_angle between the rays from two centres to x, without the angle:
 // |cos| <= cos(min_angle).
-bool angleOk(real3 c1, real3 c2, real3 x, real cos2_min)
+bool angleOk(double3 c1, double3 c2, double3 x, double cos2_min)
 {
-    real3 a = x - c1, b = x - c2;
-    real ab = dot3(a, b);
-    real norms = dot3(a, a) * dot3(b, b);
+    double3 a = x - c1, b = x - c2;
+    double ab = dot3(a, b);
+    double norms = dot3(a, a) * dot3(b, b);
     return norms > 0.0 && ab * ab <= cos2_min * norms;
 }
 
 // --- 4x4 symmetric eigen problem ---------------------------------------------------------------
 
-typealias Sym4 = real[10];  // 00 01 02 03 11 12 13 22 23 33
+typealias Sym4 = double[10];  // 00 01 02 03 11 12 13 22 23 33
 
 uint symIndex(uint i, uint j)
 {
@@ -128,7 +112,7 @@ uint symIndex(uint i, uint j)
     return a * 4u - a * (a + 1u) / 2u + b;
 }
 
-void addOuter(inout Sym4 m, real4 r)
+void addOuter(inout Sym4 m, double4 r)
 {
     m[0] += r.x * r.x; m[1] += r.x * r.y; m[2] += r.x * r.z; m[3] += r.x * r.w;
     m[4] += r.y * r.y; m[5] += r.y * r.z; m[6] += r.y * r.w;
@@ -136,31 +120,31 @@ void addOuter(inout Sym4 m, real4 r)
     m[9] += r.w * r.w;
 }
 
-void rotate(inout real a[16], inout real v[16], uint p, uint q)
+void rotate(inout double a[16], inout double v[16], uint p, uint q)
 {
-    real apq = a[p * 4 + q];
+    double apq = a[p * 4 + q];
     if (apq == 0.0)
         return;
-    real theta = (a[q * 4 + q] - a[p * 4 + p]) / (2.0 * apq);
-    real at = dabs(theta);
-    real t = at > 1.0e30 ? 0.5 / theta
-                            : real(theta < 0.0 ? -1.0 : 1.0) / (at + dsqrt(theta * theta + 1.0));
-    real c = invSqrt(t * t + 1.0);
-    real s = t * c;
+    double theta = (a[q * 4 + q] - a[p * 4 + p]) / (2.0 * apq);
+    double at = dabs(theta);
+    double t = at > 1.0e30 ? 0.5 / theta
+                            : double(theta < 0.0 ? -1.0 : 1.0) / (at + dsqrt(theta * theta + 1.0));
+    double c = invSqrt(t * t + 1.0);
+    double s = t * c;
     [ForceUnroll]
     for (uint k = 0; k < 4; k++)
     {
-        real akp = a[k * 4 + p], akq = a[k * 4 + q];
+        double akp = a[k * 4 + p], akq = a[k * 4 + q];
         a[k * 4 + p] = c * akp - s * akq;
         a[k * 4 + q] = s * akp + c * akq;
-        real vkp = v[k * 4 + p], vkq = v[k * 4 + q];
+        double vkp = v[k * 4 + p], vkq = v[k * 4 + q];
         v[k * 4 + p] = c * vkp - s * vkq;
         v[k * 4 + q] = s * vkp + c * vkq;
     }
     [ForceUnroll]
     for (uint k = 0; k < 4; k++)
     {
-        real apk = a[p * 4 + k], aqk = a[q * 4 + k];
+        double apk = a[p * 4 + k], aqk = a[q * 4 + k];
         a[p * 4 + k] = c * apk - s * aqk;
         a[q * 4 + k] = s * apk + c * aqk;
     }
@@ -168,9 +152,9 @@ void rotate(inout real a[16], inout real v[16], uint p, uint q)
 
 // Eigenvector of the smallest eigenvalue of m (cyclic Jacobi), dehomogenized; ok as Keystone's
 // smallest_eigenvector (finite matrix, w != 0).
-real3 smallestEigenvector(Sym4 m, out bool ok)
+double3 smallestEigenvector(Sym4 m, out bool ok)
 {
-    real a[16], v[16];
+    double a[16], v[16];
     bool finite = true;
     [ForceUnroll]
     for (uint i = 0; i < 4; i++)
@@ -178,7 +162,7 @@ real3 smallestEigenvector(Sym4 m, out bool ok)
         [ForceUnroll]
         for (uint j = 0; j < 4; j++)
         {
-            real x = m[symIndex(i, j)];
+            double x = m[symIndex(i, j)];
             finite = finite && dfinite(x);
             a[i * 4 + j] = x;
             v[i * 4 + j] = i == j ? 1.0 : 0.0;
@@ -186,14 +170,14 @@ real3 smallestEigenvector(Sym4 m, out bool ok)
     }
     ok = false;
     if (!finite)
-        return real3(0.0, 0.0, 0.0);
+        return double3(0.0, 0.0, 0.0);
     for (uint sweep = 0; sweep < JACOBI_SWEEPS; sweep++)
     {
-        real off = 0.0, total = 0.0;
+        double off = 0.0, total = 0.0;
         [ForceUnroll]
         for (uint i = 0; i < 16; i++)
         {
-            real sq = a[i] * a[i];
+            double sq = a[i] * a[i];
             total += sq;
             if (i % 5 != 0)
                 off += sq;
@@ -205,7 +189,7 @@ real3 smallestEigenvector(Sym4 m, out bool ok)
         rotate(a, v, 0, 3); rotate(a, v, 1, 2);
     }
     uint k = 0;
-    real best = a[0];
+    double best = a[0];
     [ForceUnroll]
     for (uint i = 1; i < 4; i++)
     {
@@ -215,33 +199,33 @@ real3 smallestEigenvector(Sym4 m, out bool ok)
             k = i;
         }
     }
-    real w = v[12 + k];
+    double w = v[12 + k];
     ok = w != 0.0;
-    return ok ? real3(v[k], v[4 + k], v[8 + k]) / w : real3(0.0, 0.0, 0.0);
+    return ok ? double3(v[k], v[4 + k], v[8 + k]) / w : double3(0.0, 0.0, 0.0);
 }
 
 // COLMAP's TriangulatePoint (DLT on normalized points).
-real3 triangulateTwo(Pose64 p1, Pose64 p2, real3 ray1, real3 ray2, out bool ok)
+double3 triangulateTwo(Pose64 p1, Pose64 p2, double3 ray1, double3 ray2, out bool ok)
 {
-    real2 x1 = ray1.xy / ray1.z, x2 = ray2.xy / ray2.z;
+    double2 x1 = ray1.xy / ray1.z, x2 = ray2.xy / ray2.z;
     Sym4 m;
     [ForceUnroll]
     for (uint i = 0; i < 10; i++)
         m[i] = 0.0;
-    real4 row2 = real4(p1.r2, p1.t.z);
-    addOuter(m, x1.x * row2 - real4(p1.r0, p1.t.x));
-    addOuter(m, x1.y * row2 - real4(p1.r1, p1.t.y));
-    row2 = real4(p2.r2, p2.t.z);
-    addOuter(m, x2.x * row2 - real4(p2.r0, p2.t.x));
-    addOuter(m, x2.y * row2 - real4(p2.r1, p2.t.y));
+    double4 row2 = double4(p1.r2, p1.t.z);
+    addOuter(m, x1.x * row2 - double4(p1.r0, p1.t.x));
+    addOuter(m, x1.y * row2 - double4(p1.r1, p1.t.y));
+    row2 = double4(p2.r2, p2.t.z);
+    addOuter(m, x2.x * row2 - double4(p2.r0, p2.t.x));
+    addOuter(m, x2.y * row2 - double4(p2.r1, p2.t.y));
     return smallestEigenvector(m, ok);
 }
 
 // The rows (I - r r^T) P of a member's multi-view term, added as their outer products.
-void addMultiView(inout Sym4 m, Pose64 p, real3 r)
+void addMultiView(inout Sym4 m, Pose64 p, double3 r)
 {
-    real4 q0 = real4(p.r0, p.t.x), q1 = real4(p.r1, p.t.y), q2 = real4(p.r2, p.t.z);
-    real4 proj = r.x * q0 + r.y * q1 + r.z * q2;
+    double4 q0 = double4(p.r0, p.t.x), q1 = double4(p.r1, p.t.y), q2 = double4(p.r2, p.t.z);
+    double4 proj = r.x * q0 + r.y * q1 + r.z * q2;
     addOuter(m, q0 - r.x * proj);
     addOuter(m, q1 - r.y * proj);
     addOuter(m, q2 - r.z * proj);
@@ -257,10 +241,10 @@ uint pcgHash(uint v)
 }
 
 // Uniform in [0, 1) of (seed, stream, set, counter); engine.sfm.reference.uniform is the same.
-real uniform01(uint seed, uint stream, uint set, uint counter)
+double uniform01(uint seed, uint stream, uint set, uint counter)
 {
     uint h = pcgHash(pcgHash(pcgHash(seed + stream) ^ set) ^ counter);
-    return real(h) / 4294967296.0;
+    return double(h) / 4294967296.0;
 }
 
 // Members (i, j) of hypothesis h of a set of n: all pairs (by j, then i) up to MAX_EXHAUSTIVE
@@ -274,8 +258,8 @@ uint2 hypothesisPair(uint h, uint n, uint seed, uint stream, uint set)
             j++;
         return uint2(h - j * (j - 1) / 2, j);
     }
-    uint first = uint(uniform01(seed, stream, set, 2 * h) * real(n));
-    uint second = uint(uniform01(seed, stream, set, 2 * h + 1) * real(n - 1));
+    uint first = uint(uniform01(seed, stream, set, 2 * h) * double(n));
+    uint second = uint(uniform01(seed, stream, set, 2 * h + 1) * double(n - 1));
     second += second >= first ? 1u : 0u;
     return uint2(first, second);
 }
@@ -283,9 +267,9 @@ uint2 hypothesisPair(uint h, uint n, uint seed, uint stream, uint set)
 // --- LO-RANSAC, one group per set --------------------------------------------------------------
 
 // Better support: more inliers, then a smaller error sum, then a lower index.
-bool strictlyBetter(uint c1, real e1, uint c2, real e2) { return c1 > c2 || (c1 == c2 && e1 < e2); }
+bool strictlyBetter(uint c1, double e1, uint c2, double e2) { return c1 > c2 || (c1 == c2 && e1 < e2); }
 
-bool better(uint c1, real e1, uint h1, uint c2, real e2, uint h2)
+bool better(uint c1, double e1, uint h1, uint c2, double e2, uint h2)
 {
     if (c1 != c2) return c1 > c2;
     if (e1 != e2) return e1 < e2;
@@ -293,12 +277,12 @@ bool better(uint c1, real e1, uint h1, uint c2, real e2, uint h2)
 }
 
 groupshared uint gs_count[SET_GROUP];
-groupshared real gs_error[SET_GROUP];
+groupshared double gs_error[SET_GROUP];
 groupshared uint gs_index[SET_GROUP];
-groupshared real gs_matrix[SET_GROUP][10];
+groupshared double gs_matrix[SET_GROUP][10];
 
 // Group-wide best of (count, error, index); index NONE for none.
-void groupBest(uint lid, inout uint count, inout real error, inout uint index)
+void groupBest(uint lid, inout uint count, inout double error, inout uint index)
 {
     gs_count[lid] = count;
     gs_error[lid] = error;
@@ -317,7 +301,7 @@ void groupBest(uint lid, inout uint count, inout real error, inout uint index)
     GroupMemoryBarrierWithGroupSync();
 }
 
-void groupSum(uint lid, inout uint count, inout real error)
+void groupSum(uint lid, inout uint count, inout double error)
 {
     gs_count[lid] = count;
     gs_error[lid] = error;
@@ -341,15 +325,15 @@ void estimateSets(
     uint lid: SV_GroupIndex,
     StructuredBuffer<uint> set_ptr,
     StructuredBuffer<uint> members,
-    StructuredBuffer<real> poses,
-    StructuredBuffer<real> rays,
+    StructuredBuffer<double> poses,
+    StructuredBuffer<double> rays,
     StructuredBuffer<uint> kp_image,
-    RWStructuredBuffer<real> set_point,
+    RWStructuredBuffer<double> set_point,
     RWStructuredBuffer<uint> set_success,
     RWStructuredBuffer<uint> inlier,
     RWStructuredBuffer<uint> local_inlier,
-    uniform real max_sq,
-    uniform real cos2_min,
+    uniform double max_sq,
+    uniform double cos2_min,
     uniform uint seed,
     uniform uint stream,
     uniform uint groups_x,
@@ -372,23 +356,23 @@ void estimateSets(
     // Two-view hypotheses, scored over all members.
     uint hypotheses = n <= MAX_EXHAUSTIVE ? n * (n - 1) / 2 : SAMPLED_PAIRS;
     uint best_count = 0, best_h = NONE;
-    real best_error = 0.0;
+    double best_error = 0.0;
     for (uint h = lid; h < hypotheses; h += SET_GROUP)
     {
         uint2 ij = hypothesisPair(h, n, seed, stream, s);
         uint k1 = members[start + ij.x], k2 = members[start + ij.y];
         Pose64 p1 = loadPose64(poses, kp_image[k1]), p2 = loadPose64(poses, kp_image[k2]);
         bool ok;
-        real3 x = triangulateTwo(p1, p2, loadD3(rays, k1), loadD3(rays, k2), ok);
+        double3 x = triangulateTwo(p1, p2, loadD3(rays, k1), loadD3(rays, k2), ok);
         if (!ok || !positiveDepth(p1, x) || !positiveDepth(p2, x)
             || !angleOk(centreOf(p1), centreOf(p2), x, cos2_min))
             continue;
         uint count = 0;
-        real error = 0.0;
+        double error = 0.0;
         for (uint m = 0; m < n; m++)
         {
             uint k = members[start + m];
-            real e = angularSq(loadD3(rays, k), toCamera(loadPose64(poses, kp_image[k]), x));
+            double e = angularSq(loadD3(rays, k), toCamera(loadPose64(poses, kp_image[k]), x));
             if (e <= max_sq)
             {
                 count++;
@@ -411,7 +395,7 @@ void estimateSets(
             set_success[s] = 0;
         return;
     }
-    real3 point;
+    double3 point;
     {
         uint2 ij = hypothesisPair(best_h, n, seed, stream, s);
         uint k1 = members[start + ij.x], k2 = members[start + ij.y];
@@ -424,7 +408,7 @@ void estimateSets(
         inlier[start + m] = angularSq(loadD3(rays, k), toCamera(loadPose64(poses, kp_image[k]), point)) <= max_sq ? 1u : 0u;
     }
     uint score_count = best_count;
-    real score_error = best_error;
+    double score_error = best_error;
 
     // Local optimization: the multi-view triangulation of the inliers while the support improves.
     bool active = score_count > 2;
@@ -451,14 +435,14 @@ void estimateSets(
         [ForceUnroll]
         for (uint i = 0; i < 10; i++)
         {
-            real sum = 0.0;
+            double sum = 0.0;
             for (uint l = 0; l < SET_GROUP; l++)
                 sum += gs_matrix[l][i];
             matrix[i] = sum;
         }
         GroupMemoryBarrierWithGroupSync();
         bool ok;
-        real3 local = smallestEigenvector(matrix, ok);
+        double3 local = smallestEigenvector(matrix, ok);
 
         // Cheirality of every inlier, and some inlier pair with a large enough angle.
         uint bad = 0;
@@ -481,11 +465,11 @@ void estimateSets(
                 wide = 1;
         }
         uint count = 0;
-        real error = 0.0;
+        double error = 0.0;
         for (uint m = lid; m < n; m += SET_GROUP)
         {
             uint k = members[start + m];
-            real e = angularSq(loadD3(rays, k), toCamera(loadPose64(poses, kp_image[k]), local));
+            double e = angularSq(loadD3(rays, k), toCamera(loadPose64(poses, kp_image[k]), local));
             bool in_ = e <= max_sq;
             local_inlier[start + m] = in_ ? 1u : 0u;
             if (in_)
@@ -495,7 +479,7 @@ void estimateSets(
             }
         }
         groupSum(lid, count, error);
-        real flags_error = real(wide);
+        double flags_error = double(wide);
         groupSum(lid, bad, flags_error);
         bool improved = ok && bad == 0 && flags_error > 0.0 && strictlyBetter(count, error, score_count, score_error);
         if (improved)

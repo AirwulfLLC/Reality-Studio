@@ -106,13 +106,16 @@ def _open_device(
         compiler_options["debug_info"] = spy.SlangDebugInfoLevel.standard
     if defines:
         compiler_options["defines"] = dict(defines)
-    # Hot reload stays off on Metal: slangpy's watcher invalidates live reflection
-    # objects non-deterministically there, corrupting tensors read after recompiles.
+    # Hot reload stays off on every backend: slangpy's watcher invalidates live
+    # reflection objects non-deterministically when kernels compile lazily at first
+    # use, corrupting tensors read afterwards (seen on Metal, Vulkan and D3D12).
+    # The viewer's shader reload uses its own file watcher and an explicit
+    # device.reload_all_programs() call, which does not need slangpy's watcher.
     return spy.Device(
         type=_BACKEND_MAP[backend],
         enable_debug_layers=enable_debug,
         adapter_luid=pick_adapter(backend),
-        enable_hot_reload=backend != "metal",
+        enable_hot_reload=False,
         compiler_options=compiler_options,
     )
 

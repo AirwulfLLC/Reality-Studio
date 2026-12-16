@@ -145,72 +145,50 @@ The migration to slangpy 0.43.1 is done and the port is functional:
    `common/waves.slang` reimplements it from `WaveActiveBallot` + `countbits`.
 3. **No 64-bit atomics**: Metal correctly falls back to `FIXED_POINT_INT32`;
    tests are now format-aware instead of hardcoding int64/65536.
-4. **Hot reload disabled on Metal**: slangpy's watcher non-deterministically
-   invalidates live reflection objects there.
+4. **Hot reload disabled on every backend**: slangpy's file watcher
+   non-deterministically invalidates live reflection objects when kernels compile
+   lazily at first use (seen on Metal, Vulkan and D3D12). Cost: the viewer's
+   shader hot-reload is inert until slangpy fixes the watcher upstream, because
+   slangpy's `reload_all_programs()` only forwards to the hot-reload system.
 
 ### Known limitations / remaining work
 
-- **SfM is being ported through df64 emulation** (fp64 as float pairs): the
-  library and the triangulation/tracks shaders are done and validated numerically;
-  host wiring and the bundle/match shaders remain — see the df64 section below.
-  Until it lands, photos can still be processed through the COLMAP import path.
+SfM uses fp64 throughout, which Metal does not implement in hardware (slang
+silently demotes `double` to fp32). It is being ported through double-float
+(df64) emulation — fp64 as error-free float pairs — in a follow-up pull request:
+the library and the triangulation/tracks shaders are validated numerically on
+Metal at ~1e-15 relative error against fp64 host references. Until it lands,
+photos are processed through the COLMAP import path (see below), which is how
+the end-to-end training validation in this document was run.
 - Timestamp query pools are unavailable in slang-rhi's Metal backend
   (`SLANG_E_NOT_AVAILABLE`), so the mutation-timing profiler test fails;
   training itself is unaffected.
 - Marginal int32 fixed-point quantization tolerances are now format-aware in the
   tests and pass; one
   regularization gradient check — under investigation.
+### Preparing a scene on macOS with COLMAP 4.x (verified end-to-end)
 
-## df64 SfM port (update — second phase)
+`brew install colmap` gives COLMAP 4.2.1 (CPU-only). The engine's importer reads
+`sparse/0/text/*.txt` first and supports only PINHOLE / SIMPLE_PINHOLE cameras, and
+COLMAP 4.x renamed several CLI options. A working pipeline for drone photos:
 
-Metal has no fp64 hardware and slang silently demotes `double` arithmetic to fp32
-there, so `shaders/sfm` (triangulation, tracks, bundle adjustment — all in fp64 by
-design, as COLMAP) cannot run correctly. The chosen path is double-float emulation:
-each fp64 value as the unevaluated sum of two fp32s (~48 significant bits), using
-Dekker/Knuth error-free transforms.
+```
+colmap feature_extractor --database_path database.db --image_path images \
+  --ImageReader.single_camera 1 --ImageReader.camera_model PINHOLE --FeatureExtraction.use_gpu 0
+colmap exhaustive_matcher --database_path database.db            # few photos
+# or, for video frames (continuous path):
+colmap sequential_matcher --database_path database.db --SequentialMatching.overlap 30
+colmap mapper --database_path database.db --image_path images --output_path sparse
+mkdir -p sparse/0/text
+colmap model_converter --input_path sparse/0 --output_path sparse/0/text --output_type TXT
+```
 
-### What is done and validated
+Then `python -m engine.frontend.app --scene <folder> --iters N` trains on Metal with the
+live viewer. Verified on an M5 Max with 18 DJI drone photos (5280x2970): all registered,
+~90 it/s at downsample 4, reconstruction visible in the viewer. For usable quality, video
+frames (2 fps extraction, ~600 frames) give far denser coverage than a handful of photos.
 
-- `shaders/common/df64.slang`: complete arithmetic (add/sub/mul/div/sqrt), comparisons,
-  vector types `df64_2/3/4` with operator overloads, implicit scalar conversions and
-  exact integer construction. Ported code keeps its expression shape under
-  `typealias real = df64` vs `= double` — same source serves both paths.
-- Runtime-validated on Apple M5 Max: relative error ~1e-15 against host fp64
-  references (add/mul/div/sqrt), i.e. fp64-equivalent for SfM's noise floor.
-  Cancellation note: near-cancelling pairs amplify operand rounding — df64 carries
-  5 bits fewer than fp64, so the floor is ~32x fp64's; irrelevant for SfM.
-- `triangulate.slang` and `tracks.slang` ported: all 37+1 entry points compile clean
-  for Metal with `-DSFM_DF64` *and* for SPIR-V with native doubles (unchanged codegen).
-  `splitBits` for the atomic lexicographic minimum reorders canonical (hi, lo) pairs
-  with the standard total-ordering flip for signed floats.
-
-### The toolchain requirement
-
-The error-free transforms are algebraically eliminated by Metal's fast-math compiler
-mode. slang passes `-fno-fast-math` for `-fp-mode precise` only since slang 2026.24-ish;
-slangpy 0.43.1 (latest release) bundles 2026.12 where precise mode does not reach the
-Metal compiler. **df64 therefore requires a slangpy release newer than 0.43.1** (main
-already pins slang 2026.24 and works — validated via a local source build).
-Graceful degradation is required upstream: where precise fp64 emulation is unavailable,
-SfM must refuse Metal cleanly rather than compute fp32-precision garbage.
-
-Building slangpy main on macOS arm64 (for local development):
-`cmake --preset macos-arm64-clang -DPython_EXECUTABLE=<venv python>` then
-`cmake --build --preset macos-arm64-clang-release` (needs ninja, libcst, numpy in the
-build python; the built `slangpy/` package directory can be copied into the venv).
-The same build also carries slang-rhi's indirect-dispatch fix: the engine's probe
-then passes and the readback fallback disables itself, as designed.
-
-### What remains (in order)
-
-1. `bundle.slang` / `match.slang`: add the `SFM_DF64` branch to their existing
-   `real` typealias blocks. bundle needs a df64 3x3 matrix type (rows, constructor,
-   mat-vec mul) and `vector<real,2>` spelled as a struct — the deepest port.
-2. Host packing: numpy float64 <-> interleaved hi/lo float32 pairs at every SfM
-   buffer write/read (align/bundle/tracks/mapper/matching). One packing helper,
-   format selected per device.
-3. Session wiring: `create_slang_session` gains precise fp mode when `SFM_DF64`
-   is in the defines; sfm module define selection becomes three-way
-   (native double / df64 / fp32 fallback).
-4. Validation: the `test_sfm_*` suite against the fp64 references, then the full
-   mapper end-to-end on a photo set.
+Viewer notes on macOS: the studio UI (imgui_bundle) currently renders without its font
+atlas — use `PERFGS_CLASSIC_UI=1` to fall back to the classic panel, which also avoids
+the invisible-UI mouse capture that blocks orbit navigation. Controls: left-drag pan,
+right-drag orbit, wheel zoom, WASD/QE fly.
