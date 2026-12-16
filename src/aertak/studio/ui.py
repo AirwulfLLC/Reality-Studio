@@ -81,6 +81,9 @@ class StudioPanels:
         self._log_len = 0
         self._tile = -1
         self._form: dict[str, str] = {}
+        self._tutorial_page = 0
+        self._tutorial_active = False
+        self._tutorial_popup_open = False
         from aertak.studio.flat import FlatViews
         self.flat = FlatViews(self)
 
@@ -164,7 +167,82 @@ class StudioPanels:
             imgui.end()
             imgui.pop_style_color()
         self._dialogs(st)
+        self._tutorial(st)
         return explorer
+
+    def start_tutorial(self) -> None:
+        self._tutorial_page = 0
+        self._tutorial_active = True
+        self._tutorial_popup_open = False
+
+    def _tutorial(self, st) -> None:
+        from imgui_bundle import imgui
+
+        if self.link.tutorial_pending and not self._tutorial_active:
+            if self._dialog is not None:
+                return
+            self.start_tutorial()
+        if not self._tutorial_active:
+            return
+
+        pages = (
+            ("Welcome to Studio",
+             "This tour introduces the main areas of Aertak Reality Studio. Use Next to move through it, or Skip to close it. You can start it again at any time from Help."),
+            ("Projects and photos",
+             "The Projects page lists your projects. Choose New project to pick a name, save location, and photo folders. Open... can open an existing Aertak project, an older survey, or a 3D model."),
+            ("Process",
+             "Inside a project, Process is where you choose a preset, select the steps to run, and change each tool's settings. Start the ticked steps as a batch, or run one step by itself. Progress and logs appear below."),
+            ("Objects",
+             "Objects lists each chunk's photos, alignments, and models. Select a finished result to show it. Right-click an item for actions such as compare, mark as best, refine, make maps, export, rename, or delete."),
+            ("Viewer modes",
+             "The bar above the view switches between 3D, Orthophoto, Surface model, and Photos. Map views include zoom and Fit controls and can use a background map when the photos have GPS. Photo view supports zoom, a thumbnail strip, and the arrow keys."),
+            ("Region and camera tools",
+             "Viewer tools below the Process and Objects panels include controls such as Big splats, reconstruction Region, measurements, saved views, and Camera path when available. The Region limits processing and display; the camera path animates and records a flight through a model."),
+            ("Preferences and Help",
+             "The Projects page's Local network panel contains network, storage, GPU, and licensing options. File > Preferences sets the reconstruction-region percentage and update checks. Help contains this tour, the full online UI guide, controls, and About."),
+        )
+        name = "###aertak_tutorial"
+        if not self._tutorial_popup_open:
+            imgui.open_popup(name)
+            self._tutorial_popup_open = True
+        vp, sc = imgui.get_main_viewport(), st.scale
+        imgui.set_next_window_pos(vp.get_center(), imgui.Cond_.appearing.value, imgui.ImVec2(0.5, 0.5))
+        imgui.set_next_window_size(imgui.ImVec2(560 * sc, 0))
+        W = imgui.WindowFlags_
+        if imgui.begin_popup_modal(name, None, W.no_title_bar.value | W.always_auto_resize.value)[0]:
+            title, body = pages[self._tutorial_page]
+            self._text(st, title, 1.35, bold=True)
+            imgui.spacing()
+            imgui.push_text_wrap_pos(520 * sc)
+            imgui.text_wrapped(body)
+            imgui.pop_text_wrap_pos()
+            imgui.spacing()
+            imgui.separator()
+            imgui.text_disabled(f"{self._tutorial_page + 1} of {len(pages)}")
+            imgui.same_line()
+            if self._tutorial_page > 0 and imgui.button("Back"):
+                self._tutorial_page -= 1
+            if self._tutorial_page > 0:
+                imgui.same_line()
+            last = self._tutorial_page == len(pages) - 1
+            if st._primary_button("Finish" if last else "Next"):
+                if last:
+                    self._end_tutorial()
+                else:
+                    self._tutorial_page += 1
+            imgui.same_line()
+            if imgui.button("Skip"):
+                self._end_tutorial()
+            if imgui.is_key_pressed(imgui.Key.escape):
+                self._end_tutorial()
+            imgui.end_popup()
+
+    def _end_tutorial(self) -> None:
+        from imgui_bundle import imgui
+        imgui.close_current_popup()
+        self._tutorial_active = False
+        self._tutorial_popup_open = False
+        self.link.mark_tutorial_seen()
 
     def _explorer(self, st, width: float) -> None:
         from imgui_bundle import imgui

@@ -1,5 +1,7 @@
 # Aertak Reality Studio
 
+For a control-by-control reference to the desktop and browser interface, see the [Studio UI guide](ui-guide.md).
+
 Photos to Gaussian splat models and orthophotos: in a window, from the command line, or from
 another program or browser on the local network. All three share the same projects and queue.
 

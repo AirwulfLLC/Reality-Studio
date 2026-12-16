@@ -1,0 +1,19 @@
+site_name: Aertak Reality Studio Guide
+site_url: https://documentation.studio.aertak.com/
+repo_url: https://github.com/MiroRavaProj/Aertak-Reality-Studio
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: build/docs-site
+theme:
+  name: material
+  palette:
+    - scheme: slate
+      primary: blue
+      accent: light blue
+nav:
+  - Overview: index.md
+  - Studio UI: ui-guide.md
+  - Full guide: studio.md
+markdown_extensions:
+  - admonition
+  - tables

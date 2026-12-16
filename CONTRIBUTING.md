@@ -61,7 +61,8 @@ backend, say which one: we run it before merging.
    test to make it pass; if the old value was wrong, explain why.
 4. **Keep every backend working.** Code for one platform must not change the results on the others.
 5. **Update the docs** that your change makes out of date. If users will notice the change, add a line under
-   `## Unreleased` at the top of [CHANGELOG.md](CHANGELOG.md), in plain words.
+   `## Unreleased` at the top of [CHANGELOG.md](CHANGELOG.md), in plain words. For changes to Studio controls
+   or workflows, update [the UI guide](docs/ui-guide.md) as part of the same change.
 6. **Leave the version number alone.** It changes only when a release is made.
 
 In the description, say:

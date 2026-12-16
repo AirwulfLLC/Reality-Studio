@@ -11,6 +11,7 @@ import shutil
 import threading
 import time
 import traceback
+import webbrowser
 from pathlib import Path
 
 import numpy as np
@@ -101,6 +102,9 @@ class StudioLink:
         self.projects: list[dict] = []
         self.runs: list[dict] = []
         self.settings: dict = {}
+        from aertak import config
+        saved_settings = config.read_json(config.HOME / "settings.json")
+        self.tutorial_pending = saved_settings is None or not bool(saved_settings.get("tutorial_seen", True))
         self.presets: list[dict] = []
         self.default_preset = ""
         self.tools: list[dict] = []
@@ -173,8 +177,18 @@ class StudioLink:
         from imgui_bundle import imgui
 
         from aertak import update
+        if imgui.menu_item_simple("Start guided tour"):
+            self.ui.start_tutorial()
+        if imgui.menu_item_simple("Open Studio documentation"):
+            webbrowser.open("https://documentation.studio.aertak.com/")
+        imgui.separator()
         if imgui.menu_item_simple("Check for updates..."):
             update.open_window()
+
+    def mark_tutorial_seen(self) -> None:
+        from aertak import config
+        config.change(tutorial_seen=True)
+        self.tutorial_pending = False
 
     def status(self) -> tuple[str, str]:
         """(badge, line) about everything that runs."""

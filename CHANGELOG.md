@@ -2,6 +2,11 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## Unreleased
+
+**Better**
+- Studio introduces a replayable first-run tour and links to the continuously published UI guide.
+
 ## 0.2.15
 
 **Fixed**

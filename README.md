@@ -28,7 +28,7 @@
 <p>
   <a href="https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/latest"><b>Download for Windows</b></a> ·
   <a href="https://studio.aertak.com">Website</a> ·
-  <a href="docs/studio.md">Guide</a> ·
+  <a href="https://documentation.studio.aertak.com/">Studio guide</a> ·
   <a href="CHANGELOG.md">What's new</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
@@ -211,7 +211,8 @@ From a source folder, on the same projects and queue as Studio:
 
 | | |
 |---|---|
-| [Guide](docs/studio.md) | Projects, presets, the region, the command line, web pages, users and the API |
+| [Studio UI guide](https://documentation.studio.aertak.com/ui-guide/) | Desktop and browser controls, panels, menus and settings |
+| [Full guide](https://documentation.studio.aertak.com/studio/) | Projects, presets, the region, command line, web pages, users and API |
 | [Alignment](docs/alignment.md) | How the cameras are found, and how well |
 | [Survey mode](docs/survey-plan.md) | The steps from photos to products |
 | [Changelog](CHANGELOG.md) | What changed in each version |
