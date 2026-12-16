@@ -1345,6 +1345,11 @@ class Viewer:
 
     def _run_inner(self):
         extension = getattr(self, "extension", None)
+        if sys.platform == "darwin":
+            from engine.backend.platform.macos import disable_retina_framebuffer
+            if disable_retina_framebuffer():
+                print("[Viewer] retina framebuffer disabled (window size == framebuffer size)",
+                      flush=True)
         window = spy.Window(width=self.width, height=self.height,
                             title=getattr(extension, "title", "PERF-GS"))
         if getattr(extension, "icon", None):
