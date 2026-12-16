@@ -2,7 +2,7 @@
 
 Each release's section here is the top of its release page on GitHub.
 
-## Unreleased
+## 0.2.14
 
 **Better**
 - Balanced trains about 5% faster on graphics cards with plenty of free memory: the photos stay in it. Other cards work as before.
