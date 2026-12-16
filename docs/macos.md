@@ -159,3 +159,57 @@ The migration to slangpy 0.43.1 is done and the port is functional:
 - Two marginal tests fail on int32 fixed-point quantization tolerance
   (`test_removal_cost_matches_rendering_without_each_splat`) and one
   regularization gradient check — under investigation.
+
+## df64 SfM port (update — second phase)
+
+Metal has no fp64 hardware and slang silently demotes `double` arithmetic to fp32
+there, so `shaders/sfm` (triangulation, tracks, bundle adjustment — all in fp64 by
+design, as COLMAP) cannot run correctly. The chosen path is double-float emulation:
+each fp64 value as the unevaluated sum of two fp32s (~48 significant bits), using
+Dekker/Knuth error-free transforms.
+
+### What is done and validated
+
+- `shaders/common/df64.slang`: complete arithmetic (add/sub/mul/div/sqrt), comparisons,
+  vector types `df64_2/3/4` with operator overloads, implicit scalar conversions and
+  exact integer construction. Ported code keeps its expression shape under
+  `typealias real = df64` vs `= double` — same source serves both paths.
+- Runtime-validated on Apple M5 Max: relative error ~1e-15 against host fp64
+  references (add/mul/div/sqrt), i.e. fp64-equivalent for SfM's noise floor.
+  Cancellation note: near-cancelling pairs amplify operand rounding — df64 carries
+  5 bits fewer than fp64, so the floor is ~32x fp64's; irrelevant for SfM.
+- `triangulate.slang` and `tracks.slang` ported: all 37+1 entry points compile clean
+  for Metal with `-DSFM_DF64` *and* for SPIR-V with native doubles (unchanged codegen).
+  `splitBits` for the atomic lexicographic minimum reorders canonical (hi, lo) pairs
+  with the standard total-ordering flip for signed floats.
+
+### The toolchain requirement
+
+The error-free transforms are algebraically eliminated by Metal's fast-math compiler
+mode. slang passes `-fno-fast-math` for `-fp-mode precise` only since slang 2026.24-ish;
+slangpy 0.43.1 (latest release) bundles 2026.12 where precise mode does not reach the
+Metal compiler. **df64 therefore requires a slangpy release newer than 0.43.1** (main
+already pins slang 2026.24 and works — validated via a local source build).
+Graceful degradation is required upstream: where precise fp64 emulation is unavailable,
+SfM must refuse Metal cleanly rather than compute fp32-precision garbage.
+
+Building slangpy main on macOS arm64 (for local development):
+`cmake --preset macos-arm64-clang -DPython_EXECUTABLE=<venv python>` then
+`cmake --build --preset macos-arm64-clang-release` (needs ninja, libcst, numpy in the
+build python; the built `slangpy/` package directory can be copied into the venv).
+The same build also carries slang-rhi's indirect-dispatch fix: the engine's probe
+then passes and the readback fallback disables itself, as designed.
+
+### What remains (in order)
+
+1. `bundle.slang` / `match.slang`: add the `SFM_DF64` branch to their existing
+   `real` typealias blocks. bundle needs a df64 3x3 matrix type (rows, constructor,
+   mat-vec mul) and `vector<real,2>` spelled as a struct — the deepest port.
+2. Host packing: numpy float64 <-> interleaved hi/lo float32 pairs at every SfM
+   buffer write/read (align/bundle/tracks/mapper/matching). One packing helper,
+   format selected per device.
+3. Session wiring: `create_slang_session` gains precise fp mode when `SFM_DF64`
+   is in the defines; sfm module define selection becomes three-way
+   (native double / df64 / fp32 fallback).
+4. Validation: the `test_sfm_*` suite against the fp64 references, then the full
+   mapper end-to-end on a photo set.
