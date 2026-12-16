@@ -33,7 +33,7 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-<a href="https://studio.aertak.com"><img src="docs/images/film-hero.webp" alt="A flight around a 3D model of a Greek temple at Paestum, in Studio" width="100%"></a>
+<a href="https://studio.aertak.com"><img src="docs/images/film-hero.webp" alt="A flight around a 3D model of a Greek temple, in Studio" width="100%"></a>
 
 </div>
 
@@ -76,14 +76,14 @@ They stay in the project and export as CSV or GeoJSON. No GPS in the photos? One
 <b>Hold the model against the photo.</b> Click any spot to see the photos of it, then wipe between photo and model.
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/film-path.webp" alt="A camera path is drawn over a 3D model of San Gimignano, then the view flies along it" width="100%"><br>
+<img src="docs/images/film-path.webp" alt="A camera path is drawn over a 3D model of a town, then the view flies along it" width="100%"><br>
 <b>Direct the camera again.</b> Draw a path through the model and record an MP4, up to 4K and 60 frames a second.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/studio-ortho.jpg" alt="Orthophoto of a town over the background map" width="100%"><br>
-<b>Orthophoto</b> over OpenStreetMap: 928 photos, 9,517 × 8,290 px at 12.6 cm.
+<b>Orthophoto</b> over a background map: 928 photos at 12.6 cm per pixel.
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/studio-dsm.jpg" alt="Surface model of the same area, coloured by height" width="100%"><br>
@@ -94,16 +94,16 @@ They stay in the project and export as CSV or GeoJSON. No GPS in the photos? One
 
 ## Minutes, not hours
 
-| Project | Photos | Aligned | From photos to cameras | Whole job |
-|---|---|---|---|---|
-| Charlie, one block | 88 | 88 / 88, 0.70 px | **8 s** | **48 s**: cameras, 3.5M-splat model, 13 cm orthophoto, surface model |
-| Campogalliano, five areas | 928 | 928 / 928, 0.55 px | **67 s** | **7 min 18 s**: cameras, 17.8M-splat model, 12.6 cm orthophoto, surface model |
+| | |
+|---|---|
+| **< 5 min** | the whole job for about 1,000 photos: cameras, 3D model, orthophoto, surface model |
+| **< 1 min** | to align those photos |
+| **74 s** | 116 video frames to a 3D model, without GPS |
+| **8 s** | 88 photos to aligned cameras |
 
-<sub>RTX 4090, Direct3D 12, Balanced preset. "Whole job" is alignment, training, orthophoto and surface model
-through the queue.</sub>
+<sub>First two: Ultrafast mode. RTX 4090.</sub>
 
-On the 928 photos, the camera positions agree with a Metashape alignment to 11–17 cm (median per area) once
-both are placed on the ground. How that was measured is in [docs/alignment.md](docs/alignment.md).
+How the alignment works is in [docs/alignment.md](docs/alignment.md).
 
 ## Features
 
@@ -147,7 +147,7 @@ both are placed on the ground. How that was measured is in [docs/alignment.md](d
 </details>
 
 <p align="center">
-  <img src="site/assets/img/web-ui.webp" alt="A project in the browser: the processing steps on the left and the 3D model of San Gimignano on the right" width="100%"><br>
+  <img src="site/assets/img/web-ui.webp" alt="A project in the browser: the processing steps on the left and the 3D model of a town on the right" width="100%"><br>
   <sub>The same project in a browser on the network. Nothing to install on the other computers.</sub>
 </p>
 
