@@ -3,13 +3,16 @@ from __future__ import annotations
 import email
 import io
 import json
+import re
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+from PIL import Image
 
 from aertak import config, crash, feedback
+from engine import computer
 
 
 @pytest.fixture
@@ -77,3 +80,41 @@ def test_a_large_log_is_cut_to_fit(site, tmp_path, monkeypatch):
     (tmp_path / "logs" / "aertak_20261219_000000.log").write_bytes(__import__("os").urandom(3_000_000))
     zipped = feedback.report(True, False)
     assert len(zipped) <= 200_000
+
+
+def _image(kind: str, size=(40, 30), **more) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, (200, 40, 40)).save(out, kind, **more)
+    return out.getvalue()
+
+
+def test_pictures_go_as_webp_without_their_metadata(site):
+    got, _ = site
+    exif = Image.Exif()
+    exif[0x010F] = "A camera"
+    feedback.send("t", "d", pictures=[_image("JPEG", (4000, 3000), exif=exif), _image("PNG")], with_logs=False)
+    sent = _fields(got[0])
+    assert sent["public"] == b"1"
+    assert re.fullmatch("PC-[0-9A-F]{8}", sent["sender"].decode()) and sent["sender"].decode() == computer.code()
+    for name, size in (("picture1", (2560, 1920)), ("picture2", (40, 30))):
+        with Image.open(io.BytesIO(sent[name])) as image:
+            assert image.format == "WEBP" and image.size == size and not image.getexif()
+    assert feedback.picture(sent["picture2"]) == sent["picture2"]  # already done: left as it is
+    with pytest.raises(ValueError, match="not a picture"):
+        feedback.picture(b"hello")
+
+
+def test_a_noisy_picture_is_made_small_enough():
+    noise = Image.frombytes("RGB", (2600, 2600), __import__("os").urandom(2600 * 2600 * 3))
+    out = io.BytesIO()
+    noise.save(out, "PNG", compress_level=0)
+    assert len(feedback.picture(out.getvalue())) <= feedback.MAX_PICTURE
+
+
+def test_public_logs_name_no_account_and_no_keys(site, tmp_path):
+    (tmp_path / "service.log").write_text(
+        "[service] started\nopen C:\\Users\\Mario Rossi\\Documents\\a.jpg and 'C:\\\\Users\\\\mario\\\\b.jpg', /home/mario/c\n"
+        "GET /s/abcDEF123456/view?token=abcdef123456 Authorization: Bearer abcdef123456\nD:\\Photos\\wall.jpg", "utf-8")
+    log = zipfile.ZipFile(io.BytesIO(feedback.report(True, False))).read("service.log").decode()
+    assert "ario" not in log and "abc" not in log.lower()
+    assert "Documents\\a.jpg" in log and "/c" in log and "D:\\Photos\\wall.jpg" in log

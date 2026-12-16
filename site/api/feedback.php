@@ -3,8 +3,12 @@ declare(strict_types=1);
 
 /**
  * studio.aertak.com/api/feedback.php: feedback from Aertak Reality Studio. A title, a description
- * and, if the user ticked them, a zip of logs and machine info. Kept in data/feedback/, emailed
- * with the zip, and posted as a GitHub issue (title and description only).
+ * and, if the user included them, pictures (WebP), a zip of logs and machine info. Kept in
+ * data/feedback/, emailed with the files, and posted as a GitHub issue with the logs and machine info
+ * written in it. GitHub has no API for pictures in issues: they are put in reports/<id>/ on this site.
+ * Studio up to 0.2.10 promised that logs and machine info stay private: only reports sent with
+ * public=1 show them. The sender, a code for the computer, is also a label: it groups its issues.
+ * The email address is never on the issue.
  *
  * Settings, outside the website in ~/.aertak-feedback.php:
  *   <?php return ['github_token' => 'github_pat_...', 'github_repo' => 'MiroRavaProj/Aertak-Reality-Studio',
@@ -21,6 +25,9 @@ $site = dirname(__DIR__, 2) . '/inc/config.php';  // aertak.com, whose public_ht
 $settings += is_file($site) ? array_intersect_key((array) include $site, ['mail_to' => 1, 'mail_from' => 1]) : [];
 
 const MAX_ZIP = 8 * 1024 * 1024;
+const MAX_ISSUE = 64000;  // characters; GitHub takes 65536
+const MAX_PICTURE = 2 * 1024 * 1024;
+const MAX_PICTURES = 4;
 const RATE_LIMIT = 10;  // reports per IP per hour
 
 function answer(int $status, array $body): never
@@ -51,10 +58,58 @@ $machine = text((string) ($_POST['machine'] ?? ''), 20000, true);
 if ($title === '' || $description === '' || ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL))) {
     answer(422, ['ok' => false, 'error' => 'invalid']);
 }
+$public = ($_POST['public'] ?? '') === '1';
+$sender = $public && preg_match('/^PC-[0-9A-F]{8}$/D', (string) ($_POST['sender'] ?? '')) === 1 ? $_POST['sender'] : '';
 $zip = $_FILES['report'] ?? null;
 if ($zip !== null && ($zip['error'] !== UPLOAD_ERR_OK || $zip['size'] > MAX_ZIP
         || file_get_contents($zip['tmp_name'], false, null, 0, 4) !== "PK\x03\x04")) {
     answer(422, ['ok' => false, 'error' => 'report']);
+}
+$pictures = [];
+for ($n = 1; $n <= MAX_PICTURES; $n++) {
+    $file = $_FILES["picture$n"] ?? null;
+    if ($file === null) {
+        continue;
+    }
+    $data = $file['error'] === UPLOAD_ERR_OK && $file['size'] <= MAX_PICTURE ? (string) file_get_contents($file['tmp_name']) : '';
+    if (substr($data, 0, 4) !== 'RIFF' || substr($data, 8, 4) !== 'WEBP' || @getimagesizefromstring($data) === false) {
+        answer(422, ['ok' => false, 'error' => 'picture']);
+    }
+    $pictures["picture$n.webp"] = $data;
+}
+
+/** The logs in the zip, by name, as text. */
+function logs(string $path): array
+{
+    $zip = class_exists('ZipArchive') ? new ZipArchive() : null;
+    if ($zip === null || $zip->open($path) !== true) {
+        error_log('AERTAK feedback: a zip of logs could not be read');
+        return [];
+    }
+    $found = [];
+    for ($k = 0; $k < min($zip->numFiles, 10); $k++) {
+        $about = $zip->statIndex($k);
+        if ($about !== false && $about['size'] <= 4 * 1024 * 1024 && preg_match('/^[\w-]+\.log$/D', $about['name']) === 1) {
+            $log = preg_replace(['/\r\n?/', '/\x1B\[[0-9;]*[A-Za-z]/', '/[\x00-\x08\x0B-\x1F\x7F]/'], ["\n", '', ' '],
+                mb_scrub((string) $zip->getFromIndex($k), 'UTF-8'));
+            $found[$about['name']] = trim((string) $log);
+        }
+    }
+    $zip->close();
+    return array_filter($found, fn($log) => $log !== '');
+}
+
+/** A folded section of the issue. A long text keeps its start and, mostly, its end, where errors are. */
+function folded(string $title, string $text, int $max): string
+{
+    $text = str_replace('~~~', '---', $text);
+    $length = mb_strlen($text);
+    if ($length > $max) {
+        $start = intdiv($max, 5);
+        $text = mb_substr($text, 0, $start) . "\n\n[... " . ($length - $max) . " characters left out ...]\n\n"
+            . mb_substr($text, $start - $max);
+    }
+    return "\n\n<details><summary>$title</summary>\n\n~~~text\n$text\n~~~\n\n</details>";
 }
 
 // Rate limit and storage in data/ (blocked from the web by data/.htaccess).
@@ -83,16 +138,41 @@ if ($handle !== false) {
 $id = date('Ymd-His', $now) . '-' . bin2hex(random_bytes(3));
 $saved = @file_put_contents($dir . "/$id.json", json_encode([
     'time' => date('c', $now), 'title' => $title, 'description' => $description, 'email' => $email,
-    'version' => $version, 'machine' => $machine,
+    'version' => $version, 'sender' => $sender, 'machine' => $machine,
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)) !== false;
 $zipData = $zip !== null ? (string) file_get_contents($zip['tmp_name']) : '';
 if ($zipData !== '') {
     $saved = @file_put_contents($dir . "/$id.zip", $zipData) !== false && $saved;
 }
+foreach ($pictures as $name => $data) {
+    $saved = @file_put_contents($dir . "/$id-$name", $data) !== false && $saved;
+}
 
-// The public issue: title and description only.
+// The public issue.
 $issue = null;
 if (($settings['github_token'] ?? '') !== '' && function_exists('curl_init')) {
+    $attached = '';
+    $folder = __DIR__ . "/../reports/$id";
+    if ($public) {
+        if ($pictures !== [] && !@mkdir($folder, 0755, true)) {
+            error_log('AERTAK feedback: no folder for the pictures of ' . $id);
+        }
+        foreach ($pictures as $name => $data) {
+            if (@file_put_contents("$folder/$name", $data) !== false) {
+                $attached .= "\n\n![Picture](https://studio.aertak.com/reports/$id/$name)";
+            }
+        }
+        $attached .= $machine !== '' ? folded('Computer', $machine, 4000) : '';
+        $logs = $zip !== null ? logs($zip['tmp_name']) : [];
+        uasort($logs, fn($a, $b) => mb_strlen($a) <=> mb_strlen($b));  // what the short ones leave goes to the long
+        $room = MAX_ISSUE - mb_strlen($description . $attached);
+        $left = count($logs);
+        foreach ($logs as $name => $log) {
+            $section = folded($name, $log, intdiv($room, $left--) - 200);
+            $attached .= $section;
+            $room -= mb_strlen($section);
+        }
+    }
     $curl = curl_init('https://api.github.com/repos/' . ($settings['github_repo'] ?? 'MiroRavaProj/Aertak-Reality-Studio') . '/issues');
     curl_setopt_array($curl, [
         CURLOPT_POST => true,
@@ -104,9 +184,9 @@ if (($settings['github_token'] ?? '') !== '' && function_exists('curl_init')) {
         ],
         CURLOPT_POSTFIELDS => json_encode([
             'title' => $title,
-            'body' => $description . "\n\n---\nSent from Aertak Reality Studio" . ($version !== '' ? " $version" : '')
-                . " (report $id)",
-            'labels' => ['feedback'],
+            'body' => $description . $attached . "\n\n---\nSent from Aertak Reality Studio" . ($version !== '' ? " $version" : '')
+                . ($sender !== '' ? ", computer $sender" : '') . " (report $id)",
+            'labels' => $sender !== '' ? ['feedback', $sender] : ['feedback'],
         ]),
     ]);
     $made = json_decode((string) curl_exec($curl), true);
@@ -114,6 +194,10 @@ if (($settings['github_token'] ?? '') !== '' && function_exists('curl_init')) {
         $issue = $made['html_url'] ?? null;
     } else {
         error_log('AERTAK feedback: GitHub issue not made for ' . $id);
+        foreach (array_keys($pictures) as $name) {
+            @unlink("$folder/$name");
+        }
+        @rmdir($folder);
     }
     curl_close($curl);
 }
@@ -124,6 +208,7 @@ $to = (string) ($settings['mail_to'] ?? '');
 $boundary = 'aertak-' . bin2hex(random_bytes(8));
 $body = "Feedback from Aertak Reality Studio $version (report $id)\n\n"
     . ($email !== '' ? "From: $email (reply to this address)\n" : '') . ($issue !== null ? "Issue: $issue\n" : '')
+    . ($sender !== '' ? "Computer: $sender\n" : '')
     . "\nTitle: $title\n\n$description\n\n--- Machine ---\n" . ($machine !== '' ? $machine : '(not included)') . "\n";
 $mime = "--$boundary\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
     . chunk_split(base64_encode($body)) . "\r\n";
@@ -131,6 +216,11 @@ if ($zipData !== '') {
     $mime .= "--$boundary\r\nContent-Type: application/zip; name=\"aertak-$id.zip\"\r\n"
         . "Content-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"aertak-$id.zip\"\r\n\r\n"
         . chunk_split(base64_encode($zipData)) . "\r\n";
+}
+foreach ($pictures as $name => $data) {
+    $mime .= "--$boundary\r\nContent-Type: image/webp; name=\"$name\"\r\n"
+        . "Content-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"$name\"\r\n\r\n"
+        . chunk_split(base64_encode($data)) . "\r\n";
 }
 $mime .= "--$boundary--\r\n";
 $headers = [
@@ -149,6 +239,9 @@ if (($settings['mail_token'] ?? '') !== '' && ($settings['mailbox'] ?? '') !== '
     if ($zipData !== '') {
         $message['attachments'] = [['filename' => "aertak-$id.zip", 'content' => base64_encode($zipData),
             'contentType' => 'application/zip']];
+    }
+    foreach ($pictures as $name => $data) {
+        $message['attachments'][] = ['filename' => $name, 'content' => base64_encode($data), 'contentType' => 'image/webp'];
     }
     $curl = curl_init('https://api.mail.hostinger.com/api/v1/mailboxes/' . rawurlencode($settings['mailbox']) . '/send');
     curl_setopt_array($curl, [

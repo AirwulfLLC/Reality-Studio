@@ -18,6 +18,7 @@ from aertak import config, region
 from aertak.projects import ALIGNMENT, BUSY, DONE, FAILED, MODEL, QUEUED, RUNNING, STOPPED, Project
 from aertak.tools import ALIGN, PRODUCTS, REFINE, STEP_TITLES, TRAIN, tool
 from aertak.work.job import MARK
+from engine import computer
 
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 KEEP_RUNS = 200
@@ -358,7 +359,7 @@ class Queue:
             path.write_text(json.dumps(job, indent=1), encoding="utf-8")
             run["job"], run["log"] = str(path), str(folder / "log.txt")
             log = open(run["log"], "a", encoding="utf-8", errors="replace", newline="\n")
-            log.write(f"\n== {step['title']} ({step['tool']}) - {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+            log.write(f"\n== {step['title']} ({step['tool']}) - {time.strftime('%Y-%m-%d %H:%M:%S')} - computer {computer.code()}\n")
             log.flush()
             proc = subprocess.Popen(
                 [sys.executable, "-u", "-m", "aertak.work", str(path)], cwd=str(config.work_dir()),

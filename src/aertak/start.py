@@ -14,6 +14,7 @@ from tkinter import messagebox
 from aertak import APP_NAME, config, crash, gpucheck, single, update
 from aertak.client import Client
 from aertak.tray import icon
+from engine import computer
 
 ROOT = Path(__file__).resolve().parents[2]
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
@@ -203,6 +204,8 @@ class Window:
         self.say("Opening Studio")
         config.HOME.mkdir(parents=True, exist_ok=True)
         with open(config.HOME / "studio.log", "wb") as log:
+            log.write(f"[studio] computer {computer.code()}\n".encode())
+            log.flush()
             proc = subprocess.Popen([sys.executable, "-u", "-m", "aertak.studio"], cwd=str(config.work_dir()),
                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=NO_WINDOW)
         self.busy = True

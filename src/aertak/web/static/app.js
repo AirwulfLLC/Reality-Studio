@@ -308,10 +308,34 @@ async function feedbackDialog() {
   const email = el("input", { id: "fb_email", type: "email", maxLength: 200, autocomplete: "email" });
   const logs = el("input", { type: "checkbox", checked: true });
   const machine = el("input", { type: "checkbox", checked: true });
+  const pictures = [], shown = el("div", { class: "row" });
+  const attach = files => {
+    for (const file of [...files].filter(f => f.type.startsWith("image/"))) {
+      if (pictures.length >= 4) return toast("Up to 4 pictures", true);
+      if (file.size > 40e6) { toast("That picture is too large", true); continue; }
+      pictures.push(file);
+      const at = URL.createObjectURL(file);
+      const one = el("figure", { class: "attached" }, el("img", { src: at, alt: file.name }),
+        el("button", { type: "button", class: "quiet small", onclick: () => {
+          pictures.splice(pictures.indexOf(file), 1);
+          URL.revokeObjectURL(at);
+          one.remove();
+        } }, "Remove"));
+      shown.append(one);
+    }
+  };
+  const base64 = file => new Promise((done, failed) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result.split(",")[1]);
+    reader.onerror = () => failed(new Error("A picture could not be read"));
+    reader.readAsDataURL(file);
+  });
+  const choose = el("input", { type: "file", accept: "image/*", multiple: true, hidden: true,
+    onchange: e => { attach(e.target.files); e.target.value = ""; } });
   const contents = el("pre", {}, "Listing...");
   const send = el("button", {}, "Send");
   api("GET", "/feedback").then(found => {
-    contents.textContent = "Logs: " + (found.logs.join(", ") || "none") + "\n\n" +
+    contents.textContent = `Code that keeps this computer's reports together: ${found.sender}\n\nLogs: ` + (found.logs.join(", ") || "none") + "\n\n" +
       Object.entries(found.machine).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("\n");
   }, () => { contents.textContent = "Could not list them."; });
   const box = dialog("Feedback", el("form", {
@@ -321,23 +345,31 @@ async function feedbackDialog() {
       send.textContent = "Sending...";
       act(async () => {
         const sent = await api("POST", "/feedback", {
-          title: title.value, description: text.value, email: email.value, logs: logs.checked, machine: machine.checked });
+          title: title.value, description: text.value, email: email.value, logs: logs.checked, machine: machine.checked,
+          pictures: await Promise.all(pictures.map(base64)) });
         box.close();
         toast("Thank you: it reached the developer");
         if (sent.issue) window.open(sent.issue, "_blank", "noopener");
       }).finally(() => { send.disabled = false; send.textContent = "Send"; });
     },
-  }, el("p", { class: "dim" }, "A problem, a crash or an idea. The title and the description are posted publicly on GitHub; " +
-      "the rest goes only to the developer."),
+  }, el("p", { class: "dim" }, "A problem, a crash or an idea. It is posted publicly on GitHub, with everything " +
+      "included below, so others can help too. Only your email stays private."),
     el("label", { htmlFor: "fb_title" }, "Title"), title,
     el("label", { htmlFor: "fb_text" }, "What happened, or what you would like"), text,
+    el("div", { class: "row" }, el("button", { type: "button", class: "quiet", onclick: () => choose.click() }, "Add a picture"),
+      el("span", { class: "dim small" }, "or paste a screenshot with Ctrl+V"), choose), shown,
     el("label", { htmlFor: "fb_email" }, "Your email, to get an answer (optional, private)"), email,
     el("div", { class: "ticks" },
       el("label", { class: "tick" }, logs, "Include the logs of the latest session (with its crash report, if any)"),
       el("label", { class: "tick" }, machine, "Include this computer's description")),
     el("details", { class: "sent" }, el("summary", { class: "dim" }, "What is sent along"), contents,
-      el("p", { class: "dim" }, "Logs hold folder and file names.")),
+      el("p", { class: "dim" }, "Logs hold folder and file names; the account's name is taken out.")),
     send));
+  box.addEventListener("paste", e => {
+    if (!e.clipboardData.files.length) return;
+    e.preventDefault();
+    attach(e.clipboardData.files);
+  });
   title.focus();
 }
 

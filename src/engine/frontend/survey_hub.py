@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from engine import computer
 from engine.frontend.reporting.error_log import report_exception
 from engine.frontend.viewer.session import ERROR, OK, WARN
 from engine.survey import colmap_io as io
@@ -201,6 +202,7 @@ class SurveyController:
     def _log(self, out: Path):
         out.mkdir(parents=True, exist_ok=True)
         with (out / "survey.log").open("a", encoding="utf-8") as f:
+            f.write(f"computer {computer.code()}\n")
             def log(message: str) -> None:
                 print(message, flush=True)
                 self.state.log(message)

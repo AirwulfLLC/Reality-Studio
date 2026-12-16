@@ -19,6 +19,7 @@ from aertak.library import Library
 from aertak.tray import Tray
 from aertak.users import Users
 from aertak.views import Views
+from engine import computer
 
 IDLE_S = 1800.0
 
@@ -123,7 +124,7 @@ def main() -> int:
     except OSError:
         print("[service] already running", flush=True)
         return 0
-    print(f"[service] started, process {os.getpid()}", flush=True)
+    print(f"[service] started, process {os.getpid()}, computer {computer.code()}", flush=True)
     Service().run()
     print("[service] ended", flush=True)
     return 0

@@ -1,6 +1,7 @@
 """What the studio draws: the project explorer, and a project's Process and Objects panels."""
 from __future__ import annotations
 
+import threading
 import time
 from pathlib import Path
 
@@ -69,6 +70,7 @@ class StudioPanels:
         self.batch_preset = ""
         self._thumbs = None
         self._dialog: dict | None = None
+        self._feedback: dict | None = None
         self._opening = ""
         self.preset = ""
         self.steps: dict[str, dict] = {}
@@ -649,13 +651,90 @@ class StudioPanels:
             "PATCH", "/preferences", region_points=round(d["points"]), update_check=d["updates"]))
 
     def ask_feedback(self) -> None:
-        d = {"kind": "feedback", "title": "", "text": "", "email": "", "logs": True, "machine": True,
-             "contents": None, "sending": False, "problem": "", "sent": None}
+        for shown in (self._feedback or {}).get("pictures", []):
+            self._release(shown)
+        self._feedback = d = {"kind": "feedback", "title": "", "text": "", "email": "", "logs": True, "machine": True,
+             "contents": None, "sending": False, "problem": "", "sent": None, "pictures": [], "adding": 0}
         self._dialog = d
 
         def contents(client):
             d["contents"] = client.call("GET", "/feedback", timeout=90)  # the GPUs: a few seconds once
         self.link.ask(contents)
+
+    @staticmethod
+    def _release(shown: dict) -> None:
+        if shown["texture"] is not None:
+            from engine.frontend.viewer.ui import textures
+            textures.release_later(shown["texture"])
+            shown["texture"] = None
+
+    def _attach(self, d: dict, path: Path | None = None) -> None:
+        """Add a picture to the feedback: a file, or what is on the clipboard (a screenshot or copied files)."""
+        def add() -> None:
+            import io
+
+            import numpy as np
+            from PIL import Image, ImageGrab
+
+            from aertak import feedback
+            try:
+                found = [path] if path else ImageGrab.grabclipboard()
+                if isinstance(found, Image.Image):
+                    found = [found]
+                if not found:
+                    raise ValueError("There is no picture on the clipboard.")
+                for one in found:
+                    if len(d["pictures"]) >= feedback.MAX_PICTURES:
+                        raise ValueError(f"Up to {feedback.MAX_PICTURES} pictures.")
+                    data = feedback.picture(one if isinstance(one, Image.Image) else Path(one).read_bytes())
+                    with Image.open(io.BytesIO(data)) as image:
+                        small = image.convert("RGBA")
+                    small.thumbnail((320, 180))
+                    d["pictures"].append({"data": data, "pixels": np.array(small, dtype=np.uint8, order="C"),
+                                          "texture": None})
+                d["problem"] = ""
+            except (OSError, ValueError, NotImplementedError) as error:
+                d["problem"] = str(error)
+            finally:
+                d["adding"] -= 1
+        d["adding"] += 1
+        threading.Thread(target=add, daemon=True, name="aertak-picture").start()
+
+    def _feedback_pictures(self, st, d: dict) -> None:
+        from imgui_bundle import imgui
+        from slangpy.ui import imgui_bundle as bridge
+        half = (imgui.get_content_region_avail().x - imgui.get_style().item_spacing.x) / 2
+        if st._button(_label(ICON.PASTE, "Paste a screenshot"), width=half):
+            self._attach(d)
+        self._tip("Ctrl+V does the same")
+        imgui.same_line()
+        if st._button(_label(ICON.IMAGE, "Choose a picture..."), width=half):
+            self.link.pick_picture(lambda path: self._attach(d, path))
+        if (imgui.get_io().key_ctrl and imgui.is_key_pressed(imgui.Key.v, False)
+                and not imgui.get_clipboard_text()):  # text goes to the field being written in
+            self._attach(d)
+        if d["adding"]:
+            st._dim("Adding the picture...")
+        h = 72 * st.scale
+        for n, shown in enumerate(list(d["pictures"])):
+            if shown["texture"] is None:
+                import slangpy as spy
+                rows, columns = shown["pixels"].shape[:2]
+                shown["texture"] = st._device.create_texture(
+                    format=spy.Format.rgba8_unorm_srgb, width=columns, height=rows,
+                    usage=spy.TextureUsage.shader_resource, data=shown["pixels"], label="feedback picture")
+            if n:
+                imgui.same_line()
+            imgui.push_id(n)
+            imgui.begin_group()
+            rows, columns = shown["pixels"].shape[:2]
+            w = min(h * columns / rows, 108 * st.scale)
+            imgui.image(bridge.texture_ref(shown["texture"]), imgui.ImVec2(w, w * rows / columns))
+            if imgui.small_button("Remove"):
+                d["pictures"].remove(shown)
+                self._release(shown)
+            imgui.end_group()
+            imgui.pop_id()
 
     def _dialog_feedback(self, st, d: dict) -> bool:
         from imgui_bundle import imgui
@@ -669,13 +748,14 @@ class StudioPanels:
                 webbrowser.open(d["sent"]["issue"])
             imgui.spacing()
             return st._primary_button("Close")
-        st._dim("A problem, a crash or an idea. The title and the description are posted publicly on GitHub; "
-                "the rest goes only to the developer.")
+        st._dim("A problem, a crash or an idea. It is posted publicly on GitHub, with everything included "
+                "below, so others can help too. Only your email stays private.")
         st._dim("Title")
         imgui.set_next_item_width(-1)
         _, d["title"] = imgui.input_text("##title", d["title"])
         st._dim("What happened, or what you would like")
         _, d["text"] = imgui.input_text_multiline("##text", d["text"], imgui.ImVec2(-1, 160 * st.scale))
+        self._feedback_pictures(st, d)
         st._dim("Your email, to get an answer (optional, private)")
         imgui.set_next_item_width(-1)
         _, d["email"] = imgui.input_text("##email", d["email"])
@@ -687,17 +767,22 @@ class StudioPanels:
         _, d["machine"] = imgui.checkbox("Include this computer's description", d["machine"])
         if contents.get("machine"):
             self._tip("\n".join(f"{k}: {v}" for k, v in contents["machine"].items()))
-        st._dim("Logs hold folder and file names. Hover a box to see what it sends.")
+        st._dim("Logs hold folder and file names; your account's name is taken out. Hover a box to see what it sends.")
+        if contents.get("sender"):
+            st._dim(f"Reports from this computer carry the code {contents['sender']}, to keep them together. "
+                    "It tells nothing else about you.")
         if d["problem"]:
             self._text(st, d["problem"], 1.0, RED)
-        ready = bool(d["title"].strip() and d["text"].strip()) and not d["sending"]
+        ready = bool(d["title"].strip() and d["text"].strip()) and not d["sending"] and not d["adding"]
 
         def send():
             d["sending"], d["problem"] = True, ""
 
             def ask(client):
                 try:
+                    import base64
                     d["sent"] = client.call("POST", "/feedback", {
+                        "pictures": [base64.b64encode(p["data"]).decode() for p in d["pictures"]],
                         "title": d["title"], "description": d["text"], "email": d["email"],
                         "logs": d["logs"], "machine": d["machine"]}, timeout=180)
                 except Exception as error:  # noqa: BLE001

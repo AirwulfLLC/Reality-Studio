@@ -1,0 +1,12 @@
+# Pictures of public feedback, shown in their GitHub issues. Nothing else is served.
+Options -Indexes
+<IfModule mod_authz_core.c>
+Require all denied
+<FilesMatch "^picture[1-4]\.webp$">
+Require all granted
+</FilesMatch>
+</IfModule>
+<IfModule mod_headers.c>
+Header set X-Content-Type-Options nosniff
+Header set X-Robots-Tag noindex
+</IfModule>

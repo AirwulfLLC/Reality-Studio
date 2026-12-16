@@ -27,8 +27,11 @@ EXPLORER, PROJECT, CLASSIC = "explorer", "project", "classic"
 
 def _load_early() -> None:
     """Import what opening a project needs: many times slower once the window draws."""
+    import PIL.ImageGrab
     import PIL.JpegImagePlugin
     import PIL.PngImagePlugin
+    import PIL.TiffImagePlugin
+    import PIL.WebPImagePlugin
     import scipy.spatial
 
     import engine.data.ply
@@ -467,6 +470,16 @@ class StudioLink:
                 ("Project", "*.aertak"), ("Older project", "*.perfgs"), ("Gaussian model", "*.ply")]))
             if chosen:
                 self.open_path(str(chosen))
+        self.ask(ask)
+
+    def pick_picture(self, then) -> None:
+        """Ask for a picture, then call ``then(path)`` on this module's thread."""
+        def ask(_client):
+            from engine.frontend.project_hub import _dialog
+            chosen = self.hub.app._viewer.call_on_main_thread(lambda: _dialog("open", [
+                ("Pictures", "*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff")]))
+            if chosen:
+                then(Path(chosen))
         self.ask(ask)
 
     def export(self, item: dict, to: str) -> None:

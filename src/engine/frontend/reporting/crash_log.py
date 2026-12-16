@@ -19,6 +19,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from engine import computer
+
 LOG_DIR = Path("logs")
 PREFIX = "aertak_"
 KEEP_LOGS = 30
@@ -87,7 +89,7 @@ def end_session(folder: Path | None = None) -> None:
 
 
 def header() -> str:
-    return (f"=== Aertak Reality Studio session {time.strftime('%Y-%m-%d %H:%M:%S')} | pid {os.getpid()} | "
+    return (f"=== Aertak Reality Studio session {time.strftime('%Y-%m-%d %H:%M:%S')} | computer {computer.code()} | pid {os.getpid()} | "
             f"Python {platform.python_version()} | {platform.platform()} ===\n"
             f"    args: {' '.join(sys.argv[1:])}\n")
 

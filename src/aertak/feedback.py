@@ -1,11 +1,12 @@
-"""Feedback to the developer: a title and a description (posted as a public GitHub issue) and, if
-the user wants, a zip of the recent logs and this machine's description (sent privately)."""
+"""Feedback to the developer, posted as a public GitHub issue: a title, a description and, if the user
+wants, pictures, the recent logs and this machine's description. Only the email address stays private."""
 from __future__ import annotations
 
 import io
 import json
 import os
 import platform
+import re
 import secrets
 import shutil
 import sys
@@ -16,10 +17,37 @@ from functools import lru_cache
 from pathlib import Path
 
 from aertak import __version__, config, crash
+from engine import computer
 
 URL = os.environ.get("AERTAK_FEEDBACK_URL", "https://studio.aertak.com/api/feedback.php")
 LOG_BYTES = 2 * 1024 * 1024  # of each log, its end
 MAX_ZIP = 8 * 1024 * 1024  # what the site takes
+MAX_PICTURES, MAX_PICTURE = 4, 2 * 1024 * 1024  # how many, and the bytes of each
+LONGEST = 2560  # a picture's longer side, pixels
+
+
+def picture(data) -> bytes:
+    """Any picture (its file's bytes, or an open PIL image) as WebP, small enough to send and without its metadata (a photo's GPS position)."""
+    from PIL import Image, ImageOps, WebPImagePlugin  # noqa: F401 - named, or PIL loads every format it knows
+    try:
+        with Image.open(io.BytesIO(data)) if isinstance(data, bytes) else data as image:
+            if (isinstance(data, bytes) and image.format == "WEBP" and max(image.size) <= LONGEST and len(data) <= MAX_PICTURE
+                    and not {"exif", "xmp"} & image.info.keys()):
+                return data
+            image = ImageOps.exif_transpose(image)
+            clear = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
+            image = image.convert("RGBA" if clear else "RGB")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        raise ValueError("That is not a picture that can be read (JPEG, PNG, WebP, BMP or TIFF).") from None
+    image.info = {}
+    side, quality = LONGEST, 85
+    while True:
+        image.thumbnail((side, side))
+        out = io.BytesIO()
+        image.save(out, "WEBP", quality=quality)
+        if out.tell() <= MAX_PICTURE:
+            return out.getvalue()
+        side, quality = side * 3 // 4, 75
 
 
 def _cpu() -> str:
@@ -76,6 +104,13 @@ def logs() -> list[Path]:
             if p is not None and p.is_file()]
 
 
+def _anonymous(data: bytes) -> bytes:
+    """The log without the account's name in its paths, and without share links or keys: it is made public."""
+    data = re.sub(rb"(?i)([\\/]+(?:users|home)[\\/]+)[^\\/:*?\"'<>|\r\n]+", rb"\1user", data)
+    data = re.sub(rb"(/s/)[\w-]{8,}", rb"\1...", data)
+    return re.sub(rb"(?i)((?:token|password|api[_-]?key|bearer)[\"']?\s*[=: ]\s*[\"']?)[\w.~+/-]{8,}", rb"\1...", data)
+
+
 def _tail(path: Path, size: int) -> bytes:
     with open(path, "rb") as f:
         f.seek(0, os.SEEK_END)
@@ -84,7 +119,7 @@ def _tail(path: Path, size: int) -> bytes:
     if path.name == "service.log":  # written to by every start: keep the last one
         start = data.rfind(b"[service] started")
         data = data[start:] if start >= 0 else data
-    return data
+    return _anonymous(data)
 
 
 def report(with_logs: bool, with_machine: bool) -> bytes:
@@ -108,18 +143,22 @@ def report(with_logs: bool, with_machine: bool) -> bytes:
 
 
 def send(title: str, description: str, email: str = "", with_logs: bool = True,
-         with_machine: bool = True, timeout: float = 60.0) -> dict:
+         with_machine: bool = True, pictures: list[bytes] | None = None, timeout: float = 120.0) -> dict:
     """Send it; ``{"id", "issue"}`` (issue: its GitHub address, or None). Raises ValueError with a
     plain reason when the site refuses it, OSError when it cannot be reached."""
+    pictures = [picture(p) for p in pictures or []][:MAX_PICTURES]
     fields = {"title": title.strip(), "description": description.strip(), "email": email.strip(),
-              "version": __version__, "machine": json.dumps(machine(), indent=2) if with_machine else ""}
+              "version": __version__, "machine": json.dumps(machine(), indent=2) if with_machine else "",
+              "sender": computer.code(), "public": "1"}  # the user was told: pictures, logs and machine go on the issue
     boundary = "aertak-" + secrets.token_hex(12)
     body = b"".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
                     for k, v in fields.items())
-    zipped = report(with_logs, with_machine)
-    if zipped:
-        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="report"; filename="report.zip"\r\n'
-                 "Content-Type: application/zip\r\n\r\n").encode() + zipped + b"\r\n"
+    files = [(f"picture{n}", f"picture{n}.webp", "image/webp", p) for n, p in enumerate(pictures, 1)]
+    if zipped := report(with_logs, with_machine):
+        files.append(("report", "report.zip", "application/zip", zipped))
+    for name, filename, kind, data in files:
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
+                 f"Content-Type: {kind}\r\n\r\n").encode() + data + b"\r\n"
     body += f"--{boundary}--\r\n".encode()
     ask = urllib.request.Request(URL, data=body, method="POST", headers={
         "Content-Type": f"multipart/form-data; boundary={boundary}", "Accept": "application/json",
@@ -136,6 +175,7 @@ def send(title: str, description: str, email: str = "", with_logs: bool = True,
             reason = ""
         raise ValueError({"invalid": "A title and a description are needed (and a valid email, if any).",
                           "rate": "Too many reports from here in the last hour: try again later.",
-                          "report": "The logs were refused (too large?): send it without them."}
+                          "report": "The logs were refused (too large?): send it without them.",
+                          "picture": "A picture was refused: send it without the pictures."}
                          .get(reason, f"The feedback site answered {error.code}.")) from None
     return {"id": found.get("id", ""), "issue": found.get("issue")}

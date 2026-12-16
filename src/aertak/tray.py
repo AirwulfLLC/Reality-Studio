@@ -12,6 +12,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from aertak import APP_NAME, config
+from engine import computer
 
 ROOT = Path(__file__).resolve().parents[2]
 WM_DESTROY, WM_CLOSE, WM_TIMER, WM_LBUTTONUP, WM_RBUTTONUP, WM_ICON = 0x2, 0x10, 0x113, 0x202, 0x205, 0x8001
@@ -169,6 +170,8 @@ class Tray:
 
     def _start(self, module: str, *words: str) -> None:
         with open(config.HOME / f"{module.rsplit('.', 1)[-1]}.log", "wb") as log:
+            log.write(f"[{module}] computer {computer.code()}\n".encode())
+            log.flush()
             subprocess.Popen([sys.executable, "-u", "-m", module, *words], cwd=str(config.work_dir()), stdin=subprocess.DEVNULL,
                              stdout=log, stderr=log, creationflags=0x08000000)
 

@@ -5,6 +5,7 @@ allowed) and the local network (a login or an access key, and nothing outside th
 from __future__ import annotations
 
 import hmac
+import base64
 import io
 import mimetypes
 import os
@@ -21,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from aertak import APP_NAME, __version__, basemap, config, feedback, presets
 from aertak.projects import MODEL, safe_name
+from engine import computer
 from engine.survey.photos import PHOTO_SUFFIXES
 from aertak.tools import all_tools
 from aertak.users import ADMIN, PERMISSIONS
@@ -149,8 +151,10 @@ class Feedback(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1, max_length=20000)
     email: str = Field("", max_length=200, description="Where an answer may go; private")
-    logs: bool = Field(True, description="Send the recent logs (privately)")
-    machine: bool = Field(True, description="Send what this computer is (privately)")
+    logs: bool = Field(True, description="Attach the recent logs (public)")
+    machine: bool = Field(True, description="Attach what this computer is (public)")
+    pictures: list[str] = Field([], max_length=feedback.MAX_PICTURES,
+                                description="Pictures in base64, any format; sent as WebP (public)")
 
 
 class Settings(BaseModel):
@@ -553,15 +557,16 @@ def make_app(service, local: bool) -> FastAPI:
 
     @api.get("/feedback")
     def feedback_contents():
-        """What a feedback report would send along: this machine's description and the logs' names."""
-        return {"machine": feedback.machine(), "logs": [p.name for p in feedback.logs()]}
+        """What a feedback report would send along: this machine's code and description, and the logs' names."""
+        return {"sender": computer.code(), "machine": feedback.machine(), "logs": [p.name for p in feedback.logs()]}
 
     @api.post("/feedback")
     def send_feedback(new: Feedback):
-        """Send feedback to the developer: title and description become a public GitHub issue; the
-        email, the latest session's logs and the machine description go privately."""
+        """Send feedback to the developer, as a public GitHub issue with the pictures, the latest
+        session's logs and the machine description. The email stays private."""
         try:
-            return feedback.send(new.title, new.description, new.email, new.logs, new.machine)
+            return feedback.send(new.title, new.description, new.email, new.logs, new.machine,
+                                 [base64.b64decode(p) for p in new.pictures])
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         except OSError as error:

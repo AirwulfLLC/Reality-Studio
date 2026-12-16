@@ -17,6 +17,8 @@ button.feedback { background: #7cc4ff; color: #0b1a2b; }
 button.feedback:hover { background: #9ad2ff; }
 textarea { min-height: 140px; resize: vertical; }
 dialog input:not([type=checkbox]), dialog textarea { width: 100%; }
+.attached { margin: 10px 0 0; display: grid; gap: 6px; justify-items: start; }
+.attached img { height: 84px; max-width: 150px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; }
 details.sent pre { max-height: 180px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 main { max-width: 1280px; margin: 0 auto; padding: 28px; }
 h1 { font-size: 26px; margin: 0 0 4px; }

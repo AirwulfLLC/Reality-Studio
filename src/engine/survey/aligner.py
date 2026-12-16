@@ -14,6 +14,7 @@ from typing import Callable
 
 import numpy as np
 
+from engine import computer
 from engine.sfm.gpu import Gpu
 from engine.survey import colmap_io as io
 from engine.survey.photos import Photo
@@ -129,6 +130,8 @@ class Aligner:
 
     def _run(self, align, job: dict, gpu: Gpu) -> list[dict]:
         with (self.work / "adjust.log").open("a", encoding="utf-8") as f:
+            f.write(f"computer {computer.code()}\n")
+
             def say(line: str) -> None:
                 f.write(line + "\n")
                 f.flush()
