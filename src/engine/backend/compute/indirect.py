@@ -28,8 +28,13 @@ void indirect_probe(uint3 dtid: SV_DispatchThreadID, RWStructuredBuffer<uint> ou
 _support: dict[int, bool] = {}
 
 
-def indirect_supported(device: spy.Device) -> bool:
-    """Whether indirect compute dispatches actually execute on ``device`` (probed once)."""
+def indirect_supported(runtime) -> bool:
+    """Whether indirect compute dispatches actually execute (probed once per device).
+
+    ``runtime`` is the owning ``GpuRuntime``: submissions and waits go through it so
+    the queue lock ordering holds here like everywhere else.
+    """
+    device = runtime.device
     key = id(device)
     if key in _support:
         return _support[key]
@@ -54,16 +59,15 @@ def indirect_supported(device: spy.Device) -> bool:
         out = device.create_buffer(size=64 * 4, usage=usage,
                                    memory_type=spy.MemoryType.device_local)
         out.copy_from_numpy(np.zeros(64, dtype=np.uint32))
-        device.wait_for_idle()
-        encoder = device.create_command_encoder()
-        pass_enc = encoder.begin_compute_pass()
+        runtime.wait_for_idle()
+        batch = runtime.command_batch("indirect_probe")
+        pass_enc = batch.encoder.begin_compute_pass()
         shader_obj = pass_enc.bind_pipeline(pipeline)
         cursor = spy.ShaderCursor(shader_obj).find_entry_point(0)
         cursor.write({"output": out})
         pass_enc.dispatch_compute_indirect(spy.BufferOffsetPair(args, 0))
         pass_enc.end()
-        device.submit_command_buffer(encoder.finish())
-        device.wait_for_idle()
+        runtime.wait_for_submit(runtime.submit(batch))
         ok = bool(out.to_numpy().view(np.uint32)[0] == 0xA11CE)
     except Exception:  # noqa: BLE001 - a broken driver answers "no" as well
         ok = False

@@ -53,7 +53,7 @@ class CommandBatch:
 
         No barrier before the fetch: sgl's resource tracking covers the ``args_buf`` write.
         """
-        if self._runtime is not None and not indirect_supported(self._runtime.device):
+        if self._runtime is not None and not indirect_supported(self._runtime):
             self._dispatch_indirect_readback(kernel, marker, args_buf, offset, kwargs)
             return
         self._encoder.insert_debug_marker(marker, spy.math.float3(*marker_color(marker)))
@@ -75,10 +75,8 @@ class CommandBatch:
         fresh encoder. Correct at the price of a queue sync per indirect dispatch;
         the native path returns on its own once the probe starts passing.
         """
-        cmd = self._encoder.finish()
-        with self._runtime.gpu_lock:
-            submit_id = self._runtime.device.submit_command_buffer(cmd)
-        self._runtime.device.wait_for_submit(submit_id)
+        handle = self._runtime.flush_encoder(self._encoder)
+        self._runtime.wait_for_submit(handle)
         groups_x, groups_y, groups_z = read_dispatch_args(args_buf, offset)
         self._encoder = self._runtime.device.create_command_encoder()
         if groups_x == 0 or groups_y == 0 or groups_z == 0:
@@ -130,6 +128,13 @@ class GpuRuntime:
             submit_id = self.device.submit_command_buffer(cmd)
         if after_submit is not None:
             after_submit()
+        return SubmitHandle(submit_id)
+
+    def flush_encoder(self, encoder: spy.CommandEncoder) -> SubmitHandle:
+        """Finish and submit ``encoder`` under the queue lock (mid-batch indirect fallback)."""
+        cmd = encoder.finish()
+        with self.gpu_lock:
+            submit_id = self.device.submit_command_buffer(cmd)
         return SubmitHandle(submit_id)
 
     def wait_for_submit(self, handle: SubmitHandle | int) -> None:
