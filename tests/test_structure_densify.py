@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from _pipeline_testkit import TestPipeline
+from engine.backend.compute.fixed_point import fixed_point_format
 from engine.config.config import DensifyConfig, StructureConfig
 from engine.data.dataset import simple_camera
 
@@ -76,9 +77,10 @@ def _set_eta(p: TestPipeline, idx: int, *, n_total: int,
     # convention-scaled floor grad_threshold*W*H*3 (~0.12 at 64x64). Set vis=1
     # and a mag comfortably above it (or at zero, below).
     vis = 1
-    mag = int(1.0 * 65536.0) if grad_high else 0  # avg_grad = 1.0 (>> ~0.12 floor), or 0
+    fmt = fixed_point_format(p.slang_session)
+    mag = int(1.0 * fmt.scale) if grad_high else 0  # avg_grad = 1.0 (>> ~0.12 floor), or 0
     w(b.densification.visibility_count, vis)
-    a = np.zeros(N, dtype=np.int64)
+    a = np.zeros(N, dtype=fmt.dtype)
     a[idx] = mag
     b.densification.grad_mean_2d_mag.copy_from_numpy(a)
 
@@ -299,7 +301,8 @@ def test_candidate_compaction_partial_wave_and_reuse(gpu_device) -> None:
     for axis in ("max_x", "max_y", "max_z"):
         b.eta.components[axis].copy_from_numpy(total * 65536)
     b.densification.visibility_count.copy_from_numpy((total > 0).astype(np.uint32))
-    b.densification.grad_mean_2d_mag.copy_from_numpy((total > 0).astype(np.int64) * 65536)
+    fmt = fixed_point_format(p.slang_session)
+    b.densification.grad_mean_2d_mag.copy_from_numpy((total > 0).astype(fmt.dtype) * int(fmt.scale))
     p.structure_densifier.densify(StructureConfig(dense_scale=0.2))
     assert _count(p) == 514
     assert int(b.structure.children_sum.to_numpy()[0]) == n
@@ -345,8 +348,13 @@ def test_full_controller_tick_includes_mip_timing_and_queue(gpu_device) -> None:
     assert queue.depth == 3  # densification, Morton, and the expensive Mip submit.
     filters = p.buffers.primitive.filter_3d.to_numpy()
     assert np.all(filters[:512] > 0) and np.all(filters[512:] == 0)
-    markers = timing.samples[0]["markers_ms"]
-    assert {"densify_structure", "densify_tracking", "morton_sort", "mip_filter"} <= markers.keys()
+    if timing.samples:
+        markers = timing.samples[0]["markers_ms"]
+        assert {"densify_structure", "densify_tracking", "morton_sort", "mip_filter"} <= markers.keys()
+    else:
+        # slang-rhi implements no timestamp query pools on Metal; the recorder then
+        # degrades gracefully (prints once, records nothing) and timing stays off.
+        assert p.device.info.api_name == "Metal"
     assert p.commands.timer is None
 
 
@@ -481,7 +489,8 @@ def test_scoring_kernel_flags_large_gaussian(gpu_device) -> None:
         # grad so the test isolates the eta/frequency behaviour.
         N = p.max_splats
         p.buffers.densification.visibility_count.copy_from_numpy(np.ones(N, dtype=np.uint32))
-        mag = np.full(N, int(1.0 * 65536.0), dtype=np.int64)
+        fmt = fixed_point_format(p.slang_session)
+        mag = np.full(N, int(1.0 * fmt.scale), dtype=fmt.dtype)
         p.buffers.densification.grad_mean_2d_mag.copy_from_numpy(mag)
 
     # Large gaussian -> big projected extent -> eta > 1 -> should split.
@@ -589,8 +598,9 @@ def test_eta_carried_through_filler_densify(gpu_device) -> None:
     # grad (-> KEEP). vis=1 for all live slots.
     vis = np.zeros(N, dtype=np.uint32); vis[:4] = 1
     p.buffers.densification.visibility_count.copy_from_numpy(vis)
-    mag = np.zeros(N, dtype=np.int64)
-    mag[1] = mag[2] = int(5.0 * 65536.0)   # avg_grad = 5.0 >> ~2.46 floor
+    fmt = fixed_point_format(p.slang_session)
+    mag = np.zeros(N, dtype=fmt.dtype)
+    mag[1] = mag[2] = int(5.0 * fmt.scale)   # avg_grad = 5.0 >> ~2.46 floor
     mag[0] = mag[3] = 0                     # KEEP / (PRUNE decided by opacity)
     p.buffers.densification.grad_mean_2d_mag.copy_from_numpy(mag)
 
@@ -729,12 +739,12 @@ def test_eta_max_scale_is_independent_of_int32_fixed_point(gpu_device) -> None:
     kernels = KernelLibrary(p.device, session)
     score_k = kernels.kernel("densify/score_structure_aware.slang", "scoreStructureAware")
     decide_k = kernels.kernel("densify/decide_actions_structure.slang", "decideActionsStructure")
-    zeros_i32 = spy.NDBuffer(
+    zeros_i32 = spy.Tensor.empty(
         device=p.device, dtype="int", shape=(p.max_splats,),
         usage=spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access,
     )
     zeros_i32.copy_from_numpy(np.zeros(p.max_splats, dtype=np.int32))
-    grad_i32 = spy.NDBuffer(
+    grad_i32 = spy.Tensor.empty(
         device=p.device, dtype="int", shape=(p.max_splats,),
         usage=spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access,
     )

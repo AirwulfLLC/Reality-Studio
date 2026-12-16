@@ -42,12 +42,12 @@ def _radix_sort(device, kernels, keys_lo: np.ndarray, keys_hi: np.ndarray,
     cap = max(PART_SIZE, ((n + PART_SIZE - 1) // PART_SIZE) * PART_SIZE)
     max_blocks = cap // PART_SIZE
 
-    kA_lo = spy.NDBuffer(device=device, dtype="uint", shape=(cap,))
-    kA_hi = spy.NDBuffer(device=device, dtype="uint", shape=(cap,))
-    vA    = spy.NDBuffer(device=device, dtype="uint", shape=(cap,))
-    kB_lo = spy.NDBuffer(device=device, dtype="uint", shape=(cap,))
-    kB_hi = spy.NDBuffer(device=device, dtype="uint", shape=(cap,))
-    vB    = spy.NDBuffer(device=device, dtype="uint", shape=(cap,))
+    kA_lo = spy.Tensor.empty(device=device, dtype="uint", shape=(cap,))
+    kA_hi = spy.Tensor.empty(device=device, dtype="uint", shape=(cap,))
+    vA    = spy.Tensor.empty(device=device, dtype="uint", shape=(cap,))
+    kB_lo = spy.Tensor.empty(device=device, dtype="uint", shape=(cap,))
+    kB_hi = spy.Tensor.empty(device=device, dtype="uint", shape=(cap,))
+    vB    = spy.Tensor.empty(device=device, dtype="uint", shape=(cap,))
 
     # Pad up to cap with SENTINEL (0xFFFFFFFF) so partial-partition loads
     # match what the shader would read out of a fully-allocated buffer.
@@ -59,10 +59,10 @@ def _radix_sort(device, kernels, keys_lo: np.ndarray, keys_hi: np.ndarray,
     kA_hi.copy_from_numpy(_pad(keys_hi))
     vA.copy_from_numpy(_pad(values))
 
-    pass_hist   = spy.NDBuffer(device=device, dtype="uint", shape=(RADIX * max_blocks,))
-    global_hist = spy.NDBuffer(device=device, dtype="uint", shape=(GLOBAL_HIST_SIZE,))
+    pass_hist   = spy.Tensor.empty(device=device, dtype="uint", shape=(RADIX * max_blocks,))
+    global_hist = spy.Tensor.empty(device=device, dtype="uint", shape=(GLOBAL_HIST_SIZE,))
 
-    n_buf = spy.NDBuffer(device=device, dtype="uint", shape=(1,))
+    n_buf = spy.Tensor.empty(device=device, dtype="uint", shape=(1,))
     n_buf.copy_from_numpy(np.array([n], dtype=np.uint32))
 
     # Clear global_hist once at the start of the whole sort.

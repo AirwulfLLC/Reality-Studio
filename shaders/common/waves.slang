@@ -15,4 +15,25 @@ void initWaveLanes() {}
 uint waveLanes() { return WaveGetLaneCount(); }
 #endif
 
+
+// slang's Metal target does not implement WavePrefixCountBits; this ballot-based form
+// compiles everywhere a wave is at most 128 lanes (all shipping GPUs run 32 or 64).
+uint wavePrefixCountBits(bool pred)
+{
+    uint lane = WaveGetLaneIndex();
+    uint4 ballot = WaveActiveBallot(pred);
+    uint count = 0u;
+    for (uint word = 0u; word < 4u; ++word)
+    {
+        uint word_start = word * 32u;
+        if (lane < word_start) break;
+        uint bits = ballot[word];
+        uint in_word = lane - word_start;
+        if (in_word < 32u)
+            bits &= (1u << in_word) - 1u;
+        count += countbits(bits);
+    }
+    return count;
+}
+
 #endif // TRAINER_WAVES_SLANG

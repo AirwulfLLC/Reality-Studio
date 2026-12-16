@@ -42,7 +42,7 @@ class AdamOptimizer(ComputePass):
     def __init__(self, commands: CommandRecorder, kernels: KernelLibrary, *,
                  primitive: PrimitiveStorage, adam: AdamResources,
                  gradients: GradientResources, sh: SphericalHarmonicsResources | None,
-                 cluster_visible: spy.NDBuffer, capacity: int,
+                 cluster_visible: spy.Tensor, capacity: int,
                  width: int, height: int) -> None:
         super().__init__(commands, kernels)
         self._primitive = primitive

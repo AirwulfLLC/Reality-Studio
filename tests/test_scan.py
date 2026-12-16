@@ -37,11 +37,11 @@ def _scan(device: spy.Device, kernels: dict, data: np.ndarray) -> tuple[np.ndarr
     num_blocks = (n + SCAN_BLOCK_SIZE - 1) // SCAN_BLOCK_SIZE
     assert num_blocks <= SCAN_BLOCK_SIZE, "test exceeds two-level scan capacity"
 
-    in_buf = spy.NDBuffer(device=device, dtype="uint", shape=(n,))
+    in_buf = spy.Tensor.empty(device=device, dtype="uint", shape=(n,))
     in_buf.copy_from_numpy(data.astype(np.uint32))
-    out_buf = spy.NDBuffer(device=device, dtype="uint", shape=(n,))
-    block_sums = spy.NDBuffer(device=device, dtype="uint", shape=(max(num_blocks, 1),))
-    total_out = spy.NDBuffer(device=device, dtype="uint", shape=(1,))
+    out_buf = spy.Tensor.empty(device=device, dtype="uint", shape=(n,))
+    block_sums = spy.Tensor.empty(device=device, dtype="uint", shape=(max(num_blocks, 1),))
+    total_out = spy.Tensor.empty(device=device, dtype="uint", shape=(1,))
 
     kernels["scanBlock"].dispatch(
         thread_count=[num_blocks * SCAN_BLOCK_SIZE, 1, 1],

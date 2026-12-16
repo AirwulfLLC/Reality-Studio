@@ -2,6 +2,7 @@
 
 #include "../common/types.slang"
 #include "../common/math.slang"
+#include "../common/waves.slang"
 #include "blend_weight.slang"
 
 static const uint ACTION_KEEP  = 0;
@@ -112,7 +113,7 @@ void decideActionsStructure(
     // One reservation per wave; only these parents need split workgroups.
     bool selected = out_action == ACTION_SPLIT || out_action == ACTION_CLONE;
     uint wave_count = WaveActiveCountBits(selected);
-    uint offset = WavePrefixCountBits(selected);
+    uint offset = wavePrefixCountBits(selected);
     uint base = 0u;
     uint requested = out_action == ACTION_SPLIT ? nkx * nky * nkz - 1u
                    : (out_action == ACTION_CLONE ? 1u : 0u);

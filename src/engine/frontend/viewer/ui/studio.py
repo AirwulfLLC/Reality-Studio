@@ -265,6 +265,7 @@ class StudioUI:
         self.expand_all = False
 
         self._renderer = spy.ui.Context(device)
+        self._renderer_size: tuple[int, int] | None = None
         self._ctx = imgui.create_context()
         imgui.set_current_context(self._ctx)
         self._plot_ctx = implot.create_context()
@@ -509,6 +510,13 @@ class StudioUI:
         self._activate()
         imgui.render()
         draw_data = imgui.get_draw_data()
+        size = (target.width, target.height)
+        if size != self._renderer_size:
+            # SlangPy 0.43 sizes the viewport from its own ImGui context, which is 0 x 0 until it has had
+            # a frame: without this empty one the window stays black (shader-slang/slangpy#1333).
+            self._renderer.begin_frame(*size)
+            self._renderer.end_frame(target, encoder)
+            self._renderer_size = size
         bridge.sync_draw_data_textures(self._device, self._renderer, draw_data)
         bridge.render_imgui_draw_data(self._renderer, draw_data, target, encoder)
         from engine.frontend.viewer.ui import textures as ui_textures

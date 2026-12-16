@@ -139,7 +139,7 @@ def _pipeline_model(pipe) -> dict:
         n = len(g)
         rest = pipe.primitives.read_features_rest(n) if pipe.buffers.sh_enabled else None
         config = pipe.rasterizer.config
-        f3d = (pipe.buffers.primitive.filter_3d.to_numpy().view(np.float32)[:n].copy()
+        f3d = (pipe.buffers.primitive.filter_3d.storage.to_numpy().view(np.float32)[:n].copy()
                if config.mip_enabled else None)
     data = gaussians_to_snapshot(g, rest)
     data["filter_3d"] = f3d

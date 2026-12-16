@@ -81,7 +81,7 @@ class StructureTensor(ComputePass):
         self._cascade = (self._texture("smooth0"), self._texture("smooth1"))
         self._accum = self._texture("accum")        # (weighted tensor.xyz, weight.w)
         self.output = self._texture("out")
-        self._max_trace = spy.NDBuffer(
+        self._max_trace = spy.Tensor.empty(
             device=device, dtype="uint", shape=(1,),
             usage=spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access)
 

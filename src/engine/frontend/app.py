@@ -450,7 +450,7 @@ class TrainingApplication:
         """Print and return the run's sort-pair demand, owned GPU bytes and VRAM use."""
         pipeline = self._pipeline
         peak_pairs, overflows = (
-            int(v) for v in pipeline.buffers.sort.stats.to_numpy().view(np.uint32))
+            int(v) for v in pipeline.buffers.sort.stats.storage.to_numpy().view(np.uint32))
         owned = sum(allocated_bytes(pipeline.buffers).values())
         summary = {"max_splats": pipeline.max_splats,
                    "max_sort_pairs": pipeline.max_sort_pairs,
@@ -834,7 +834,7 @@ class TrainingApplication:
 
         self._training_runtime.viewer.checkpoint()
         active_s = max(0.0, result.wall_time_seconds - result.observation_seconds)
-        _, overflows = self._pipeline.buffers.sort.stats.to_numpy().view(np.uint32)
+        _, overflows = self._pipeline.buffers.sort.stats.storage.to_numpy().view(np.uint32)
         self._memory_summary["heldout_sort_overflows"] = int(overflows) - self._memory_summary["sort_overflows"]
 
         if self.args.final_test_psnr:

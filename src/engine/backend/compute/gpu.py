@@ -13,6 +13,8 @@ from typing import Callable
 
 import slangpy as spy
 
+from engine.backend.compute.indirect import indirect_supported, read_dispatch_args
+
 
 @lru_cache(maxsize=None)
 def marker_color(name: str) -> tuple[float, float, float]:
@@ -31,9 +33,11 @@ class SubmitHandle:
 class CommandBatch:
     """One command buffer's worth of recorded GPU work (wraps a ``spy.CommandEncoder``)."""
 
-    def __init__(self, encoder: spy.CommandEncoder, label: str = "") -> None:
+    def __init__(self, encoder: spy.CommandEncoder, label: str = "",
+                 runtime: "GpuRuntime | None" = None) -> None:
         self._encoder = encoder
         self._label = label
+        self._runtime = runtime
 
     @property
     def encoder(self) -> spy.CommandEncoder:
@@ -43,12 +47,15 @@ class CommandBatch:
         self._encoder.insert_debug_marker(marker, spy.math.float3(*marker_color(marker)))
         kernel.dispatch(command_encoder=self._encoder, **kwargs)
 
-    def dispatch_indirect(self, kernel, marker: str, args_buf: spy.NDBuffer,
+    def dispatch_indirect(self, kernel, marker: str, args_buf: spy.Tensor,
                           offset: int = 0, **kwargs) -> None:
         """Record an indirect dispatch; groups_x/y/z are uint32s at ``offset`` in ``args_buf``.
 
         No barrier before the fetch: sgl's resource tracking covers the ``args_buf`` write.
         """
+        if self._runtime is not None and not indirect_supported(self._runtime):
+            self._dispatch_indirect_readback(kernel, marker, args_buf, offset, kwargs)
+            return
         self._encoder.insert_debug_marker(marker, spy.math.float3(*marker_color(marker)))
         pass_enc = self._encoder.begin_compute_pass()
         try:
@@ -56,6 +63,31 @@ class CommandBatch:
             cursor = spy.ShaderCursor(shader_obj).find_entry_point(0)
             cursor.write(kwargs)
             pass_enc.dispatch_compute_indirect(spy.BufferOffsetPair(args_buf.storage, offset))
+        finally:
+            pass_enc.end()
+
+    def _dispatch_indirect_readback(self, kernel, marker: str, args_buf: spy.Tensor,
+                                    offset: int, kwargs) -> None:
+        """Indirect dispatch on backends where slang-rhi does not implement it (Metal).
+
+        Flushes and waits on everything recorded so far (it produces the arguments),
+        reads the group counts back and records an equivalent direct dispatch into a
+        fresh encoder. Correct at the price of a queue sync per indirect dispatch;
+        the native path returns on its own once the probe starts passing.
+        """
+        handle = self._runtime.flush_encoder(self._encoder)
+        self._runtime.wait_for_submit(handle)
+        groups_x, groups_y, groups_z = read_dispatch_args(args_buf, offset)
+        self._encoder = self._runtime.device.create_command_encoder()
+        if groups_x == 0 or groups_y == 0 or groups_z == 0:
+            return  # zero groups: no work either way
+        self._encoder.insert_debug_marker(marker, spy.math.float3(*marker_color(marker)))
+        pass_enc = self._encoder.begin_compute_pass()
+        try:
+            shader_obj = pass_enc.bind_pipeline(kernel.pipeline)
+            cursor = spy.ShaderCursor(shader_obj).find_entry_point(0)
+            cursor.write(kwargs)
+            pass_enc.dispatch_compute(spy.math.uint3(groups_x, groups_y, groups_z))
         finally:
             pass_enc.end()
 
@@ -84,7 +116,7 @@ class GpuRuntime:
         self.gpu_lock = gpu_lock if gpu_lock is not None else contextlib.nullcontext()
 
     def command_batch(self, label: str) -> CommandBatch:
-        return CommandBatch(self.device.create_command_encoder(), label)
+        return CommandBatch(self.device.create_command_encoder(), label, runtime=self)
 
     def submit(self, batch: CommandBatch,
                after_submit: Callable[[], None] | None = None) -> SubmitHandle:
@@ -96,6 +128,13 @@ class GpuRuntime:
             submit_id = self.device.submit_command_buffer(cmd)
         if after_submit is not None:
             after_submit()
+        return SubmitHandle(submit_id)
+
+    def flush_encoder(self, encoder: spy.CommandEncoder) -> SubmitHandle:
+        """Finish and submit ``encoder`` under the queue lock (mid-batch indirect fallback)."""
+        cmd = encoder.finish()
+        with self.gpu_lock:
+            submit_id = self.device.submit_command_buffer(cmd)
         return SubmitHandle(submit_id)
 
     def wait_for_submit(self, handle: SubmitHandle | int) -> None:
@@ -159,7 +198,7 @@ class CommandRecorder:
         transient.dispatch(kernel, marker, **kwargs)
         self.last_submit_id = self.runtime.submit(transient).submit_id
 
-    def dispatch_indirect(self, kernel, marker: str, args_buf: spy.NDBuffer,
+    def dispatch_indirect(self, kernel, marker: str, args_buf: spy.Tensor,
                           offset: int = 0, **kwargs) -> None:
         if self.batch is not None:
             self.batch.dispatch_indirect(kernel, marker, args_buf, offset, **kwargs)

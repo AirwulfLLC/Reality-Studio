@@ -22,7 +22,7 @@ def test_structure_allocation_is_optional_and_zeroed(gpu_device, monkeypatch):
         result = allocate(*args, **kwargs)
         if result.eta is not None:
             for buffer in [result.eta.n_total, *result.eta.components.values()]:
-                buffer.copy_from_numpy(np.full(7, 0xFFFFFFFF, np.uint32))
+                buffer.storage.copy_from_numpy(np.full(7, 0xFFFFFFFF, np.uint32))
         return result
 
     # The estimator executes the same recipe with fake resources; only dirty

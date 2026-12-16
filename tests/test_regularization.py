@@ -18,6 +18,7 @@ from __future__ import annotations
 import numpy as np
 
 from _pipeline_testkit import TestPipeline
+from engine.backend.compute.fixed_point import fixed_point_format
 from engine.config.config import LossConfig, RegularizationConfig
 
 
@@ -60,8 +61,10 @@ def test_opacity_reg_gradient(gpu_device):
     prob = scene["opacities"].astype(np.float64)
     expected = W_OPACITY * prob * (1.0 - prob) / n
 
-    # Fixed-point (2^16) + float; generous abs floor for the tiny magnitudes.
-    np.testing.assert_allclose(grad_opacity[:n], expected, rtol=1e-2, atol=1e-5)
+    # Fixed-point quantization floor: on int32 backends the quantum is 1/4096, so
+    # magnitudes near it can land a full step away; the sign check below is semantic.
+    quantum = 1.0 / fixed_point_format(p.slang_session).scale
+    np.testing.assert_allclose(grad_opacity[:n], expected, rtol=1e-2, atol=max(1e-5, 1.1 * quantum))
 
     # Sign sanity: reg gradient is POSITIVE (pushes logit down -> opacity -> 0).
     assert np.all(grad_opacity[:n] > 0.0), "opacity reg gradient must be positive"
@@ -108,4 +111,5 @@ def test_anisotropy_reg_pulls_needles_round(gpu_device):
     d = W / n
     got = np.stack([g["log_scale_x"][:n], g["log_scale_y"][:n], g["log_scale_z"][:n]], axis=1)
     expected = np.array([[0, 0, 0], [d, -d, 0], [-d, 0, d]], dtype=np.float64)
-    np.testing.assert_allclose(got, expected, atol=1e-4)
+    quantum = 1.0 / fixed_point_format(p.slang_session).scale
+    np.testing.assert_allclose(got, expected, atol=max(1e-4, 1.1 * quantum))

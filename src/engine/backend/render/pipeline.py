@@ -403,8 +403,8 @@ class TrainingPipeline:
     def read_bin_debug(self) -> tuple[np.ndarray, np.ndarray, int, int]:
         b, r = self.buffers, self.buffers.raster
         with self.gpu_lock:
-            starts = r.tile_start.to_numpy().view(np.uint32)
-            ends = r.tile_end.to_numpy().view(np.uint32)
+            starts = r.tile_start.storage.to_numpy().view(np.uint32)
+            ends = r.tile_end.storage.to_numpy().view(np.uint32)
             overlap = r.gaussian_count_per_pixel.to_numpy().view(np.uint32)
         n = b.num_tiles
         tile_counts = np.clip(ends[:n].astype(np.int64) - starts[:n].astype(np.int64),

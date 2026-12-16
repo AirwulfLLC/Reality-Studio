@@ -33,8 +33,8 @@ class PrefixScan(ComputePass):
         super().__init__(commands, kernels)
         self.resources = resources
 
-    def scan(self, n: int, in_buf: spy.NDBuffer, out_buf: spy.NDBuffer | None = None,
-             total_buf: spy.NDBuffer | None = None) -> None:
+    def scan(self, n: int, in_buf: spy.Tensor, out_buf: spy.Tensor | None = None,
+             total_buf: spy.Tensor | None = None) -> None:
         """Scan ``in_buf`` into ``out_buf`` (default: the work buffer) and write the total."""
         if out_buf is None:
             out_buf = self.resources.work
@@ -93,8 +93,8 @@ class RadixSort(ComputePass):
         super().__init__(commands, kernels)
         self.resources = resources
 
-    def sort(self, count: spy.NDBuffer, key_bits: int = 64
-             ) -> tuple[spy.NDBuffer, spy.NDBuffer, spy.NDBuffer]:
+    def sort(self, count: spy.Tensor, key_bits: int = 64
+             ) -> tuple[spy.Tensor, spy.Tensor, spy.Tensor]:
         """Sort the staged pairs on their low ``key_bits``; return the sorted buffers.
 
         ``count[0]`` holds the pair count and is clamped in place to capacity. Keys of at

@@ -59,8 +59,7 @@ def test_allocator_shrinks_scratch_not_persistent_moments(monkeypatch, degree) -
                 stride = dtype.buffer_layout.reflection.stride
             size = int(np.prod(shape)) * stride
             allocations[label] = size
-            return SimpleNamespace(storage=SimpleNamespace(size=size),
-                                   copy_from_numpy=lambda _values: None)
+            return SimpleNamespace(storage=SimpleNamespace(size=size, copy_from_numpy=lambda _values: None))
 
         def uint_buffer(self, label, *shape):
             return self.typed_buffer(label, "uint", *shape)

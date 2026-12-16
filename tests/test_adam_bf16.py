@@ -11,6 +11,7 @@ from _gpu_testkit import BACKENDS, get_slang_session, require_or_skip_backend
 from _pipeline_testkit import TestPipeline
 
 from engine.backend.memory.buffers import GRAD_SCALAR_COMPONENTS
+from engine.backend.compute.fixed_point import fixed_point_format
 from engine.backend.optimize.adam import AdamOptimizer
 from engine.backend.render.pipeline import TrainingPipeline
 from engine.config.config import AdamLRs, AppearanceConfig, LossConfig
@@ -51,7 +52,7 @@ def _splats(device, count: int = 3, *, defines=None) -> TestPipeline:
 
 
 def _words(buffer) -> np.ndarray:
-    return np.frombuffer(buffer.to_numpy().tobytes(), np.uint32)
+    return np.frombuffer(buffer.storage.to_numpy().tobytes(), np.uint32)
 
 
 def _halves(words: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -97,7 +98,8 @@ def test_stochastic_rounding_keeps_the_second_moment_moving(gpu_device) -> None:
     b = pipeline.buffers
     start = np.full(16 * 14, np.float32(0.25).view(np.uint32), np.uint32)  # m=0, v=0.25
     b.adam.state.storage.copy_from_numpy(start)
-    gradient = np.full(16, 1 << 16, np.int64)  # 1.0 in fixed point
+    fmt = fixed_point_format(pipeline.slang_session)
+    gradient = np.full(16, int(fmt.scale), fmt.dtype)  # 1.0 in fixed point
     steps = 300
     for step in range(1, steps + 1):
         for name in GRAD_SCALAR_COMPONENTS:

@@ -188,8 +188,9 @@ def test_device_factory_passes_resolved_specialization(monkeypatch) -> None:
     args = _parse("--backward-pixel-stride", "2", "--extinction-hardness", "2")
 
     assert create_training_device(args) is sentinel
+    from engine.backend.compute.device import default_backend
     assert captured == {
-        "backend": "vulkan",
+        "backend": default_backend(),
         # --nsight-debug-names defaults to off unless --capture-external.
         "enable_debug": False,
         "shader_debug_info": False,

@@ -17,12 +17,12 @@ DEFAULTS = {
     "free_noise": False,
     "basemap": "osm",
     "region_points": 90,
-    "gpu_api": "auto",  # "vulkan" or "d3d12": the graphics API every step runs on; auto: one that works.
+    "gpu_api": "auto",  # "vulkan", "d3d12" or "metal": the graphics API every step runs on; auto: one that works.
     "gpu": "",  # The GPU's name; empty: a dedicated GPU before an integrated one.
     "live_view": "",  # Show the model while it trains, "on" or "off"; empty: on, but a small GPU asks first.
     "update_check": True,  # Look for a newer version on opening and offer to install it.
 }
-GPU_APIS = ("vulkan", "d3d12")
+GPU_APIS = ("vulkan", "d3d12", "metal")
 GPU_CHOICES = ("auto", *GPU_APIS)
 
 
@@ -78,7 +78,10 @@ def gpu_api() -> str:
     if s["gpu_api"] == "auto":
         from aertak import gpucheck
         return gpucheck.chosen()
-    return s["gpu_api"] if s["gpu_api"] in GPU_APIS else "vulkan"
+    if s["gpu_api"] in GPU_APIS:
+        return s["gpu_api"]
+    from engine.backend.compute.device import default_backend
+    return default_backend()
 
 
 def settings() -> dict:

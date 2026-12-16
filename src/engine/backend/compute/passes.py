@@ -52,7 +52,7 @@ class ComputePass:
         self._commands.dispatch(kernel, marker, **kwargs)
 
     def _dispatch_indirect(
-        self, kernel, marker: str, args_buf: spy.NDBuffer, offset: int = 0, **kwargs
+        self, kernel, marker: str, args_buf: spy.Tensor, offset: int = 0, **kwargs
     ) -> None:
         self._commands.dispatch_indirect(kernel, marker, args_buf, offset=offset, **kwargs)
 

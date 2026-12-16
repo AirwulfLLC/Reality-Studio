@@ -44,7 +44,7 @@ class Ppisp(ComputePass):
         r = self._r
         for buffer, dtype in ((r.params, np.float32), (r.moments, np.float32),
                               (r.gradients, self._gradient_dtype)):
-            buffer.copy_from_numpy(np.zeros(tuple(buffer.shape), dtype=dtype))
+            buffer.storage.copy_from_numpy(np.zeros(tuple(buffer.shape), dtype=dtype))
         self._visits = [0] * len(self._slots)
 
     def slot(self, view_index: int | None, step: int) -> int | None:
