@@ -46,11 +46,11 @@ class _Buffer:
     def __init__(self, device: spy.Device, dtype: str, runtime: GpuRuntime | None = None) -> None:
         """``runtime``: the device's, to read small parts through a staging buffer."""
         self.device, self.dtype, self.runtime = device, dtype, runtime
-        self.buffer: spy.NDBuffer | None = None
+        self.buffer: spy.Tensor | None = None
 
     def ensure(self, count: int) -> spy.Buffer:
         if self.buffer is None or self.buffer.shape[0] < max(count, 1):
-            self.buffer = spy.NDBuffer(device=self.device, dtype=self.dtype, shape=(max(count, 1),),
+            self.buffer = spy.Tensor.empty(device=self.device, dtype=self.dtype, shape=(max(count, 1),),
                                        usage=_USAGE)
         return self.buffer.storage
 

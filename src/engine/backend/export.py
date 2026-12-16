@@ -62,7 +62,7 @@ def save_ply(pipeline: TrainingPipeline, path: str | Path,
     features_rest = (pipeline.primitives.read_features_rest(len(gaussians))
                      if pipeline.buffers.sh_enabled else None)
     config = pipeline.rasterizer.config
-    footprints = (pipeline.buffers.primitive.filter_3d.to_numpy().view(np.float32)[:len(gaussians)]
+    footprints = (pipeline.buffers.primitive.filter_3d.storage.to_numpy().view(np.float32)[:len(gaussians)]
                   if config.mip_enabled else None)
     removed = 0
     keep = None

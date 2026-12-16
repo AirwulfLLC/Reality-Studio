@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aertak-reality-studio"
-version = "0.2.15"
+version = "0.2.16"
 description = "Aertak Reality Studio: drone photos to aligned cameras, Gaussian splat models, orthophotos and surface models, on any Vulkan or D3D12 GPU"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,8 +14,9 @@ license = "BSD-3-Clause"
 license-files = ["LICENSE", "NOTICE.md"]
 keywords = ["photogrammetry", "3d-gaussian-splatting", "orthophoto", "drone", "slang", "vulkan", "d3d12"]
 dependencies = [
-    # The trainer uses the native NDBuffer API removed in SlangPy 0.43.
-    "slangpy==0.42.0",
+    # 0.43 removed the legacy NDBuffer API (the engine passes raw buffers at dispatch);
+    # 0.43.1+ bundles Slang 2026.12, the first with correct Metal codegen for wave intrinsics.
+    "slangpy==0.43.1",
     "numpy",
     # Photo decoding (engine.data.colmap.load_colmap_image). The HEADLESS
     # build on purpose: we only use imread/cvtColor/resize, so the GUI variant

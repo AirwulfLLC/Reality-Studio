@@ -4,8 +4,15 @@ Each release's section here is the top of its release page on GitHub.
 
 ## Unreleased
 
+**New**
+- A short tour the first time Studio opens. Replay it with **Help > Start guided tour**.
+- The guide is online, with every menu, panel and setting: **Help > Open Studio documentation**.
+
+## 0.2.16
+
 **Better**
-- Studio introduces a replayable first-run tour and links to the continuously published UI guide.
+- The graphics library behind every step, SlangPy, is updated to 0.43.1. Results and speed stay about the same. This update downloads the full installer, once.
+- First work towards a Mac version, by paki81: training and Studio run on Apple Silicon from the source code. There is no Mac installer yet, and photos cannot be aligned there.
 
 ## 0.2.15
 

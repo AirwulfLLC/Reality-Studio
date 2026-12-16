@@ -9,13 +9,16 @@ GPU suite fast and stable within a single process.
 
 from __future__ import annotations
 
+import os
+import sys
+
 import pytest
 import slangpy as spy
 
 from engine.backend.compute.device import create_device, create_slang_session
 from engine.backend.compute.kernels import KernelLibrary
 
-BACKENDS = ("vulkan", "d3d12")
+BACKENDS = ("metal",) if sys.platform == "darwin" else (("vulkan", "d3d12") if os.name == "nt" else ("vulkan",))
 
 _devices: dict[str, spy.Device] = {}
 _errors: dict[str, str] = {}

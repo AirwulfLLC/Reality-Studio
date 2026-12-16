@@ -567,13 +567,14 @@ def test_settings_written_with_a_bom_still_read(tmp_path, monkeypatch):
     assert config.gpu_api() == "d3d12"
 
 
-def test_an_unknown_gpu_api_falls_back_to_vulkan(tmp_path, monkeypatch):
+def test_an_unknown_gpu_api_falls_back_to_the_platform_default(tmp_path, monkeypatch):
     from aertak import gpucheck
     monkeypatch.setattr(config, "HOME", tmp_path)
     monkeypatch.setattr(gpucheck, "chosen", lambda: "d3d12")
     assert config.gpu_api() == "d3d12"  # auto: what the check found
-    config.change(gpu_api="metal")
-    assert config.gpu_api() == "vulkan"
+    config.change(gpu_api="opengl")
+    from engine.backend.compute.device import default_backend
+    assert config.gpu_api() == default_backend()
 
 
 def test_the_aligners_offer_the_solver_precision_as_a_slider():

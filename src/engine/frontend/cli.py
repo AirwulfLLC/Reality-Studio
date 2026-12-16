@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 
+from engine.backend.compute.device import default_backend
 from engine.common.lens import parse_strength
 from engine.config.config import (
     DensifyConfig,
@@ -288,9 +289,9 @@ def build_parser() -> argparse.ArgumentParser:
     _shared(parser, "splat_kernel")
     _shared(parser, "splat_profile_power")
     _shared(parser, "splat_profile_onset")
-    parser.add_argument("--backend", type=str, default="vulkan",
-                        choices=["vulkan", "d3d12"],
-                        help="GPU API (macOS uses Vulkan through MoltenVK)")
+    parser.add_argument("--backend", type=str, default=default_backend(),
+                        choices=["vulkan", "d3d12", "metal"],
+                        help="GPU API (Metal on macOS, Vulkan elsewhere; D3D12 on Windows)")
     parser.add_argument("--seed", type=int, default=0)
     _shared(parser, "mip_splatting")
     parser.add_argument("--mip-kernel-size", type=float, default=0.1,

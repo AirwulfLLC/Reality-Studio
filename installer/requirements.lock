@@ -21,7 +21,7 @@ pydantic==2.14.4
 pydantic_core==2.50.5
 python-multipart==0.0.34
 scipy==1.17.1
-slangpy==0.42.0
+slangpy==0.43.1
 starlette==1.10.0
 sympy==1.14.0
 typing-inspection==0.4.5

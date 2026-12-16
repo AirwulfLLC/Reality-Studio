@@ -75,13 +75,13 @@ class Densifier(ComputePass):
         # The screen gradient sums an un-normalized per-pixel loss, so scale by W * H * channels.
         return grad_thresh * (self._width * self._height * 3.0)
 
-    def _snapshot_count(self, src: spy.NDBuffer, dst: spy.NDBuffer) -> None:
+    def _snapshot_count(self, src: spy.Tensor, dst: spy.Tensor) -> None:
         self._dispatch(
             self._k.snapshot_count, "densify_snapshot",
             thread_count=[1, 1, 1], src=src.storage, dst=dst.storage,
         )
 
-    def _prepare_dispatch(self, count_buf: spy.NDBuffer) -> None:
+    def _prepare_dispatch(self, count_buf: spy.Tensor) -> None:
         self._dispatch(
             self._k.prepare_dispatch, "densify_prepare_args",
             thread_count=[1, 1, 1],

@@ -14,6 +14,7 @@ from __future__ import annotations
 import numpy as np
 
 from _pipeline_testkit import TestPipeline
+from engine.backend.compute.fixed_point import fixed_point_format
 from engine.config.config import AdamLRs, AppearanceConfig, LossConfig
 from engine.data.dataset import simple_camera
 from engine.common.sh import pack_features_rest, unpack_features_rest
@@ -406,8 +407,9 @@ def _force_clone_eta(p: TestPipeline, idx: int = 0) -> None:
     for key, val in (("max_x", 4.0), ("max_y", 2.0), ("max_z", 0.05)):
         w(b.eta.components[key], int(val * 65536.0))
     w(b.densification.visibility_count, 1)
-    a = np.zeros(N, dtype=np.int64)
-    a[idx] = int(1.0 * 65536.0)
+    fmt = fixed_point_format(p.slang_session)
+    a = np.zeros(N, dtype=fmt.dtype)
+    a[idx] = int(1.0 * fmt.scale)
     b.densification.grad_mean_2d_mag.copy_from_numpy(a)
 
 

@@ -231,8 +231,10 @@ class Window:
                     gpucheck.failed(used, f"Studio stopped with {crash.code_text(proc.returncode)}")
                     api = (gpucheck.cached() or {}).get("api", "")
                 else:
-                    api = "d3d12" if used == "vulkan" else "vulkan"
-                    config.change(gpu_api=api)
+                    others = [a for a in gpucheck.ORDER if a != used]
+                    api = others[0] if others else ""
+                    if api:
+                        config.change(gpu_api=api)
                 if api and api != used:
                     self.say(f"Studio stopped in the graphics driver: starting it again on {gpucheck.NAMES[api]}.")
                     self.root.after(800, self.open_studio)

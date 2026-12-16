@@ -36,7 +36,12 @@ def slug(text: str) -> str:
 
 
 def inside(folder: Path, relative: str) -> Path:
-    """``folder/relative``; ValueError when it leads out of ``folder``."""
+    """``folder/relative``; ValueError when it leads out of ``folder``.
+
+    Windows forms (drive letters, ``\\`` separators) are refused on every platform: an archive
+    or request made on one system is unpacked on another, so the check cannot follow the host's."""
+    if re.match(r"^[a-zA-Z]:", relative) or re.search(r"(^|[/\\])\.\.([/\\]|$)", relative):
+        raise ValueError("that path is outside the project")
     base = Path(folder).resolve()
     path = (base / relative).resolve()
     if path != base and base not in path.parents:

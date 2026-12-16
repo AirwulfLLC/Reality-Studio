@@ -101,6 +101,8 @@ def test_log_names(tmp_path) -> None:
 def test_gpu_check_uses_the_first_api_that_works_and_remembers_it(tmp_path, monkeypatch) -> None:
     from aertak import config, gpucheck
     monkeypatch.setattr(config, "HOME", tmp_path)
+    # Two APIs are needed to tell the choice logic; macOS genuinely has only one.
+    monkeypatch.setattr(gpucheck, "ORDER", ("vulkan", "d3d12"))
     tried = []
 
     def probe(api):
@@ -122,8 +124,8 @@ def test_gpu_check_survives_a_crashing_driver(tmp_path, monkeypatch) -> None:
     from aertak import config, gpucheck
     monkeypatch.setattr(config, "HOME", tmp_path)
     run = subprocess.run
-    # A fail-fast exit: like a driver crash, nothing in the process can catch it.
-    crash = [sys.executable, "-c", "import ctypes; ctypes.windll.kernel32.RaiseFailFastException(None, None, 0)"]
+    # A hard crash (a null read): like a driver crash, nothing in the process can catch it.
+    crash = [sys.executable, "-c", "import ctypes; ctypes.string_at(0)"]
     monkeypatch.setattr(gpucheck.subprocess, "run", lambda _args, **kw: run(crash, **kw))
     found = gpucheck.probe("vulkan")
-    assert not found["ok"] and "0xC0000602" in found["error"]
+    assert not found["ok"] and "exit code" in found["error"]

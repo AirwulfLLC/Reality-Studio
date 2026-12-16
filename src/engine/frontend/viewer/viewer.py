@@ -545,8 +545,8 @@ class Viewer:
         again (a closer view, or VRAM freed by the finished training run).
         """
         stats = self._pipeline.buffers.sort.stats
-        peak, overflows = (int(v) for v in stats.to_numpy().view(np.uint32)[:2])
-        stats.copy_from_numpy(np.zeros(2, dtype=np.uint32))
+        peak, overflows = (int(v) for v in stats.storage.to_numpy().view(np.uint32)[:2])
+        stats.storage.copy_from_numpy(np.zeros(2, dtype=np.uint32))
         current = self._pipeline.max_sort_pairs
         fraction = self._pair_fraction
         need = int(peak / max(fraction, 1e-3) ** PREFIX_PAIR_EXP)
@@ -732,7 +732,7 @@ class Viewer:
             g = pipe.primitives.read()
             n = len(g)
             rest = (pipe.primitives.read_features_rest(n) if pipe.buffers.sh_enabled else None)
-            f3d = (pipe.buffers.primitive.filter_3d.to_numpy().view(np.float32)[:n].copy()
+            f3d = (pipe.buffers.primitive.filter_3d.storage.to_numpy().view(np.float32)[:n].copy()
                    if pipe.raster_config.mip_enabled else None)
         from engine.data.ply import gaussians_to_snapshot
         data = gaussians_to_snapshot(g, rest)
@@ -1348,6 +1348,11 @@ class Viewer:
 
     def _run_inner(self):
         extension = getattr(self, "extension", None)
+        if sys.platform == "darwin":
+            from engine.backend.platform.macos import disable_retina_framebuffer
+            if disable_retina_framebuffer():
+                print("[Viewer] retina framebuffer disabled (window size == framebuffer size)",
+                      flush=True)
         window = spy.Window(width=self.width, height=self.height,
                             title=getattr(extension, "title", "PERF-GS"))
         if getattr(extension, "icon", None):
@@ -1633,6 +1638,9 @@ class Viewer:
                         enc.upload_buffer_data(counter, 0, np.array([lod], dtype=np.uint32))
                     with self._pipeline.commands.attached(batch):
                         self._pipeline.rasterize(camera)
+                    # The indirect-dispatch readback fallback can finish and replace the
+                    # batch encoder inside rasterize: re-read it before any later use.
+                    enc = batch.encoder
                     if lod is not None:
                         enc.upload_buffer_data(counter, 0, np.array([self._splat_count],
                                                                     dtype=np.uint32))
@@ -1644,6 +1652,7 @@ class Viewer:
                         self._compare.rasterizer.clip_box = clip_box
                         with self._compare.commands.attached(batch):
                             self._compare.rasterize(camera)
+                        enc = batch.encoder
                     if pool is not None:
                         enc.write_timestamp(pool, 1)
                     self._scene_dirty.clear()

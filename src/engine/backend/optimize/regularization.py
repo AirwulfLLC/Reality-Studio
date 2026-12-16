@@ -20,7 +20,7 @@ class Regularizer(ComputePass):
 
     def __init__(self, commands: CommandRecorder, kernels: KernelLibrary, *,
                  primitive: PrimitiveStorage, gradients: GradientResources,
-                 cluster_visible: spy.NDBuffer, config: RegularizationConfig,
+                 cluster_visible: spy.Tensor, config: RegularizationConfig,
                  capacity: int) -> None:
         super().__init__(commands, kernels)
         self._primitive = primitive

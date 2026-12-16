@@ -17,8 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from aertak import __version__, config
 
-ORDER = ("vulkan", "d3d12")
-NAMES = {"vulkan": "Vulkan", "d3d12": "Direct3D 12"}
+ORDER = ("metal",) if sys.platform == "darwin" else (("vulkan", "d3d12") if os.name == "nt" else ("vulkan",))
+NAMES = {"vulkan": "Vulkan", "d3d12": "Direct3D 12", "metal": "Metal"}
 TIMEOUT_S = 180.0
 _lock = threading.Lock()
 
@@ -119,7 +119,7 @@ def failed(api: str, why: str) -> None:
 
 def chosen() -> str:
     """The API to run on while the setting is ``auto``; Vulkan when none passed (the error then says why)."""
-    return check().get("api") or "vulkan"
+    return check().get("api") or ORDER[0]
 
 
 def _run(api: str) -> dict:

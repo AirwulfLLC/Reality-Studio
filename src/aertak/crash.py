@@ -29,7 +29,7 @@ CODES = {
     0x887A0006: ("The GPU stopped responding (device hung).", True),
     0xFFFFFFFF: ("Studio was closed by another program.", False),
 }
-GPU_WORDS = ("compute\\gpu.py", "compute/gpu.py", "slangpy", "vulkan", "d3d12", "device lost", "device_lost",
+GPU_WORDS = ("compute\\gpu.py", "compute/gpu.py", "slangpy", "vulkan", "d3d12", "metal", "device lost", "device_lost",
              "device removed", "vk_error", "dxgi_error")
 
 
@@ -153,10 +153,13 @@ class Window:
         self._button(row, "Open the logs folder", RAISED, self.open_logs).pack(side="right", padx=8)
         self._button(row, "Copy details", BLUE, self.copy).pack(side="right")
         if gpu:
-            other_api = "d3d12" if config.gpu_api() == "vulkan" else "vulkan"
-            name = {"d3d12": "Direct3D 12", "vulkan": "Vulkan"}[other_api]
-            self._button(row, f"Use {name} next time", RAISED, lambda: self.switch(other_api, name)).pack(
-                side="left")
+            from aertak import gpucheck
+            others = [a for a in gpucheck.ORDER if a != config.gpu_api()]
+            if others:
+                other_api = others[0]
+                name = gpucheck.NAMES[other_api]
+                self._button(row, f"Use {name} next time", RAISED, lambda: self.switch(other_api, name)).pack(
+                    side="left")
         self.said.pack(side="left", padx=8)
         names = gpus() if gpu else []
         if len(names) > 1:

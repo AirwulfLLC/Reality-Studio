@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 
-from aertak import APP_NAME, __version__
+from aertak import APP_NAME, __version__, gpucheck
 from aertak.projects import MODEL
 from aertak.tools import STEP_TITLES, STEPS
 from engine.frontend.viewer.session import format_count
@@ -575,13 +575,16 @@ class StudioPanels:
                   "non-commercial use. Turn this on for paid work.")
         imgui.align_text_to_frame_padding()
         imgui.text_unformatted("GPU API")
-        for value, label in (("auto", "Automatic"), ("vulkan", "Vulkan"), ("d3d12", "Direct3D 12")):
+        # Only backends this OS can run: gpucheck.ORDER is exactly that list.
+        for value, label in (("auto", "Automatic"), ("vulkan", "Vulkan"), ("d3d12", "Direct3D 12"), ("metal", "Metal")):
+            if value != "auto" and value not in gpucheck.ORDER:
+                continue
             imgui.same_line()
             if imgui.radio_button(f"{label}##gpu_api", s.get("gpu_api", "auto") == value):
                 link.set(gpu_api=value)
         self._tip("What the next steps, and Studio from its next start, run on. Both give the same "
                   "results. Automatic: the first that passed a test on this GPU, Vulkan then Direct3D 12.")
-        names = self._gpu_names(s.get("gpu_api") if s.get("gpu_api") in ("vulkan", "d3d12") else "vulkan")
+        names = self._gpu_names(s.get("gpu_api") if s.get("gpu_api") in ("vulkan", "d3d12", "metal") else gpucheck.ORDER[0])
         if len(names) > 1 or s.get("gpu"):
             current = s.get("gpu") or "Automatic"
             imgui.set_next_item_width(-1)
