@@ -2,7 +2,7 @@
 
 Each release's section here is the top of its release page on GitHub.
 
-## Unreleased
+## 0.2.12
 
 **New**
 - Photo locations: the 3D view shows where each photo was taken, as a small cone. Click one to look from there and compare the photo with the model, with the divider. The camera button in the toolbar hides them.
