@@ -229,6 +229,21 @@ def _elide_end(text: str, max_width: float) -> str:
     return text[:lo].rstrip() + "..."
 
 
+def _clip_to_window(draw_data) -> None:
+    """Keep clip rectangles from starting left of or above the window.
+
+    SlangPy 0.43 does not draw a command whose clip rectangle starts below zero. ImGui's dimming behind a
+    modal dialog starts at (-1, -1).
+    """
+    from imgui_bundle import imgui
+    for draw_list in draw_data.cmd_lists:
+        commands = draw_list.cmd_buffer
+        for i, command in enumerate(commands):
+            clip = command.clip_rect
+            if clip.x < 0 or clip.y < 0:    # iterating gives copies; only the index reaches the command itself
+                commands[i].clip_rect = imgui.ImVec4(max(clip.x, 0), max(clip.y, 0), max(clip.z, 0), max(clip.w, 0))
+
+
 class StudioUI:
     """Immediate-mode application shell around the 3D viewport."""
 
@@ -517,6 +532,7 @@ class StudioUI:
             self._renderer.begin_frame(*size)
             self._renderer.end_frame(target, encoder)
             self._renderer_size = size
+        _clip_to_window(draw_data)
         bridge.sync_draw_data_textures(self._device, self._renderer, draw_data)
         bridge.render_imgui_draw_data(self._renderer, draw_data, target, encoder)
         from engine.frontend.viewer.ui import textures as ui_textures
