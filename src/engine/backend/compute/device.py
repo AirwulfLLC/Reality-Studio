@@ -6,6 +6,7 @@ packaged or source ``shaders/`` directory on the Slang include path."""
 from __future__ import annotations
 
 import os
+import sys
 from importlib.resources import files
 from pathlib import Path
 from typing import Literal
@@ -14,7 +15,12 @@ import slangpy as spy
 
 from engine.backend.compute.fixed_point import fixed_point_shader_defines
 
-Backend = Literal["vulkan", "d3d12"]
+Backend = Literal["vulkan", "d3d12", "metal"]
+
+
+def default_backend() -> Backend:
+    """The backend reached for when nothing is configured: Metal is the only one macOS has."""
+    return "metal" if sys.platform == "darwin" else "vulkan"
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 GPU_ENV = "AERTAK_GPU"  # An adapter's name: the GPU to run on.
@@ -28,7 +34,13 @@ if not SHADERS_DIR.is_dir():
 _BACKEND_MAP: dict[Backend, spy.DeviceType] = {
     "vulkan": spy.DeviceType.vulkan,
     "d3d12": spy.DeviceType.d3d12,
+    "metal": spy.DeviceType.metal,
 }
+
+
+def _is_apple(adapter) -> bool:
+    """Apple GPUs report no PCI vendor id through Metal (0x0), so they are told by name."""
+    return adapter.vendor_id == 0x106B or adapter.name.startswith("Apple")
 
 
 def adapters(backend: Backend = "vulkan") -> list:
@@ -53,7 +65,7 @@ def pick_adapter(backend: Backend) -> list[int] | None:
     found = adapters(backend)
     if not found:
         return None
-    return list(min(found, key=lambda a: a.vendor_id not in _DEDICATED_VENDORS).luid)
+    return list(min(found, key=lambda a: a.vendor_id not in _DEDICATED_VENDORS and not _is_apple(a)).luid)
 
 
 def wide_waves(device: spy.Device) -> bool:
@@ -64,7 +76,7 @@ def wide_waves(device: spy.Device) -> bool:
         found = spy.Device.enumerate_adapters(device.info.type) if name else []
     except Exception:  # noqa: BLE001
         found = []
-    return all(a.vendor_id in _WIDE_WAVE_VENDORS for a in found if a.name == name)
+    return all(a.vendor_id in _WIDE_WAVE_VENDORS or _is_apple(a) for a in found if a.name == name)
 
 
 def device_shader_defines(device: spy.Device) -> dict[str, str]:
