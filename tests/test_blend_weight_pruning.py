@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 from _gpu_testkit import get_slang_session
 from _pipeline_testkit import TestPipeline
+from engine.backend.compute.fixed_point import fixed_point_format
 
 from engine.config.config import DensifyConfig, StructureConfig
 from engine.config.config import DensificationProperties, IterationContextualVariables
@@ -45,8 +46,9 @@ def _alpha(pipeline: TestPipeline, camera, splats: dict) -> np.ndarray:
 
 
 def _blend_weight(pipeline: TestPipeline, count: int) -> np.ndarray:
+    fmt = fixed_point_format(pipeline.slang_session)
     raw = pipeline.buffers.densification.blend_weight.to_numpy().tobytes()
-    return np.frombuffer(raw, dtype=np.int64)[:count] / FIXED_SCALE
+    return np.frombuffer(raw, dtype=fmt.dtype)[:count] / fmt.scale
 
 
 def _backward(pipeline: TestPipeline, camera, track: bool) -> None:
@@ -91,8 +93,9 @@ def test_densify_prunes_underweight_splats(gpu_device, structure: bool,
     # Per visible view: 0.5 px (pruned), 2 px (kept), never shown (kept), 50 px.
     views = np.zeros(pipeline.max_splats, np.uint32)
     views[:4] = [4, 4, 0, 2]
-    weight = np.zeros(pipeline.max_splats, np.int64)
-    weight[:4] = np.array([2.0, 8.0, 0.0, 100.0]) * FIXED_SCALE
+    fmt = fixed_point_format(pipeline.slang_session)
+    weight = np.zeros(pipeline.max_splats, fmt.dtype)
+    weight[:4] = np.array([2.0, 8.0, 0.0, 100.0]) * fmt.scale
     pipeline.buffers.densification.visibility_count.copy_from_numpy(views)
     pipeline.buffers.densification.blend_weight.copy_from_numpy(weight)
 
@@ -128,8 +131,9 @@ def test_removal_cost_matches_rendering_without_each_splat(gpu_device) -> None:
     pipeline.densify_stats.clear()
     for phase in range(16):
         pipeline.removal_pruner.record(phase, 1.0)
-    scores = pipeline.buffers.densification.blend_weight.to_numpy().view(np.int64).reshape(-1)[:3]
-    np.testing.assert_allclose(scores / 2**30, [*expected, 0], atol=1e-5, rtol=2e-4)
+    fmt = fixed_point_format(pipeline.slang_session)
+    scores = pipeline.buffers.densification.blend_weight.to_numpy().view(fmt.dtype).reshape(-1)[:3]
+    np.testing.assert_allclose(scores / fmt.removal_cost_scale, [*expected, 0], atol=1e-5, rtol=2e-4)
 
     stats = pipeline.removal_pruner.prune(2 / 3)
     assert stats == {"pre_count": 3, "target_count": 2, "final_count": 2, "unobserved_count": 1}

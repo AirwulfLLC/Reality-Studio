@@ -19,10 +19,13 @@ class FixedPointFormat:
     dtype: type[np.int32] | type[np.int64]
     buffer_dtype: str
     scale: float
+    removal_cost_scale: float
 
 
-FIXED_POINT_INT64 = FixedPointFormat(dtype=np.int64, buffer_dtype="int64_t", scale=65536.0)
-FIXED_POINT_INT32 = FixedPointFormat(dtype=np.int32, buffer_dtype="int", scale=4096.0)
+FIXED_POINT_INT64 = FixedPointFormat(dtype=np.int64, buffer_dtype="int64_t", scale=65536.0,
+                                     removal_cost_scale=1073741824.0)
+FIXED_POINT_INT32 = FixedPointFormat(dtype=np.int32, buffer_dtype="int", scale=4096.0,
+                                     removal_cost_scale=16384.0)
 
 
 def supports_int64_atomics(device: spy.Device) -> bool:

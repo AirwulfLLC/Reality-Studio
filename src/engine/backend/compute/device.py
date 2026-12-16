@@ -106,11 +106,13 @@ def _open_device(
         compiler_options["debug_info"] = spy.SlangDebugInfoLevel.standard
     if defines:
         compiler_options["defines"] = dict(defines)
+    # Hot reload stays off on Metal: slangpy's watcher invalidates live reflection
+    # objects non-deterministically there, corrupting tensors read after recompiles.
     return spy.Device(
         type=_BACKEND_MAP[backend],
         enable_debug_layers=enable_debug,
         adapter_luid=pick_adapter(backend),
-        enable_hot_reload=True,
+        enable_hot_reload=backend != "metal",
         compiler_options=compiler_options,
     )
 
