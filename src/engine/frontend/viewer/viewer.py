@@ -1567,6 +1567,7 @@ class Viewer:
 
         window_image = WindowImage(
             surface.acquire_next_image,
+            surface.present,
             lambda: _reset_surface(surface, surf_w, surf_h, present_format),
             lambda error: self._report_error("cannot draw in the window; still trying", error))
         timing = {"last": time.perf_counter(), "fps": 0.0, "ms": 0.0}
@@ -1677,7 +1678,7 @@ class Viewer:
                 else:
                     panel.begin(w, h, window)
                     panel.end(surface_tex, enc)
-                submit = self.runtime.submit(batch, after_submit=surface.present)
+                submit = self.runtime.submit(batch, after_submit=window_image.present)
                 self.runtime.wait_for_submit(submit)
                 if rendered:
                     cost = None
@@ -1729,7 +1730,7 @@ class Viewer:
                                            has_scene=False, background=self.view_settings.background)
                 batch.encoder.blit(surface_tex, present)
                 ui.render(surface_tex, batch.encoder)
-                self.runtime.wait_for_submit(self.runtime.submit(batch, after_submit=surface.present))
+                self.runtime.wait_for_submit(self.runtime.submit(batch, after_submit=window_image.present))
             finally:
                 render_lock.release()
 
@@ -1893,15 +1894,17 @@ class Viewer:
 
 class WindowImage:
     """The window's next image to draw into. Windows can take it away for a moment (a resize, a
-    display change, a locked screen): the surface is then set up again and the frame skipped,
-    and only a loss that lasts is reported."""
+    display change, a locked screen), also while a frame is being drawn: the surface is then set
+    up again and the frame skipped, and only a loss that lasts is reported."""
 
     PATIENCE_S = 5.0
     RETRY_S = 0.25
 
-    def __init__(self, acquire, reset, report, clock=time.monotonic) -> None:
-        self._acquire, self._reset, self._report, self._clock = acquire, reset, report, clock
+    def __init__(self, acquire, present, reset, report, clock=time.monotonic) -> None:
+        self._acquire, self._present, self._reset = acquire, present, reset
+        self._report, self._clock = report, clock
         self._lost_at: float | None = None
+        self._unshown_at: float | None = None
         self._retry_at = 0.0
         self._reported = False
 
@@ -1923,8 +1926,25 @@ class WindowImage:
                 self._reported = True
                 self._report(error)
             return None
-        self._lost_at, self._reported = None, False
+        self._lost_at = None
+        if self._unshown_at is None:
+            self._reported = False
         return image
+
+    def present(self) -> None:
+        """Show the image. SlangPy 0.43 on Vulkan raises here when the window changed size since ``acquire``."""
+        try:
+            self._present()
+        except RuntimeError as error:
+            now = self._clock()
+            self._lost_at = now     # The next acquire sets the surface up again.
+            if self._unshown_at is None:
+                self._unshown_at = now
+            elif now - self._unshown_at > self.PATIENCE_S and not self._reported:
+                self._reported = True
+                self._report(error)
+            return
+        self._unshown_at, self._reported = None, False
 
 
 __all__ = [
