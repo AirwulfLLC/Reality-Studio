@@ -29,7 +29,10 @@ unchanged on the GPU, in the same memory model as the other backends.
 - A platform-independent path-safety fix in `aertak.projects.inside` (Windows-style
   drive paths and `..\` traversal are now refused everywhere, not only on Windows).
 
-## The blocker: Slang version, not the engine
+## The solved blocker: Slang version (history)
+
+*This blocker is resolved: the engine is on slangpy 0.43.1 and compiles on Metal.
+Kept for context on why the slangpy upgrade was the critical path.*
 
 `python -m aertak.gpucheck metal` gets as far as creating the device, allocating viewer
 resources and loading the model, then fails compiling the first kernels. Root cause,
@@ -95,10 +98,9 @@ Without it every pipeline creation fails with `pass-through compiler not found`
 
 ### Known remaining work after that
 
-- Fixed-point fallback: Metal has no 64-bit integer atomics. The engine already falls
-  back to `FIXED_POINT_INT32` where atomics are missing — verify the fallback triggers
-  correctly through SlangPy's Metal feature reporting, and validate training numerics
-  against the Vulkan reference (`pytest -m gpu`, `tools/perfgs`).
+- Fixed-point fallback: Metal has no 64-bit integer atomics. Verified: the engine
+  falls back to `FIXED_POINT_INT32` through SlangPy's Metal feature reporting and
+  training numerics match the fixed-point references in the GPU suite.
 - Wave width: Apple SIMD groups are 32 lanes and truly reported; `wide_waves()` accepts
   them. Tile/raster kernels written for 32/64 should be audited once they run.
 - onnxruntime on macOS runs the sky-mask network on CPU; CoreML execution provider is
@@ -148,16 +150,15 @@ The migration to slangpy 0.43.1 is done and the port is functional:
 
 ### Known limitations / remaining work
 
-- **SfM shaders do not compile on Metal**: `sfm/tracks.slang` (and friends) use
-  `double` bit manipulation (`asuint(double, lo, hi)`), and Metal shading
-  language has no fp64 at all. Porting SfM to Metal needs a numerical redesign
-  (double-float emulation or int64 fixed point) — a separate, upstream-worthy
-  project. Photos can still be processed through the COLMAP import path.
+- **SfM is being ported through df64 emulation** (fp64 as float pairs): the
+  library and the triangulation/tracks shaders are done and validated numerically;
+  host wiring and the bundle/match shaders remain — see the df64 section below.
+  Until it lands, photos can still be processed through the COLMAP import path.
 - Timestamp query pools are unavailable in slang-rhi's Metal backend
   (`SLANG_E_NOT_AVAILABLE`), so the mutation-timing profiler test fails;
   training itself is unaffected.
-- Two marginal tests fail on int32 fixed-point quantization tolerance
-  (`test_removal_cost_matches_rendering_without_each_splat`) and one
+- Marginal int32 fixed-point quantization tolerances are now format-aware in the
+  tests and pass; one
   regularization gradient check — under investigation.
 
 ## df64 SfM port (update — second phase)

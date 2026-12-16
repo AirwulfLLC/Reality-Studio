@@ -497,7 +497,10 @@ class StudioPanels:
                   "non-commercial use. Turn this on for paid work.")
         imgui.align_text_to_frame_padding()
         imgui.text_unformatted("GPU API")
+        # Only backends this OS can run: gpucheck.ORDER is exactly that list.
         for value, label in (("auto", "Automatic"), ("vulkan", "Vulkan"), ("d3d12", "Direct3D 12"), ("metal", "Metal")):
+            if value != "auto" and value not in gpucheck.ORDER:
+                continue
             imgui.same_line()
             if imgui.radio_button(f"{label}##gpu_api", s.get("gpu_api", "auto") == value):
                 link.set(gpu_api=value)

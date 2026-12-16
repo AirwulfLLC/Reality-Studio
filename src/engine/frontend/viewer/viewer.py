@@ -1630,6 +1630,9 @@ class Viewer:
                         enc.upload_buffer_data(counter, 0, np.array([lod], dtype=np.uint32))
                     with self._pipeline.commands.attached(batch):
                         self._pipeline.rasterize(camera)
+                    # The indirect-dispatch readback fallback can finish and replace the
+                    # batch encoder inside rasterize: re-read it before any later use.
+                    enc = batch.encoder
                     if lod is not None:
                         enc.upload_buffer_data(counter, 0, np.array([self._splat_count],
                                                                     dtype=np.uint32))
@@ -1641,6 +1644,7 @@ class Viewer:
                         self._compare.rasterizer.clip_box = clip_box
                         with self._compare.commands.attached(batch):
                             self._compare.rasterize(camera)
+                        enc = batch.encoder
                     if pool is not None:
                         enc.write_timestamp(pool, 1)
                     self._scene_dirty.clear()
