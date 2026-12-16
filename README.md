@@ -9,7 +9,7 @@
 
 <h1>Aertak Reality Studio</h1>
 
-<h3>Digital twins from any camera.</h3>
+<h3>Ultra-Fast Processing, Digital twins from any camera.</h3>
 
 <p>
   Photos or video frames become 3D Gaussian splat models, orthophotos and surface models.<br>
