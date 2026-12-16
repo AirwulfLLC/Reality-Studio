@@ -28,7 +28,7 @@ class DensifyStatistics(ComputePass):
 
     def __init__(self, commands: CommandRecorder, kernels: KernelLibrary, *,
                  primitive: PrimitiveStorage, resources: DensificationResources,
-                 gradients: GradientResources, cluster_visible: spy.NDBuffer,
+                 gradients: GradientResources, cluster_visible: spy.Tensor,
                  capacity: int, width: int, height: int) -> None:
         super().__init__(commands, kernels)
         self._fixed_point = fixed_point_format(kernels.session)

@@ -31,7 +31,7 @@ class ArenaCommitter(ComputePass):
         """Bind target for a scatter kernel's ``*_out`` parameter."""
         return self.arena.storage
 
-    def commit(self, dst: spy.NDBuffer, live_count: spy.NDBuffer, *,
+    def commit(self, dst: spy.Tensor, live_count: spy.Tensor, *,
                nbytes: int | None = None, soa: bool = False,
                dst_offset_bytes: int = 0) -> None:
         """Copy ``live_count[0]`` staged records into ``dst`` inside the active batch.
@@ -61,8 +61,8 @@ class ArenaCommitter(ComputePass):
                 destination_word_offset=dst_offset_bytes // 4,
                 max_splats=self.capacity)
 
-    def reorder_planes(self, buffer: spy.NDBuffer, kernel, marker: str, plane_count: int,
-                       live_count: spy.NDBuffer, **permutation) -> None:
+    def reorder_planes(self, buffer: spy.Tensor, kernel, marker: str, plane_count: int,
+                       live_count: spy.Tensor, **permutation) -> None:
         """Permute capacity-strided SoA planes in batches that fit the arena.
 
         Each batch reads its complete source planes before overwriting them, and

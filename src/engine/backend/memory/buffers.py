@@ -8,8 +8,6 @@ from dataclasses import dataclass
 
 import numpy as np
 import slangpy as spy
-from slangpy.core.native import NativeNDBuffer, NativeNDBufferDesc, Shape
-from slangpy.reflection.lookup import resolve_element_type, resolve_program_layout
 
 from engine.backend.compute.execution import (
     CLUSTER_SIZE,
@@ -54,47 +52,39 @@ _DEFAULT_BUFFER_USAGE = (
     spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access)
 
 
-def _make_labeled_ndbuffer(device, dtype, shape, label, usage):
-    """An NDBuffer whose storage carries a debug label (Nsight memory view).
+def _make_labeled_tensor(device, dtype, shape, label, usage):
+    """A Tensor whose storage carries a debug label (Nsight memory view).
 
-    Vulkan names a buffer only at creation, so this rebuilds NDBuffer around a labeled
-    buffer, falling back to an unlabeled NDBuffer if slangpy's internals change.
+    Metal and Vulkan name a buffer only at creation, so this builds the labeled storage
+    first and views it as a tensor, falling back to an unlabeled tensor if slangpy's
+    internals change. The probe tensor resolves the dtype and its strides; it is freed
+    as soon as the labeled one exists.
     """
     try:
-        program_layout = resolve_program_layout(device, dtype, None)
-        element_type = resolve_element_type(program_layout, dtype)
-        element_count = 1
-        for dim in shape:
-            element_count *= dim
-        shp = Shape(tuple(shape))
-        desc = NativeNDBufferDesc()
-        desc.usage = usage
-        desc.memory_type = spy.MemoryType.device_local
-        desc.shape = shp
-        desc.strides = shp.calc_contiguous_strides()
-        desc.dtype = element_type
-        desc.element_layout = element_type.buffer_layout.reflection
-        size = element_count * element_type.buffer_layout.reflection.stride
+        probe = spy.Tensor.empty(device, shape=shape, dtype=dtype, usage=usage)
         buffer = device.create_buffer(
-            size=size, usage=usage,
+            size=probe.storage.size, usage=usage,
             memory_type=spy.MemoryType.device_local, label=label)
-        return NativeNDBuffer(device, desc, buffer)
+        tensor = spy.Tensor(storage=buffer, dtype=probe.dtype,
+                            shape=probe.shape, strides=probe.strides)
+        del probe
+        return tensor
     except Exception:
-        return spy.NDBuffer(device=device, dtype=dtype, shape=shape, usage=usage)
+        return spy.Tensor.empty(device, shape=shape, dtype=dtype, usage=usage)
 
 
 @dataclass
 class PrimitiveStorage:
-    values: spy.NDBuffer
-    active_count: spy.NDBuffer
-    filter_3d: spy.NDBuffer
+    values: spy.Tensor
+    active_count: spy.Tensor
+    filter_3d: spy.Tensor
     layout: StructLayout
 
 
 @dataclass
 class AdamResources:
-    state: spy.NDBuffer
-    dispatch_args: spy.NDBuffer
+    state: spy.Tensor
+    dispatch_args: spy.Tensor
 
 
 @dataclass
@@ -103,9 +93,9 @@ class ScratchArena:
 
     Sized for the largest whole-resource scatter; SH moment planes go in batches that fit.
     """
-    buffer: spy.NDBuffer
+    buffer: spy.Tensor
     capacity_bytes: int
-    copy_dispatch_args: spy.NDBuffer
+    copy_dispatch_args: spy.Tensor
 
     @property
     def storage(self):
@@ -114,68 +104,68 @@ class ScratchArena:
 
 @dataclass
 class ScanResources:
-    work: spy.NDBuffer | None
-    block_sums: spy.NDBuffer
-    block_sums_l2: spy.NDBuffer
-    total: spy.NDBuffer
+    work: spy.Tensor | None
+    block_sums: spy.Tensor
+    block_sums_l2: spy.Tensor
+    total: spy.Tensor
 
 
 @dataclass
 class SortResources:
     """Ping-pong (key_lo, key_hi, value) pairs plus radix-sort scratch."""
-    keys_lo: spy.NDBuffer
-    keys_hi: spy.NDBuffer
-    values: spy.NDBuffer
-    keys_lo_alt: spy.NDBuffer
-    keys_hi_alt: spy.NDBuffer
-    values_alt: spy.NDBuffer
-    global_hist: spy.NDBuffer
-    pass_hist: spy.NDBuffer
-    dispatch_args: spy.NDBuffer
-    stats: spy.NDBuffer         # [peak requested pairs, sorts that dropped pairs]
+    keys_lo: spy.Tensor
+    keys_hi: spy.Tensor
+    values: spy.Tensor
+    keys_lo_alt: spy.Tensor
+    keys_hi_alt: spy.Tensor
+    values_alt: spy.Tensor
+    global_hist: spy.Tensor
+    pass_hist: spy.Tensor
+    dispatch_args: spy.Tensor
+    stats: spy.Tensor         # [peak requested pairs, sorts that dropped pairs]
     capacity: int
 
 
 @dataclass
 class RasterResources:
     """Per-frame forward intermediates, kept for the backward pass."""
-    projected_2d: spy.NDBuffer
-    blend_data: spy.NDBuffer
-    tile_count_per_gaussian: spy.NDBuffer
+    projected_2d: spy.Tensor
+    blend_data: spy.Tensor
+    tile_count_per_gaussian: spy.Tensor
     # Splats sorted front to back once per view; pairs are then emitted in that order.
     depth_sort: SortResources
-    depth_count: spy.NDBuffer
-    tile_count_by_depth: spy.NDBuffer
-    pair_offset_by_depth: spy.NDBuffer
-    tile_start: spy.NDBuffer
-    tile_end: spy.NDBuffer
-    bucket_count: spy.NDBuffer
-    bucket_offsets: spy.NDBuffer
-    bucket_offset_total: spy.NDBuffer
-    raster_checkpoints: spy.NDBuffer
+    depth_count: spy.Tensor
+    tile_count_by_depth: spy.Tensor
+    pair_offset_by_depth: spy.Tensor
+    tile_start: spy.Tensor
+    tile_end: spy.Tensor
+    bucket_count: spy.Tensor
+    bucket_offsets: spy.Tensor
+    bucket_offset_total: spy.Tensor
+    raster_checkpoints: spy.Tensor
     output_image: spy.Texture     # .a = 1 - final transmittance
     gaussian_count_per_pixel: spy.Texture
-    cluster_visible: spy.NDBuffer
-    cluster_aabb_min: spy.NDBuffer | None = None
-    cluster_aabb_max: spy.NDBuffer | None = None
+    cluster_visible: spy.Tensor
+    cluster_aabb_min: spy.Tensor | None = None
+    cluster_aabb_max: spy.Tensor | None = None
 
 
 @dataclass
 class BackwardResources:
     """Live-bucket compaction for the warp-per-bucket backward."""
-    live_bucket_count: spy.NDBuffer
-    live_bucket_offsets: spy.NDBuffer
-    live_bucket_total: spy.NDBuffer
-    live_buckets: spy.NDBuffer
-    dispatch_args: spy.NDBuffer
+    live_bucket_count: spy.Tensor
+    live_bucket_offsets: spy.Tensor
+    live_bucket_total: spy.Tensor
+    live_buckets: spy.Tensor
+    dispatch_args: spy.Tensor
 
 
 @dataclass
 class GradientResources:
-    params: dict[str, spy.NDBuffer]   # GRAD_SCALAR_COMPONENTS
-    seeds: dict[str, spy.NDBuffer]    # GRAD_2D_SEED_COMPONENTS, blend -> projection
-    screen_x: spy.NDBuffer            # this step's screen-space gradient
-    screen_y: spy.NDBuffer
+    params: dict[str, spy.Tensor]   # GRAD_SCALAR_COMPONENTS
+    seeds: dict[str, spy.Tensor]    # GRAD_2D_SEED_COMPONENTS, blend -> projection
+    screen_x: spy.Tensor            # this step's screen-space gradient
+    screen_y: spy.Tensor
 
     def param_kwargs(self) -> dict:
         return {f"grad_{name}": buffer.storage for name, buffer in self.params.items()}
@@ -196,31 +186,31 @@ class LossResources:
 @dataclass
 class PpispResources:
     image: spy.Texture
-    params: spy.NDBuffer             # one row per training view, then the parameter mean
-    moments: spy.NDBuffer
-    gradients: spy.NDBuffer          # sharded sums for the active view
+    params: spy.Tensor             # one row per training view, then the parameter mean
+    moments: spy.Tensor
+    gradients: spy.Tensor          # sharded sums for the active view
 
 
 @dataclass
 class DensificationResources:
-    grad_mean_2d_mag: spy.NDBuffer
-    visibility_count: spy.NDBuffer
-    blend_weight: spy.NDBuffer
+    grad_mean_2d_mag: spy.Tensor
+    visibility_count: spy.Tensor
+    blend_weight: spy.Tensor
     scratch_arena: ScratchArena
-    actions: spy.NDBuffer
-    valid_mask: spy.NDBuffer
-    pre_count: spy.NDBuffer
-    post_count: spy.NDBuffer
-    dispatch_args: spy.NDBuffer
+    actions: spy.Tensor
+    valid_mask: spy.Tensor
+    pre_count: spy.Tensor
+    post_count: spy.Tensor
+    dispatch_args: spy.Tensor
 
 
 @dataclass
 class EtaResources:
     """Structure-aware multiview accumulators, double-buffered for slot permutations."""
-    components: dict[str, spy.NDBuffer]
-    n_total: spy.NDBuffer
-    scratch_components: dict[str, spy.NDBuffer]
-    scratch_n_total: spy.NDBuffer
+    components: dict[str, spy.Tensor]
+    n_total: spy.Tensor
+    scratch_components: dict[str, spy.Tensor]
+    scratch_n_total: spy.Tensor
 
     def kwargs(self) -> dict:
         kwargs = {f"eta_{name}": buffer.storage for name, buffer in self.components.items()}
@@ -243,16 +233,16 @@ class EtaResources:
 
 @dataclass
 class StructureSplitResources:
-    split_factor_x: spy.NDBuffer
-    split_factor_y: spy.NDBuffer
-    split_factor_z: spy.NDBuffer
-    children_sum: spy.NDBuffer        # requested tail growth, read back for the overflow warning
+    split_factor_x: spy.Tensor
+    split_factor_y: spy.Tensor
+    split_factor_z: spy.Tensor
+    children_sum: spy.Tensor        # requested tail growth, read back for the overflow warning
 
 
 @dataclass
 class MipResources:
-    dispatch_args: spy.NDBuffer       # compute + tail-clear records
-    previous_count: spy.NDBuffer      # [live count, clear end]
+    dispatch_args: spy.Tensor       # compute + tail-clear records
+    previous_count: spy.Tensor      # [live count, clear end]
 
 
 @dataclass
@@ -264,9 +254,9 @@ class SphericalHarmonicsResources:
     """
     rest_floats: int
     feat_uints: int
-    features_rest: spy.NDBuffer
-    features_rest_grad: spy.NDBuffer
-    adam_rest: spy.NDBuffer
+    features_rest: spy.Tensor
+    features_rest_grad: spy.Tensor
+    adam_rest: spy.Tensor
     moment_planes: int
 
 
@@ -339,18 +329,18 @@ class _Alloc:
     height: int
     fixed_dtype: str = FIXED_POINT_INT64.buffer_dtype
 
-    def typed_buffer(self, label: str, dtype, *shape) -> spy.NDBuffer:
-        return _make_labeled_ndbuffer(
+    def typed_buffer(self, label: str, dtype, *shape) -> spy.Tensor:
+        return _make_labeled_tensor(
             self.device, dtype, shape, label, _DEFAULT_BUFFER_USAGE)
 
-    def uint_buffer(self, label: str, *shape) -> spy.NDBuffer:
+    def uint_buffer(self, label: str, *shape) -> spy.Tensor:
         return self.typed_buffer(label, "uint", *shape)
 
-    def fixed_buffer(self, label: str, *shape) -> spy.NDBuffer:
+    def fixed_buffer(self, label: str, *shape) -> spy.Tensor:
         return self.typed_buffer(label, self.fixed_dtype, *shape)
 
-    def indirect_buffer(self, label: str, records: int = 1) -> spy.NDBuffer:
-        return _make_labeled_ndbuffer(
+    def indirect_buffer(self, label: str, records: int = 1) -> spy.Tensor:
+        return _make_labeled_tensor(
             self.device, "uint", (3 * records,), label,
             _DEFAULT_BUFFER_USAGE | spy.BufferUsage.indirect_argument)
 
@@ -430,7 +420,7 @@ def _allocate_scan(allocator: _Alloc, max_splats: int, with_work: bool) -> ScanR
     )
 
 
-def _all_clusters_visible(allocator: _Alloc, max_splats: int) -> spy.NDBuffer:
+def _all_clusters_visible(allocator: _Alloc, max_splats: int) -> spy.Tensor:
     """bin_count reads it every frame; all-ones until a cluster cull overwrites it."""
     max_clusters = ceil_div(max_splats, CLUSTER_SIZE)
     visible = allocator.uint_buffer("cluster_visible", max_clusters)

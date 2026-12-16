@@ -47,8 +47,8 @@ class TrackKernels(ComputePass):
         "mergeChoose", "mergeFlag", "mergeApply", "relabel", "chainSum", "compactPoints")}
 
 
-def _nd(device, dtype: str, count: int) -> spy.NDBuffer:
-    return spy.NDBuffer(device=device, dtype=dtype, shape=(max(count, 1),), usage=_USAGE)
+def _nd(device, dtype: str, count: int) -> spy.Tensor:
+    return spy.Tensor.empty(device=device, dtype=dtype, shape=(max(count, 1),), usage=_USAGE)
 
 
 class Tracks:

@@ -36,7 +36,7 @@ class RemovalPruner(ComputePass):
         *,
         rasterizer: Rasterizer,
         raster: RasterResources,
-        scores: spy.NDBuffer,
+        scores: spy.Tensor,
         primitives: PrimitiveIO,
         densifier: Densifier,
         capacity: int,

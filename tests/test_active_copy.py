@@ -24,7 +24,7 @@ def _uint_buffer(device, values: np.ndarray, *, indirect: bool = False):
     usage = spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access
     if indirect:
         usage |= spy.BufferUsage.indirect_argument
-    buffer = spy.NDBuffer(device=device, dtype="uint", shape=values.shape, usage=usage)
+    buffer = spy.Tensor.empty(device=device, dtype="uint", shape=values.shape, usage=usage)
     buffer.copy_from_numpy(values)
     return buffer
 
