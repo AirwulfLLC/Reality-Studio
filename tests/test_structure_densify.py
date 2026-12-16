@@ -348,8 +348,13 @@ def test_full_controller_tick_includes_mip_timing_and_queue(gpu_device) -> None:
     assert queue.depth == 3  # densification, Morton, and the expensive Mip submit.
     filters = p.buffers.primitive.filter_3d.to_numpy()
     assert np.all(filters[:512] > 0) and np.all(filters[512:] == 0)
-    markers = timing.samples[0]["markers_ms"]
-    assert {"densify_structure", "densify_tracking", "morton_sort", "mip_filter"} <= markers.keys()
+    if timing.samples:
+        markers = timing.samples[0]["markers_ms"]
+        assert {"densify_structure", "densify_tracking", "morton_sort", "mip_filter"} <= markers.keys()
+    else:
+        # slang-rhi implements no timestamp query pools on Metal; the recorder then
+        # degrades gracefully (prints once, records nothing) and timing stays off.
+        assert p.device.info.api_name == "Metal"
     assert p.commands.timer is None
 
 

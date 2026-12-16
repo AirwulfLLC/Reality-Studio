@@ -133,7 +133,11 @@ def test_removal_cost_matches_rendering_without_each_splat(gpu_device) -> None:
         pipeline.removal_pruner.record(phase, 1.0)
     fmt = fixed_point_format(pipeline.slang_session)
     scores = pipeline.buffers.densification.blend_weight.to_numpy().view(fmt.dtype).reshape(-1)[:3]
-    np.testing.assert_allclose(scores / fmt.removal_cost_scale, [*expected, 0], atol=1e-5, rtol=2e-4)
+    # int32 removal costs quantize every per-pixel contribution to 1/16384, so small
+    # accumulated energies carry ~0.5% noise there; int64 stays exact at 2^30.
+    from engine.backend.compute.fixed_point import FIXED_POINT_INT64
+    np.testing.assert_allclose(scores / fmt.removal_cost_scale, [*expected, 0], atol=1e-5,
+                               rtol=2e-4 if fmt is FIXED_POINT_INT64 else 1e-2)
 
     stats = pipeline.removal_pruner.prune(2 / 3)
     assert stats == {"pre_count": 3, "target_count": 2, "final_count": 2, "unobserved_count": 1}
