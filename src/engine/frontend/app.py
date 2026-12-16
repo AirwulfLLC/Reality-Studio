@@ -364,9 +364,10 @@ class TrainingApplication:
     def _release_run_resources(self) -> None:
         """Drop the finished run's GPU-heavy objects before the next one is built.
         Call with rendering suspended: the trainer's buffers must not be released mid-flight."""
-        if self.pipeline is not None:
+        gpu = self.pipeline.runtime if self.pipeline is not None else None
+        if gpu is not None:
             try:
-                self.pipeline.runtime.wait_for_idle()
+                gpu.wait_for_idle()
             except Exception as error:                 # noqa: BLE001
                 report_exception("[hub] draining the queue before release failed",
                                  error, self._viewer.state)
@@ -378,7 +379,8 @@ class TrainingApplication:
         self.scene_context = None
         self.config = None              # re-resolved by _prepare_scene
         self.profiler = None            # already closed by _run_training_and_post
-
+        if gpu is not None:
+            gpu.wait_for_idle()  # Only now does the driver get the memory back, for the next run to plan with.
 
     def run_training_and_post(self, *, hold_viewer: bool = True) -> ResultInfo | None:
         """Train, write post-training artifacts, and publish the completed result.
@@ -551,7 +553,7 @@ class TrainingApplication:
         self._stream_targets = args.image_residency == "stream"
         structure = self._densify_mode == DensificationMode.STRUCTURE_AWARE
         module = _module_for_reflection(self.device, session)
-        target_bytes = 0 if self._stream_targets else (
+        resident_bytes = (
             len(scene.train_indices) * scene.width * scene.height
             * (4 + (8 if structure else 0)))
         ppisp_view_count = len(scene.train_indices) if self._config.ppisp else 0
@@ -564,7 +566,7 @@ class TrainingApplication:
                 ppisp_view_count=ppisp_view_count, **shape)
             if not args.no_viewer:
                 total += estimate_pipeline_bytes(module, viewer_only=True, **shape)
-            return total + target_bytes
+            return total + (0 if self._stream_targets else resident_bytes)
 
         requested = args.max_splats
         available = available_bytes(args.vram_budget_gib, self.device.info.adapter_name)
@@ -573,16 +575,23 @@ class TrainingApplication:
                   f"capacity {requested:,} splats unchecked")
             return requested
         capacity = fit_capacity(requested, available, cost)
+        if capacity < requested and not self._stream_targets:
+            print("[memory] the photos do not fit on the GPU beside the splats: streaming them", flush=True)
+            self._stream_targets = True
+            capacity = fit_capacity(requested, available, cost)
         if capacity < scene.initial_gaussian_count:
             raise RuntimeError(
-                f"VRAM budget of {available / GIB:.2f} GiB cannot hold the "
-                f"{scene.initial_gaussian_count:,} initial points; lower --sh-degree, "
-                f"--downsample more, or pass --no-viewer / --image-residency stream")
+                f"Not enough video memory: {max(0.0, available / GIB):.1f} GB can be used, and "
+                f"{cost(scene.initial_gaussian_count) / GIB:.1f} GB is the least this needs. Close other programs "
+                f"that use the graphics card, then continue.")
         if capacity < requested:
             print(f"[memory] WARNING: --max-splats {requested:,} does not fit the VRAM "
                   f"budget; capacity lowered to {capacity:,} (densification stops "
                   f"growing there)")
-        print(f"[memory] {available / GIB:.2f} GiB available; planned "
+        measured = query_video_memory(self.device.info.adapter_name)
+        inside = "" if measured is None else (f" ({measured[0] / GIB:.2f} GiB budget, "
+                                              f"{measured[1] / GIB:.2f} GiB in use by this program)")
+        print(f"[memory] {available / GIB:.2f} GiB available{inside}; planned "
               f"{cost(capacity) / GIB:.2f} GiB for {capacity:,} splats")
         return capacity
 

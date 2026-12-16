@@ -10,6 +10,7 @@ import re
 import secrets
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -80,6 +81,24 @@ def _memory_gb() -> float | None:
         return None
 
 
+def _video() -> list[str]:
+    """Each graphics card with its memory and driver, as Windows registers them."""
+    if os.name != "nt":
+        return []
+    import winreg
+    found = []
+    place = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    for n in range(16):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"{place}\{n:04d}") as k:
+                name, driver = (str(winreg.QueryValueEx(k, v)[0]) for v in ("DriverDesc", "DriverVersion"))
+                size = int(winreg.QueryValueEx(k, "HardwareInformation.qwMemorySize")[0]) / 2**30
+        except (OSError, TypeError, ValueError):  # Virtual screens have no memory of their own.
+            continue
+        found.append(f"{name}, {size:.1f} GB, driver {driver}")
+    return found
+
+
 @lru_cache(maxsize=1)
 def _gpus() -> tuple[str, ...]:
     return tuple(crash.gpus())  # a separate process: slow the first time, kept after
@@ -93,15 +112,41 @@ def machine() -> dict:
     except OSError:
         free = None
     return {"aertak": __version__, "system": platform.platform(), "python": sys.version.split()[0],
-            "cpu": _cpu(), "cores": os.cpu_count(), "memory_gb": _memory_gb(), "gpus": list(_gpus()),
+            "cpu": _cpu(), "cores": os.cpu_count(), "memory_gb": _memory_gb(), "gpus": list(_gpus()), "video_cards": _video(),
             "graphics_api": s.get("gpu_api") or "", "gpu": s.get("gpu") or "", "free_disk_gb": free}
 
 
-def logs() -> list[Path]:
-    """The latest session's logs: its own (the one that did not end cleanly, if any, else the newest),
-    Studio's (rewritten at each start) and the service's (only its last start is sent)."""
-    return [p for p in (crash.find_log(), config.HOME / "studio.log", config.HOME / "service.log")
-            if p is not None and p.is_file()]
+def logs() -> dict[str, Path]:
+    """The latest session's logs by name: its own (the one that did not end cleanly, if any, else the
+    newest), Studio's (rewritten at each start), the service's (only its last start is sent) and those of
+    the steps of the latest run and of the latest one that failed."""
+    found = {p.name: p for p in (crash.find_log(), config.HOME / "studio.log", config.HOME / "service.log")
+             if p is not None and p.is_file()}
+    runs = _runs()
+    for run in ([r for r in runs if r.get("state") == "failed"][-1:] + runs[-1:]):
+        for path in dict.fromkeys(p for p in (*(s.get("log") for s in run["steps"]), run.get("log")) if p):
+            if path not in map(str, found.values()) and Path(path).is_file():
+                name = re.sub(r"[^\w-]+", "-", Path(path).parent.name, flags=re.A)
+                found[f"run-{run['id']}-{name}.log"] = Path(path)
+    return found
+
+
+def _runs() -> list[dict]:
+    """The queue's runs that have started, oldest first."""
+    return sorted((r for r in config.read_json(config.HOME / "queue.json") or [] if r.get("started")),
+                  key=lambda r: r["started"])
+
+
+def _history() -> str:
+    """The last runs and how each of their steps went."""
+    lines = []
+    for run in _runs()[-8:]:
+        lines.append(f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(run['started']))}  run {run['id']}  "
+                     f"{run.get('preset') or 'no preset'}: {run['state']}"
+                     + (f"  ERROR: {run['error']}" if run.get("error") else ""))
+        lines += [f"    {s['title']} ({s['item']}): {s['state']}, {100 * (s.get('fraction') or 0):.0f}%, "
+                  f"{s.get('seconds') or 0:.0f} s {s.get('detail') or ''}".rstrip() for s in run["steps"]]
+    return "\n".join(lines)
 
 
 def _anonymous(data: bytes) -> bytes:
@@ -132,9 +177,11 @@ def report(with_logs: bool, with_machine: bool) -> bytes:
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             if with_machine:
                 z.writestr("machine.json", json.dumps(machine(), indent=2))
-            for path in logs() if with_logs else []:
+            if with_logs and (history := _history()):
+                z.writestr("runs.log", _anonymous(history.encode()))
+            for name, path in logs().items() if with_logs else ():
                 try:
-                    z.writestr(path.name, _tail(path, size))
+                    z.writestr(name, _tail(path, size))
                 except OSError:
                     pass
         if out.tell() <= MAX_ZIP or size < 64 * 1024:

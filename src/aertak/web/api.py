@@ -558,7 +558,7 @@ def make_app(service, local: bool) -> FastAPI:
     @api.get("/feedback")
     def feedback_contents():
         """What a feedback report would send along: this machine's code and description, and the logs' names."""
-        return {"sender": computer.code(), "machine": feedback.machine(), "logs": [p.name for p in feedback.logs()]}
+        return {"sender": computer.code(), "machine": feedback.machine(), "logs": ["runs.log", *feedback.logs()]}
 
     @api.post("/feedback")
     def send_feedback(new: Feedback):

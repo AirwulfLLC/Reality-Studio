@@ -21,6 +21,7 @@ from aertak.projects import MODEL, safe_name
 REFRESH_S = 0.7
 WATCH_S = 5.0
 LOG_CHARS = 60_000
+SMALL_GPU = 10 * 1024**3  # bytes of video memory
 
 EXPLORER, PROJECT, CLASSIC = "explorer", "project", "classic"
 
@@ -113,9 +114,11 @@ class StudioLink:
         self.shown_scene = ""
         self.region: ShownRegion | None = None
         self.tiles: list[dict] = []
-        self.follow = True
+        self.follow = True  # Show each result when it is ready, until the user picks something else.
+        self.live: bool | None = None  # Show the model while it trains; None: not known yet, by the GPU's memory.
         self._preview_path = ""
         self._preview_framed = False
+        self._left = False  # The preview is being replaced.
         self._watched_at = 0.0
         self._asked: queue.Queue = queue.Queue()
         self._views: queue.Queue = queue.Queue()
@@ -280,12 +283,20 @@ class StudioLink:
 
     def _watch(self) -> str:
         """The run to ask for previews of the model it trains, now and then."""
-        run = self.live_run() if self.active and self.follow else None
+        run = self.live_run() if self.active and self.follow and self._live() else None
         if (run is None or time.time() - self._watched_at < WATCH_S or not any(
                 s["state"] == "running" and s["step"] in ("train", "refine") for s in run["steps"])):
             return ""
         self._watched_at = time.time()
         return run["id"]
+
+    def _live(self) -> bool:
+        """Off at first on a small GPU: the preview takes memory the training needs."""
+        if self.live is None:
+            from engine.backend.platform import query_video_memory
+            measured = query_video_memory(self.hub.app.device.info.adapter_name)
+            self.live = measured is None or measured[0] >= SMALL_GPU
+        return self.live
 
     def reload(self) -> None:
         """Presets or settings changed."""
@@ -303,8 +314,9 @@ class StudioLink:
     def _follow_runs(self, project: dict) -> None:
         """Watch the model being made, and show each result when it is ready."""
         run = self.live_run()
-        if run is not None and run["state"] == "running" and self.follow:
+        if run is not None and run["state"] == "running" and self.follow and self.live:
             preview = run.get("preview")
+            self._left = False
             if preview and preview["path"] != self._preview_path:
                 self._preview_path = preview["path"]
                 self._views.put(("preview", preview))
@@ -314,10 +326,14 @@ class StudioLink:
             if state == "done" and self._last_states.get(key) not in (None, "done") and self.follow:
                 _, chunk, item = key.split("/")
                 self.show(chunk, item)
+                self._left = True
                 found = self.find(chunk, item)
                 if found is not None:
                     self.say(f"{found['name']} is ready")
         self._last_states = {**self._last_states, **states}
+        if self.shown[2] == "preview" and not self._left and (run is None or run["state"] != "running"):  # It failed or was stopped.
+            self._left = True
+            self._show_best(project)
 
     def _read_log(self, log: dict | None) -> None:
         if log is None:
@@ -346,21 +362,25 @@ class StudioLink:
         self.project, self.project_id = None, project_id
         self.log_text, self._log_at, self._log_of = "", 0, ""
         self._last_states, self._preview_path, self.follow = {}, "", True
-        self._preview_framed = False
+        self._preview_framed = self._left = False
 
         def load(client):
             project = client.get(f"/projects/{project_id}")
             if self.project_id != project_id:
                 return
             self.project = project
-            every = [i for c in project["chunks"] for i in c["items"] if i["state"] == "done"]
-            best = ([i for i in every if i["kind"] == MODEL and i["star"]]
-                    or [i for i in every if i["kind"] == MODEL][-1:] or every[-1:])
-            if best:
-                self.show(best[0]["chunk"], best[0]["id"])
-            else:
-                self._views.put(("clear", None))
+            self._show_best(project)
         self.ask(load)
+
+    def _show_best(self, project: dict) -> None:
+        """The starred model, else the newest, else the newest alignment, else nothing."""
+        every = [i for c in project["chunks"] for i in c["items"] if i["state"] == "done"]
+        best = ([i for i in every if i["kind"] == MODEL and i["star"]]
+                or [i for i in every if i["kind"] == MODEL][-1:] or every[-1:])
+        if best:
+            self.show(best[0]["chunk"], best[0]["id"])
+        else:
+            self._views.put(("clear", None))
 
     def close_tab(self, project_id: str) -> None:
         if project_id in self.open_tabs:
@@ -649,7 +669,7 @@ class StudioLink:
         import numpy as np
 
         from engine.data.ply import gaussians_to_snapshot
-        if self.page != PROJECT or not self.follow:
+        if self.page != PROJECT or not self.follow or not self.live or self.live_run() is None:
             return
         try:
             splats = np.load(what["path"])

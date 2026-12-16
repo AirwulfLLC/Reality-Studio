@@ -328,7 +328,7 @@ def refine(job: Job) -> None:
             try:
                 return trainer.train(scene, tile.photos, tile.points, seed, over, wide)
             except RuntimeError as error:
-                if "VRAM budget" not in str(error) or reach == margin:
+                if "Not enough video memory" not in str(error) or reach == margin:
                     raise
                 job.log("too many splats around this tile for the GPU: using fewer")
 

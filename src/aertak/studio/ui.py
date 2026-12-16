@@ -1146,7 +1146,11 @@ class StudioPanels:
                 link.call("POST", f"/runs/{run['id']}/resume")
         running = run["state"] == "running"
         if running and any(s["state"] == "running" and s["step"] in ("train", "refine") for s in run["steps"]):
-            _, link.follow = imgui.checkbox("Show the model while it trains", link.follow)
+            changed, on = imgui.checkbox("Show the model while it trains", bool(link.live and link.follow))
+            if changed:
+                link.live = on
+                link.follow = link.follow or on
+            self._tip("It takes video memory, so it starts off on cards with less than 10 GB.")
 
     def _phases(self, st, s: dict) -> None:
         from engine.survey.status import phases

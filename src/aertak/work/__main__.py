@@ -9,6 +9,18 @@ from pathlib import Path
 from aertak.work.job import Job, Stopped
 
 
+def in_words(error: BaseException) -> str:
+    """What to tell the user; the log has the error itself."""
+    text = str(error)
+    low = text.lower()
+    if any(w in low for w in ("out_of_device_memory", "out of device memory", "e_outofmemory", "0x8007000e")):
+        return ("The graphics card ran out of memory. Close other programs that use it, and untick \"Show the "
+                "model while it trains\", then continue.")
+    if isinstance(error, MemoryError) or "unable to allocate" in low:
+        return "The computer ran out of memory (RAM). Close other programs, then continue."
+    return text or type(error).__name__
+
+
 def main() -> int:
     job = Job(sys.argv[1])
     os.environ["AERTAK_RUN_DIR"] = str(Path(job["temp"]) / "training")
@@ -22,7 +34,7 @@ def main() -> int:
         return 2
     except Exception as error:                         # noqa: BLE001 - reported to the service
         traceback.print_exc()
-        job.emit("error", message=str(error) or type(error).__name__)
+        job.emit("error", message=in_words(error))
         return 1
     return 0
 

@@ -2,6 +2,18 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## Unreleased
+
+**Fixed**
+- Graphics cards with 8 GB or less: projects of more than 250 photos stopped with a "VRAM budget" error, or trained every tile after the first with far fewer splats. Each tile's video memory is now given back before the next one starts.
+- Fast presets: when the photos do not fit in video memory beside the splats, they are streamed from the computer's memory, with the same result.
+- After training fails or is stopped, the 3D view goes back to the last finished model or alignment by itself.
+
+**Better**
+- Memory errors say in plain words what happened and what to do.
+- "Show the model while it trains" starts off on cards with less than 10 GB, where it takes memory the training needs.
+- A report sent with logs now has the log of the step that failed, how the last runs went, and the graphics card's memory and driver.
+
 ## 0.2.11
 
 **New**

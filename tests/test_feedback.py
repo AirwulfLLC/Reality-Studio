@@ -118,3 +118,21 @@ def test_public_logs_name_no_account_and_no_keys(site, tmp_path):
     log = zipfile.ZipFile(io.BytesIO(feedback.report(True, False))).read("service.log").decode()
     assert "ario" not in log and "abc" not in log.lower()
     assert "Documents\\a.jpg" in log and "/c" in log and "D:\\Photos\\wall.jpg" in log
+
+
+def test_the_log_of_the_step_that_failed_goes_too(site, tmp_path):
+    for name in ("gs-1", "gs-2"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "log.txt").write_text(f"FAILED: {name}\n")
+
+    def run(n, state, error=""):
+        return {"id": f"r{n}", "state": state, "started": float(n), "preset": "fast-gs", "error": error, "steps": [
+            {"title": "Train model", "item": f"gs-{n}", "state": state, "fraction": 0.5, "seconds": 9.0,
+             "detail": "tile 2 of 2", "log": str(tmp_path / f"gs-{n}" / "log.txt")}]}
+    queued = {"id": "r3", "state": "queued", "steps": []}
+    (tmp_path / "queue.json").write_text(json.dumps([run(1, "failed", "Not enough video memory"), run(2, "done"), queued]))
+    zipped = zipfile.ZipFile(io.BytesIO(feedback.report(True, True)))
+    assert zipped.read("run-r1-gs-1.log").strip() == b"FAILED: gs-1" and "run-r2-gs-2.log" in zipped.namelist()
+    history = zipped.read("runs.log").decode()
+    assert "fast-gs: failed  ERROR: Not enough video memory" in history and "50%, 9 s tile 2 of 2" in history
+    assert "video_cards" in json.loads(zipped.read("machine.json"))

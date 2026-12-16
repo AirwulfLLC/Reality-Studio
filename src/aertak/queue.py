@@ -358,8 +358,11 @@ class Queue:
             path.with_suffix(".control").unlink(missing_ok=True)
             path.write_text(json.dumps(job, indent=1), encoding="utf-8")
             run["job"], run["log"] = str(path), str(folder / "log.txt")
+            step["log"] = run["log"]
             log = open(run["log"], "a", encoding="utf-8", errors="replace", newline="\n")
-            log.write(f"\n== {step['title']} ({step['tool']}) - {time.strftime('%Y-%m-%d %H:%M:%S')} - computer {computer.code()}\n")
+            log.write(f"\n== {step['title']} ({step['tool']}) - {time.strftime('%Y-%m-%d %H:%M:%S')} - computer {computer.code()}\n"
+                      f"[run] preset {run['preset'] or 'none'}, {project.photo_count(run['chunk'])} photos, "
+                      f"settings {json.dumps(step['settings'])}\n")
             log.flush()
             proc = subprocess.Popen(
                 [sys.executable, "-u", "-m", "aertak.work", str(path)], cwd=str(config.work_dir()),
@@ -385,6 +388,10 @@ class Queue:
         """Read a step's output until it ends, then record how it went."""
         error, result, shown = "", {}, 0.0
         with log:
+            total, free = gpu_memory()
+            if total:
+                log.write(f"[run] GPU memory: {free:.1f} of {total:.1f} GB free\n")
+                log.flush()
             for line in proc.stdout:
                 if not line.startswith(MARK):
                     if line.startswith("iter") and time.time() - shown < 5.0:
