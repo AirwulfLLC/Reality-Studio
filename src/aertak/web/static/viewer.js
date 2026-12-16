@@ -18,10 +18,11 @@ function button(text, title, act) {
   return b;
 }
 
-function niceLength(metres) {
+function niceLength(metres, units) {
   const power = 10 ** Math.floor(Math.log10(metres));
   const digit = metres / power;
   const n = (digit >= 5 ? 5 : digit >= 2 ? 2 : 1) * power;
+  if (units) return [n, Number(n.toPrecision(1)) + " units"];
   return [n, n >= 1000 ? n / 1000 + " km" : n >= 1 ? n + " m" : Math.round(n * 100) + " cm"];
 }
 
@@ -49,9 +50,9 @@ export function openViewer(box, load, photos) {
     notice.hidden = !text;
   }
 
-  function setScale(metresPerPixel) {
+  function setScale(metresPerPixel, units) {
     if (!metresPerPixel) { scale.hidden = true; return; }
-    const [metres, text] = niceLength(metresPerPixel * 130);
+    const [metres, text] = niceLength(metresPerPixel * 130, units);
     scale.hidden = false;
     scaleText.textContent = text;
     scaleLine.style.width = metres / metresPerPixel + "px";
@@ -156,6 +157,10 @@ function fromWorld(x, y) {
   return [x * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI];
 }
 
+function boxOf([west, south, east, north]) {
+  return [...toWorld(west, north), ...toWorld(east, south)];
+}
+
 function mapView(parts, map, place, keep, ground) {
   const { layer, tools, foot, hint, setScale } = parts;
   const canvas = make("canvas");
@@ -175,7 +180,9 @@ function mapView(parts, map, place, keep, ground) {
   setGround(chosen === null || chosen === undefined ? "osm" : chosen);
   const over = { name: "", url: map.tiles[0] + "?v=" + map.version, min: map.minzoom, max: map.maxzoom };
   const tiles = new Map(), pointers = new Map();
-  const [x0, y1] = toWorld(map.bounds[0], map.bounds[1]), [x1, y0] = toWorld(map.bounds[2], map.bounds[3]);
+  // Photos without GPS: a plain grid in the model's own units, at no place on Earth.
+  const placed = map.georeferenced;
+  const [x0, y0, x1, y1] = placed ? boxOf(map.bounds) : map.box;
   let width = 1, height = 1, dpr = 1, wanted = false, closed = false, pinch = 0, waiting = 0;
   let at = place;
 
@@ -216,7 +223,8 @@ function mapView(parts, map, place, keep, ground) {
     if (under) paint(under, 0, 0, 1 - 1e-9, 1 - 1e-9);
     paint(over, x0, y0, x1, y1);
     const lat = fromWorld(at.x, at.y)[1];
-    setScale(WORLD * Math.cos(lat * Math.PI / 180) / pixels());
+    if (placed) setScale(WORLD * Math.cos(lat * Math.PI / 180) / pixels());
+    else setScale(map.width / pixels(), true);
     keep(at);
   }
 
@@ -260,8 +268,9 @@ function mapView(parts, map, place, keep, ground) {
   canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, spot(e)); pinch = 0; });
   canvas.addEventListener("pointermove", e => {
     const [sx, sy] = spot(e), p = pixels();
-    const [lon, lat] = fromWorld(at.x + (sx - width / 2) / p, at.y + (sy - height / 2) / p);
-    foot.textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    const x = at.x + (sx - width / 2) / p, y = at.y + (sy - height / 2) / p, [lon, lat] = fromWorld(x, y);
+    foot.textContent = placed ? `${lat.toFixed(6)}, ${lon.toFixed(6)}`
+      : `x ${((x - 0.5) * map.width).toFixed(2)}, y ${((0.5 - y) * map.width).toFixed(2)}`;
     const last = pointers.get(e.pointerId);
     if (!last) return;
     pointers.set(e.pointerId, [sx, sy]);
@@ -290,9 +299,10 @@ function mapView(parts, map, place, keep, ground) {
     select.append(option);
   }
   select.addEventListener("change", () => { saved("basemap", select.value); setGround(select.value); ask(); });
-  tools.append(select, button("+", "Zoom in", () => zoomAt(width / 2, height / 2, 1)),
+  if (placed) tools.append(select);
+  tools.append(button("+", "Zoom in", () => zoomAt(width / 2, height / 2, 1)),
     button("−", "Zoom out", () => zoomAt(width / 2, height / 2, -1)), button("Fit", "Show all of it", fit));
-  hint.textContent = "Drag to move, scroll to zoom";
+  hint.textContent = "Drag to move, scroll to zoom" + (placed ? "" : ". Not georeferenced: the photos have no GPS.");
   const size = new ResizeObserver(() => {
     width = layer.clientWidth || 1;
     height = layer.clientHeight || 1;

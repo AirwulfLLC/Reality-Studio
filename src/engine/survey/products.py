@@ -27,8 +27,12 @@ def utm_wkt(zone: int, south: bool) -> str:
             f'AUTHORITY["EPSG","{(32700 if south else 32600) + zone}"]]')
 
 
-def write_prj(tif: Path, zone: int, south: bool) -> Path:
+def write_prj(tif: Path, zone: int, south: bool) -> Path | None:
+    """The coordinate system beside ``tif``; none for zone 0 (photos without GPS)."""
     prj = tif.with_suffix(".prj")
+    if not zone:
+        prj.unlink(missing_ok=True)
+        return None
     prj.write_text(utm_wkt(zone, south), encoding="ascii")
     return prj
 
@@ -37,7 +41,8 @@ def write_mosaic(path: Path, tiles: list[dict], zone: int, south: bool, bands: i
                  dtype: str = "Byte", nodata: float | None = None) -> Path | None:
     """A GDAL VRT that shows every tile as one raster (QGIS opens it directly).
 
-    ``tiles``: {path, x0, y1, gsd, width, height} with x0/y1 in CRS metres."""
+    ``tiles``: {path, x0, y1, gsd, width, height} with x0/y1 in CRS metres.
+    Zone 0 (photos without GPS): no coordinate system is written."""
     tiles = [t for t in tiles if Path(t["path"]).is_file()]
     if not tiles:
         return None
@@ -48,7 +53,7 @@ def write_mosaic(path: Path, tiles: list[dict], zone: int, south: bool, bands: i
     y0 = min(t["y1"] - t["height"] * t["gsd"] for t in tiles)
     W, H = int(math.ceil((x1 - x0) / gsd)), int(math.ceil((y1 - y0) / gsd))
     lines = [f'<VRTDataset rasterXSize="{W}" rasterYSize="{H}">',
-             f"  <SRS>{escape(utm_wkt(zone, south))}</SRS>",
+             *([f"  <SRS>{escape(utm_wkt(zone, south))}</SRS>"] if zone else []),
              f"  <GeoTransform>{x0!r}, {gsd!r}, 0, {y1!r}, 0, {-gsd!r}</GeoTransform>"]
     colors = ("Red", "Green", "Blue", "Alpha")
     for b in range(1, bands + 1):

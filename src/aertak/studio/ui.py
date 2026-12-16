@@ -986,6 +986,9 @@ class StudioPanels:
         if target is not None and len(models) > 1:
             st._dim(f"Refine, orthophoto and surface model start from {target['name']}. "
                     "Click another model in Objects to change it.")
+        if self._no_gps(chunk, target):
+            st._dim("These photos have no GPS: the orthophoto and the surface model are level but not "
+                    "georeferenced, and are measured in the model's own units, not metres.")
         if aligned and self.steps.get("align", {}).get("on"):
             _, self.realign = imgui.checkbox("Align again", self.realign)
             self._tip("The photos are already aligned, so this step is skipped. Tick to align them again; "
@@ -1019,6 +1022,11 @@ class StudioPanels:
             return ""
         target = self._target(chunk)
         return target["id"] if target else ""
+
+    def _no_gps(self, chunk: dict, model: dict | None) -> bool:
+        """Whether the alignment of ``model``, else the chunk's, is in no coordinate system."""
+        align = self.link.find(chunk["id"], (model or {}).get("alignment") or chunk["base"]["alignment"])
+        return bool(align) and align.get("crs") == "local"
 
     def _target(self, chunk: dict) -> dict | None:
         """The model a step starts from: the one shown, else the best."""
@@ -1395,7 +1403,8 @@ class StudioPanels:
         rows = [("Preset", preset["title"] if preset else ("" if item["kind"] != MODEL else "Custom")),
                 ("Splats", f"{item['splats']:,}" if item.get("splats") else ""),
                 ("Photos", f"{item['registered']:,} of {item['photos']:,} placed" if item.get("registered") else ""),
-                ("Refined from", item.get("refined_from", "")), ("Alignment", item.get("alignment", ""))]
+                ("Refined from", item.get("refined_from", "")), ("Alignment", item.get("alignment", "")),
+                ("Coordinates", "None (no GPS)" if item.get("crs") == "local" else item.get("crs", ""))]
         total = 0.0
         for s in item.get("steps", []):
             total += s.get("seconds", 0.0)

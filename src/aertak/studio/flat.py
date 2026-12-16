@@ -32,9 +32,12 @@ def from_world(x: float, y: float) -> tuple[float, float]:
     return x * 360 - 180, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y))))
 
 
-def nice_length(metres: float) -> tuple[float, str]:
+def nice_length(metres: float, units: bool = False) -> tuple[float, str]:
+    """A round length of at most ``metres``, and its words; ``units``: of a model without GPS, not metres."""
     power = 10.0 ** math.floor(math.log10(metres))
     n = next(d for d in (5, 2, 1) if metres / power >= d or d == 1) * power
+    if units:
+        return n, f"{n:g} units"
     return n, f"{n / 1000:g} km" if n >= 1000 else f"{n:g} m" if n >= 1 else f"{n * 100:.0f} cm"
 
 
@@ -289,8 +292,12 @@ class FlatViews:
             self._note(st, vp, about.get("error") or "Preparing the map", waiting="error" not in about)
             return
         link, sc, io_ = self.link, st.scale, imgui.get_io()
-        x0, y1 = to_world(*about["bounds"][:2])
-        x1, y0 = to_world(*about["bounds"][2:])
+        placed = about["georeferenced"]
+        if placed:
+            x0, y1 = to_world(*about["bounds"][:2])
+            x1, y0 = to_world(*about["bounds"][2:])
+        else:
+            x0, y0, x1, y1 = about["box"]
         ground = next((b for b in about["basemaps"] if b["id"] == link.settings.get("basemap")), None)
 
         def fit() -> tuple[float, float, float]:
@@ -333,9 +340,8 @@ class FlatViews:
             spinner(draw, vp.x + vp.w / 2, vp.y + vp.h / 2, sc, "Loading the map")
 
         p = 256 * 2 ** zoom
-        lat = from_world(x, y)[1]
-        per_pixel = WORLD * math.cos(math.radians(lat)) / p
-        metres, text = nice_length(per_pixel * 130 * sc)
+        per_pixel = WORLD * math.cos(math.radians(from_world(x, y)[1])) / p if placed else about["width"] / p
+        metres, text = nice_length(per_pixel * 130 * sc, not placed)
         left, low = vp.x + 14 * sc, vp.y + vp.h - 12 * sc
         self._chip(st, left, low - 8 * sc, text)
         draw.add_rect_filled(imgui.ImVec2(left, low - 4 * sc), imgui.ImVec2(left + metres / per_pixel, low),
@@ -343,29 +349,36 @@ class FlatViews:
         draw.add_rect(imgui.ImVec2(left, low - 4 * sc), imgui.ImVec2(left + metres / per_pixel, low), 0xFF000000)
         right, words = vp.x + vp.w - 10 * sc, []
         if hovered:
-            lon, lat = from_world(x + (mouse.x - vp.x - vp.w / 2) / p, y + (mouse.y - vp.y - vp.h / 2) / p)
-            words.append(f"{lat:.6f}, {lon:.6f}")
+            mx, my = x + (mouse.x - vp.x - vp.w / 2) / p, y + (mouse.y - vp.y - vp.h / 2) / p
+            if placed:
+                lon, lat = from_world(mx, my)
+                words.append(f"{lat:.6f}, {lon:.6f}")
+            else:
+                words.append(f"x {(mx - 0.5) * about['width']:.2f}, y {(0.5 - my) * about['width']:.2f}")
         if ground:
             words.append(ground["attribution"])
+        if not placed:
+            words.append("Not georeferenced (no GPS)")
         if words:
             self._chip(st, right, vp.y + vp.h - 10 * sc, "    ".join(words), True)
 
         size = imgui.get_frame_height()
         gap = 4 * sc
         combo = min(190 * sc, vp.w / 2)
-        imgui.set_cursor_screen_pos(imgui.ImVec2(right - combo - 2 * (size + gap) - 52 * sc - gap, vp.y + 10 * sc))
-        picked = self.panels._combo("##ground", ground["id"] if ground else "",
-                                    [("", "No background map"), *((b["id"], b["title"]) for b in about["basemaps"])],
-                                    combo)
-        if picked is not None:
-            link.settings = {**link.settings, "basemap": picked}
-            link.set(basemap=picked)
-        self.panels._tip("The map behind. Its pictures come from the internet.")
-        for words, by in (("+", 1.0), ("-", -1.0)):
+        imgui.set_cursor_screen_pos(imgui.ImVec2(right - (combo if placed else -gap) - 2 * (size + gap) - 52 * sc - gap,
+                                                 vp.y + 10 * sc))
+        if placed:
+            picked = self.panels._combo("##ground", ground["id"] if ground else "", [
+                ("", "No background map"), *((b["id"], b["title"]) for b in about["basemaps"])], combo)
+            if picked is not None:
+                link.settings = {**link.settings, "basemap": picked}
+                link.set(basemap=picked)
+            self.panels._tip("The map behind. Its pictures come from the internet.")
             imgui.same_line(0, gap)
+        for words, by in (("+", 1.0), ("-", -1.0)):
             if imgui.button(f"{words}##zoom", imgui.ImVec2(size, size)):
                 zoom_at(vp.x + vp.w / 2, vp.y + vp.h / 2, by)
-        imgui.same_line(0, gap)
+            imgui.same_line(0, gap)
         if imgui.button("Fit", imgui.ImVec2(52 * sc, size)):
             x, y, zoom = fit()
         self._at[key] = (x, y, zoom)

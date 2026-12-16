@@ -1,4 +1,4 @@
-"""Georeferenced TIFFs written strip by strip, so a raster never has to fit in memory."""
+"""GeoTIFFs written strip by strip, so a raster never has to fit in memory."""
 from __future__ import annotations
 
 import struct
@@ -18,10 +18,11 @@ class GeoTiff:
     """Give :meth:`add` the rows from north to south, then leave the ``with`` block."""
 
     def __init__(self, path: Path, width: int, height: int, bands: int, kind: str, x0: float,
-                 y1: float, pixel: float, epsg: int | None, nodata: float | None = None) -> None:
+                 y1: float, pixel: float, epsg: int | None, nodata: float | None = None,
+                 note: str = "") -> None:
         self.path, self.width, self.height, self.bands = Path(path), int(width), int(height), bands
         self.kind, self.x0, self.y1, self.pixel = np.dtype(kind), x0, y1, pixel
-        self.epsg, self.nodata = epsg, nodata
+        self.epsg, self.nodata, self.note = epsg, nodata, note
         self.big = self.width * self.height * bands * self.kind.itemsize > BIG
         self._rows: list[np.ndarray] = []
         self._held = 0
@@ -88,6 +89,8 @@ class GeoTiff:
             tags.append((338, 3, [2]))
         if self.epsg:
             tags.append((34735, 3, [1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, self.epsg]))
+        if self.note:
+            tags.append((270, 2, f"{self.note}\0".encode()))
         if self.nodata is not None:
             tags.append((42113, 2, f"{self.nodata:g}\0".encode()))
         tags.sort()

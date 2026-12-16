@@ -32,12 +32,13 @@ alignment and its measurements are in [docs/alignment.md](docs/alignment.md).
   training, orthophoto and surface model all run as GPU compute shaders.
 - **Any GPU**: Vulkan or Direct3D 12, dedicated or integrated, chosen in Studio's settings (a
   dedicated GPU is picked first). No CUDA toolkit, no vendor lock-in.
-- **Any photos**: JPEG, PNG, TIFF, WebP or BMP, with GPS in their EXIF.
+- **Any photos**: JPEG, PNG, TIFF, WebP or BMP, with or without GPS in their EXIF.
 - **Any size**: memory is measured on the GPU and the work is sized to it. Large surveys are
   adjusted whole, so there are no seams, and trained in tiles of 250 photos so a large site keeps
   the detail of a small one.
 - **Georeferenced**: GPS and gimbal angles give the start; the result is placed in UTM with a
-  robust GPS fit, and every product carries its coordinate system.
+  robust GPS fit, and every product carries its coordinate system. Photos without GPS work too, but
+  their products are not georeferenced.
 
 ## Screenshots
 
@@ -59,8 +60,8 @@ alignment and its measurements are in [docs/alignment.md](docs/alignment.md).
   them; drone photos, camera photos and video frames.
 - 3D Gaussian splat models at four qualities (Ultrafast to Quality+), with live preview while training.
 - Detail refinement on sharper photos.
-- Orthophotos and digital surface models as georeferenced GeoTIFFs, from draft to full photo
-  resolution.
+- Orthophotos and digital surface models as GeoTIFFs, from draft to full photo resolution;
+  georeferenced when the photos have GPS.
 - Presets for the common jobs (Fast ortho, Fast DSM, Fast GS, Balanced, Maximum, Align only), or
   any step on its own. Every step queues; new models never replace old ones.
 - A reconstruction region (a turned box, made automatically) that every step keeps to; edit it in

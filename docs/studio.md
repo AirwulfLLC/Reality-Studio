@@ -34,7 +34,8 @@ The buttons above the view choose what is shown, in Studio and in the browser:
 
 - **3D**: the model.
 - **Orthophoto** and **Surface model**: from above, over a background map (OpenStreetMap, another one or
-  none, chosen at the top right). Its pictures come from the internet and are kept on this PC.
+  none, chosen at the top right). Its pictures come from the internet and are kept on this PC. There is no
+  map behind when the photos have no GPS.
 - **Photos**: one at a time. Arrow keys or the strip below for another, scroll to zoom.
 
 **Big splats** (viewer tools) hides splats much larger than the model's typical one: haze, blobs and
@@ -71,6 +72,19 @@ for an exact solve on the GPU: higher is slower and places weakly linked photos 
 
 Training again adds a model (GS 2, GS 3...) to the chunk and never replaces one.
 Older `.perfgs` projects and survey folders open with **Open...**.
+
+## Photos without GPS
+
+They are aligned from the matches alone, and the orthophoto and the surface model are made as usual, but
+**not georeferenced**:
+
+- Up comes from the cameras, taken as held level (not rolled to one side). North is not known: the top of the
+  picture is an arbitrary direction.
+- The scale is not known. Lengths, pixel sizes and heights are in the model's own units, not metres; height 0 is
+  about the ground. **Pixel size** and **Cell size** in cm do nothing: choose the detail.
+- The GeoTIFFs name no coordinate system and have no `.prj`. A GIS opens them with plain x and y around 0, the
+  two on top of each other.
+- The views have no background map, and **Share** gives no map tile links, as there is no place to show them.
 
 ## Reconstruction region
 

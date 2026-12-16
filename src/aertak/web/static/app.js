@@ -390,8 +390,8 @@ async function shareDialog(id, model, has) {
     el("p", { class: "dim" }, "Anyone on this network who has these links can see this model, without logging in."),
     copyLine("Page with the 3D model and maps", base),
     copyLine("3D model for other programs (.rad)", base + "/scene.rad"),
-    has.ortho ? copyLine("Orthophoto tiles (QGIS, Leaflet, Cesium)", base + "/orthophoto/tiles/{z}/{x}/{y}.png") : null,
-    has.surface ? copyLine("Surface model tiles", base + "/surface/tiles/{z}/{x}/{y}.png") : null,
+    has.placed && has.ortho ? copyLine("Orthophoto tiles (QGIS, Leaflet, Cesium)", base + "/orthophoto/tiles/{z}/{x}/{y}.png") : null,
+    has.placed && has.surface ? copyLine("Surface model tiles", base + "/surface/tiles/{z}/{x}/{y}.png") : null,
     el("button", { class: "stop", type: "button", onclick: () => act(async () => {
       await api("DELETE", "/shares/" + token);
       box.close();
@@ -539,8 +539,11 @@ function showProject(id) {
     now = p.chunks.find(c => c.id === chunkBox.value) || p.chunks[0];
     const t = target(), has = t ? t.made || [] : [];
     form.update(now.steps, { align: !!now.base.alignment, train: !!t, refine: !!(t && t.refined_from), ortho: has.includes("ortho"), dsm: has.includes("dsm") }, t && t.name);
-    basis.textContent = t && now.items.filter(i => i.kind === "model").length > 1
-      ? `Refine, orthophoto and surface model start from ${t.name}. Click another model in Objects to change it.` : "";
+    const align = now.items.find(i => i.id === (t && t.alignment || now.base.alignment));
+    basis.textContent = (t && now.items.filter(i => i.kind === "model").length > 1
+      ? `Refine, orthophoto and surface model start from ${t.name}. Click another model in Objects to change it. ` : "")
+      + (align && align.crs === "local" ? "These photos have no GPS: the orthophoto and the surface model are level but not georeferenced, "
+        + "and are measured in the model's own units, not metres." : "");
     const seen = items.find(i => i.chunk + "/" + i.id === viewed);
     const raster = seen ? JSON.stringify([viewed, seen.files, seen.ortho_seconds, seen.dsm_seconds]) : "";
     if (raster !== maps) {
@@ -572,10 +575,11 @@ function showProject(id) {
       ...c.items.map(i => row(i, i.state !== "done" ? WORDS[i.state] : i.kind === "model" ? (i.splats ? (i.splats / 1e6).toFixed(2) + "M" : "")
         : `${i.registered ?? ""} of ${i.photo_count ?? i.photos ?? ""}`))]));
     const item = items.find(i => picked === i.chunk + "/" + i.id);
-    act(() => showDetail(item));
+    const align = item && items.find(i => i.chunk === item.chunk && i.id === item.alignment);
+    act(() => showDetail(item, !align || align.crs !== "local"));
   }
 
-  async function showDetail(item) {
+  async function showDetail(item, placed) {
     if (!item) { detail.replaceChildren(); return; }
     const place = `/projects/${id}/items/${item.chunk}/${item.id}`;
     const model = item.kind === "model";
@@ -583,14 +587,14 @@ function showProject(id) {
     if (picked !== item.chunk + "/" + item.id) return;
     const facts = model ? [["Preset", presetTitle(item.preset)], ["Splats", item.splats ? item.splats.toLocaleString() : ""],
       ["Refined from", item.refined_from], ["Alignment", item.alignment]]
-      : [["Photos", `${item.registered ?? "?"} of ${item.photo_count ?? "?"}`], ["Made with", item.aligner], ["Coordinates", item.crs], ["Tiles", item.tiles]];
+      : [["Photos", `${item.registered ?? "?"} of ${item.photo_count ?? "?"}`], ["Made with", item.aligner], ["Coordinates", item.crs === "local" ? "None (no GPS)" : item.crs], ["Tiles", item.tiles]];
     const times = item.steps.filter(s => s.seconds).map(s => [STEP[s.step] || s.step, clock(s.seconds)]);
     if (times.length) times.push(["Total time", clock(total(item))]);
     detail.replaceChildren(el("hr"), el("h2", {}, item.name),
       el("dl", {}, [...facts, ...times].filter(f => f[1]).map(f => [el("dt", {}, f[0]), el("dd", { class: "num" }, String(f[1]))])),
       el("div", { class: "row" },
         model && item.state === "done" && can("share") ? el("button", { onclick: () => act(() => shareDialog(id, item, {
-          ortho: files.some(f => f.name.endsWith(".tif") && !f.name.endsWith("dsm.tif")), surface: files.some(f => f.name.endsWith("dsm.tif")) })) }, "Share") : null,
+          placed, ortho: files.some(f => f.name.endsWith(".tif") && !f.name.endsWith("dsm.tif")), surface: files.some(f => f.name.endsWith("dsm.tif")) })) }, "Share") : null,
         model && can("edit") ? el("button", { class: "quiet", onclick: () => act(() => api("PATCH", place, { star: !item.star }), refresh) }, item.star ? "Unstar" : "Star") : null,
         !can("edit") ? null : el("button", { class: "quiet", onclick: () => {
           const name = prompt("New name", item.name);

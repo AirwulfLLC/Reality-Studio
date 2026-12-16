@@ -2,6 +2,11 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## Unreleased
+
+**Fixed**
+- Photos without GPS: the orthophoto and the surface model are made too; until now both steps were skipped. They are level, but not georeferenced: no coordinate system is written, and their units are the model's own, not metres.
+
 ## 0.2.14
 
 **Better**

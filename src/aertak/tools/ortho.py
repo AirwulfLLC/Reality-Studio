@@ -16,20 +16,20 @@ DETAIL = ("draft", "standard", "full"), ("Draft", "Standard", "Full")
 
 TOOLS = [
     Tool(name="ortho", title="Orthophoto", step=ORTHO, run=_ortho,
-         about="Georeferenced orthophoto in colour (GeoTIFF).",
+         about="Orthophoto in colour (GeoTIFF). Georeferenced when the photos have GPS.",
          licence="BSD-3-Clause (Electronic Arts)", gpu_gb=lambda facts: 8.0,
          settings=(
              Setting("detail", "Detail", "standard", *DETAIL,
                      about="Full is as sharp as the photos, with no size limit."),
              Setting("pixel_cm", "Pixel size (cm)", 0.0, minimum=0.0, maximum=1000.0, advanced=True,
-                     about="0 follows the detail."),
+                     about="0 follows the detail, as do photos without GPS."),
          )),
     Tool(name="dsm", title="Surface model", step=DSM, run=_surface,
-         about="Georeferenced heights of the ground, trees and roofs (GeoTIFF).",
+         about="Heights of the ground, trees and roofs (GeoTIFF). Georeferenced when the photos have GPS.",
          licence="BSD-3-Clause (Electronic Arts)",
          settings=(
              Setting("detail", "Detail", "standard", *DETAIL),
              Setting("cell_cm", "Cell size (cm)", 0.0, minimum=0.0, maximum=1000.0, advanced=True,
-                     about="0 follows the detail."),
+                     about="0 follows the detail, as do photos without GPS."),
          )),
 ]

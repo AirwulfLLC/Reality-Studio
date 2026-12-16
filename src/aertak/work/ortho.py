@@ -15,6 +15,8 @@ STANDARD_PX = 16384
 FULL_PX = 100_000
 PREVIEW_PX = 2048
 DSM_CELLS = 4
+LOCAL_NOTE = ("Not georeferenced: the photos have no GPS. Level, but its place, its size and its north are "
+              "arbitrary; lengths and heights are in the model's own units, not metres.")
 
 
 def _renderer(data: dict):
@@ -34,7 +36,7 @@ def _renderer(data: dict):
 
 
 def _pixel(result: dict, settings: dict, photo_px: int) -> float:
-    """Metres per orthophoto pixel."""
+    """Metres (without GPS: model units) per orthophoto pixel."""
     if settings.get("pixel_cm"):
         return float(settings["pixel_cm"]) / 100.0
     photo = float(result["gsd"])
@@ -79,7 +81,14 @@ class _Scene:
                 raise RuntimeError("the model has nothing in the reconstruction region")
             self.data = T.crop(self.data, inside)
         self.result, self.frame = engine.result, engine.frame
-        self.epsg = (32700 if self.frame.south else 32600) + self.frame.zone
+        self.local = self.frame.local
+        self.epsg = None if self.local else (32700 if self.frame.south else 32600) + self.frame.zone
+        self.note = LOCAL_NOTE if self.local else ""
+        self.settings = dict(job.settings)
+        if self.local:
+            job.log("The photos have no GPS: what is made is not georeferenced, and its units are not metres.")
+            if any([self.settings.pop(key, 0) for key in ("pixel_cm", "cell_cm")]):
+                job.log("A size in cm needs GPS: the detail sets it instead.")
         self.plan = X.PlanFrame.of((0.0, 0.0, 1.0), True)
         self.means = np.asarray(self.data["means"], dtype=np.float64)
         zlo, zhi = self.result["zrange"]
@@ -127,6 +136,9 @@ class _Scene:
         X.world_file(path, x0, y1, size)
         return {"path": str(path), "x0": x0, "y1": y1, "gsd": size, "width": width, "height": height}
 
+    def size(self, length: float) -> str:
+        return f"{length:.4g} units" if self.local else f"{length * 100:.1f} cm"
+
 
 def _open_map(job: Job, rasters: list[dict]) -> None:
     from aertak import maptiles
@@ -135,32 +147,15 @@ def _open_map(job: Job, rasters: list[dict]) -> None:
         maptiles.build(Path(raster["path"]), job.folder("model") / "levels", job.check)
 
 
-def _no_gps(job: Job, what: str) -> bool:
-    """Whether the photos had no GPS (the model is in no coordinate system); then the step is skipped."""
-    import json as J
-    try:
-        frame = J.loads((job.folder("alignment") / "survey.json").read_text(encoding="utf-8"))["frame"]
-    except (OSError, KeyError, ValueError):
-        return False
-    if frame.get("zone"):
-        return False
-    job.log(f"skipped: the photos have no GPS, so the model is in no coordinate system and has no {what}")
-    job.result(skipped="no GPS")
-    return True
-
-
 def ortho(job: Job) -> None:
     """The orthophoto of a model."""
     from PIL import Image
-    if _no_gps(job, "orthophoto"):
-        return
-
     from engine.frontend.viewer import exports as X
     from engine.survey import products as P
     started = time.perf_counter()
     scene = _Scene(job)
-    pixel = _pixel(scene.result, job.settings, int(job.get("photo_px") or 1600))
-    limit = FULL_PX if job.settings.get("detail") == "full" or job.settings.get("pixel_cm") else STANDARD_PX
+    pixel = _pixel(scene.result, scene.settings, int(job.get("photo_px") or 1600))
+    limit = FULL_PX if scene.settings.get("detail") == "full" or scene.settings.get("pixel_cm") else STANDARD_PX
     render = _renderer(scene.data)
     folder = job.folder("model") / "ortho"
     folder.mkdir(parents=True, exist_ok=True)
@@ -172,7 +167,7 @@ def ortho(job: Job) -> None:
         path = folder / f"{name}.tif"
         shrink = max(1, math.ceil(max(width, height) / PREVIEW_PX))
         small = []
-        with GeoTiff(path, width, height, 4, "u1", x0 + ox, y1 + oy, gsd, scene.epsg) as tif:
+        with GeoTiff(path, width, height, 4, "u1", x0 + ox, y1 + oy, gsd, scene.epsg, note=scene.note) as tif:
             for top in range(0, height, X.TILE_PX):
                 rows = min(X.TILE_PX, height - top)
                 strip = _row(render, X, scene.plan, extent, gsd, width, top, rows, job.check)
@@ -183,7 +178,7 @@ def ortho(job: Job) -> None:
                              f"orthophoto {width:,} x {height:,} px")
         Image.fromarray(np.concatenate(small), "RGBA").save(folder / f"{name}_preview.png")
         tiles.append(scene.place(path, extent, gsd, width, height))
-        job.log(f"{path.name}: {width:,} x {height:,} px, {gsd * 100:.1f} cm per pixel")
+        job.log(f"{path.name}: {width:,} x {height:,} px, {scene.size(gsd)} per pixel")
     files = [Path(t["path"]).name for t in tiles]
     if len(tiles) > 1:
         P.write_mosaic(folder / "orthophoto.vrt", tiles, scene.frame.zone, scene.frame.south)
@@ -196,15 +191,13 @@ def ortho(job: Job) -> None:
 
 def surface(job: Job) -> None:
     """The surface model (DSM) of a model."""
-    if _no_gps(job, "surface model"):
-        return
     from engine.frontend.viewer import exports as X
     from engine.survey import products as P
     started = time.perf_counter()
     scene = _Scene(job)
-    given = float(job.settings.get("cell_cm") or 0.0) / 100.0
-    cell = given or _pixel(scene.result, job.settings, int(job.get("photo_px") or 1600)) * DSM_CELLS
-    limit = (FULL_PX if given or job.settings.get("detail") == "full" else STANDARD_PX) // DSM_CELLS
+    given = float(scene.settings.get("cell_cm") or 0.0) / 100.0
+    cell = given or _pixel(scene.result, scene.settings, int(job.get("photo_px") or 1600)) * DSM_CELLS
+    limit = (FULL_PX if given or scene.settings.get("detail") == "full" else STANDARD_PX) // DSM_CELLS
     folder = job.folder("model") / "ortho"
     folder.mkdir(parents=True, exist_ok=True)
     dems, (ox, oy, oz) = [], scene.frame.origin
@@ -217,10 +210,11 @@ def surface(job: Job) -> None:
         dem = np.where(dem == X.NODATA, X.NODATA, dem + oz).astype(np.float32)
         height, width = dem.shape
         path = folder / f"{name}_dsm.tif"
-        with GeoTiff(path, width, height, 1, "f4", x0 + ox, y1 + oy, size, scene.epsg, X.NODATA) as tif:
+        with GeoTiff(path, width, height, 1, "f4", x0 + ox, y1 + oy, size, scene.epsg, X.NODATA,
+                     scene.note) as tif:
             tif.add(dem)
         dems.append(scene.place(path, extent, size, width, height))
-        job.log(f"{path.name}: {width:,} x {height:,} cells of {size * 100:.1f} cm")
+        job.log(f"{path.name}: {width:,} x {height:,} cells of {scene.size(size)}")
     files = [Path(d["path"]).name for d in dems]
     if len(dems) > 1:
         P.write_mosaic(folder / "dsm.vrt", dems, scene.frame.zone, scene.frame.south, bands=1, dtype="Float32",

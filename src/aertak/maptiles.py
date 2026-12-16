@@ -21,6 +21,7 @@ SIZE = 256
 SMALLEST = 512
 CACHED = 256
 WORLD = 2 * math.pi * 6378137.0
+DEEPEST = 26
 RAMP = np.array([[48, 18, 59], [70, 107, 227], [40, 187, 235], [50, 241, 151], [163, 252, 60],
                  [237, 208, 58], [251, 128, 34], [209, 49, 5], [122, 4, 3]], np.float32)
 _TYPES = {1: "B", 2: "s", 3: "H", 4: "I", 12: "d", 16: "Q"}
@@ -221,20 +222,11 @@ class Layer:
         levels = json.loads((folder / f"{path.stem}.json").read_text())["levels"]
         self.levels = [Raster(folder / n) for n in levels]
         base = self.levels[0]
-        zone = base.epsg % 100
-        if base.epsg // 100 not in (326, 327) or not 1 <= zone <= 60:
-            raise ValueError(f"{path.name} is not in a UTM system")
-        self.zone, self.south = zone, base.epsg // 100 == 327
-        self.surface = base.bands == 1
-        from engine.frontend.geo import utm_to_wgs84
-        x1, y0 = base.x0 + base.width * base.pixel, base.y1 - base.height * base.pixel
-        corners = [utm_to_wgs84(x, y, self.zone, self.south) for x in (base.x0, x1) for y in (y0, base.y1)]
-        lons, lats = [c[0] for c in corners], [c[1] for c in corners]
-        self.bounds = (min(lons), min(lats), max(lons), max(lats))
-        across = WORLD * math.cos(math.radians(sum(self.bounds[1::2]) / 2))
-        self.maxzoom = min(24, max(1, math.ceil(math.log2(across / (SIZE * base.pixel)) - 0.2)))
-        extent = max(base.width, base.height) * base.pixel
-        self.minzoom = max(0, min(self.maxzoom, math.floor(math.log2(across / extent)) - 1))
+        self.local, self.surface = not base.epsg, base.bands == 1
+        if self.local:
+            self._plain(base)
+        else:
+            self._utm(path, base)
         self.heights = (0.0, 1.0)
         if self.surface:
             small = self.levels[-1]
@@ -242,12 +234,40 @@ class Layer:
             values = values[values != small.nodata]
             if values.size:
                 low, high = np.percentile(values, [8, 98])
-                self.heights = (float(low), max(float(high), float(low) + 0.5))
+                self.heights = (float(low), max(float(high), float(low) + (1e-6 if self.local else 0.5)))
+
+    def _plain(self, base: Raster) -> None:
+        """In no coordinate system (photos without GPS): a plain grid of the model's units around the
+        middle of the tiles, at no place on Earth."""
+        x1, y0 = base.x0 + base.width * base.pixel, base.y1 - base.height * base.pixel
+        self.bounds = (0.5 + base.x0 / WORLD, 0.5 - base.y1 / WORLD, 0.5 + x1 / WORLD, 0.5 - y0 / WORLD)
+        self._zooms(base, WORLD, DEEPEST)
+
+    def _zooms(self, base: Raster, across: float, deepest: int) -> None:
+        self.maxzoom = min(deepest, max(1, math.ceil(math.log2(across / (SIZE * base.pixel)) - 0.2)))
+        extent = max(base.width, base.height) * base.pixel
+        self.minzoom = max(0, min(self.maxzoom, math.floor(math.log2(across / extent)) - 1))
+
+    def _utm(self, path: Path, base: Raster) -> None:
+        zone = base.epsg % 100
+        if base.epsg // 100 not in (326, 327) or not 1 <= zone <= 60:
+            raise ValueError(f"{path.name} is not in a UTM system")
+        self.zone, self.south = zone, base.epsg // 100 == 327
+        from engine.frontend.geo import utm_to_wgs84
+        x1, y0 = base.x0 + base.width * base.pixel, base.y1 - base.height * base.pixel
+        corners = [utm_to_wgs84(x, y, self.zone, self.south) for x in (base.x0, x1) for y in (y0, base.y1)]
+        lons, lats = [c[0] for c in corners], [c[1] for c in corners]
+        self.bounds = (min(lons), min(lats), max(lons), max(lats))
+        across = WORLD * math.cos(math.radians(sum(self.bounds[1::2]) / 2))
+        self._zooms(base, across, 24)
 
     def _sample(self, z: int, x: int, y: int):
         steps = np.linspace(0, 1, 17)
-        lon, lat = lonlat(z, x + steps[None, :].repeat(17, 0), y + steps[:, None].repeat(17, 1))
-        east, north = utm(lon, lat, self.zone, self.south)
+        across, down = x + steps[None, :].repeat(17, 0), y + steps[:, None].repeat(17, 1)
+        if self.local:
+            east, north = (across / 2 ** z - 0.5) * WORLD, (0.5 - down / 2 ** z) * WORLD
+        else:
+            east, north = utm(*lonlat(z, across, down), self.zone, self.south)
         base = self.levels[0]
         if (east.max() < base.x0 or east.min() > base.x0 + base.width * base.pixel or north.min() > base.y1
                 or north.max() < base.y1 - base.height * base.pixel):
@@ -297,7 +317,7 @@ class Layer:
         rgb = RAMP[i] + (RAMP[i + 1] - RAMP[i]) * (at - i)[..., None]
         full = weight[..., 0] > 0.1
         flat = np.where(full, height, height[full].mean() if full.any() else 0.0)
-        dy, dx = np.gradient(flat, max(ground, 0.05))
+        dy, dx = np.gradient(flat, ground if self.local else max(ground, 0.05))
         light = (1 + 0.7 * dx - 0.7 * dy) / np.sqrt(1 + dx * dx + dy * dy)
         rgb = rgb * np.clip(0.55 + 0.45 * light, 0.3, 1.25)[..., None]
         return np.concatenate([rgb, np.where(full, 255.0, 0.0)[..., None]], 2).clip(0, 255).astype(np.uint8)
@@ -327,7 +347,7 @@ class Tiles:
 
     def png(self, paths: list[Path], folder: Path, z: int, x: int, y: int) -> bytes | None:
         from PIL import Image
-        if not (0 <= z <= 26 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        if not (0 <= z <= DEEPEST and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
             return None
         whole = None
         for layer in self.layers(paths, folder):
@@ -343,7 +363,11 @@ class Tiles:
     def about(self, paths: list[Path], folder: Path) -> dict:
         layers = self.layers(paths, folder)
         bounds = [f(v) for f, v in zip((min, min, max, max), zip(*(la.bounds for la in layers)))]
-        out = {"tilejson": "3.0.0", "scheme": "xyz", "bounds": bounds,
+        local = layers[0].local
+        # Without GPS no ``bounds`` (they are longitudes and latitudes): ``box`` is where in the grid of tiles
+        # (0 to 1, from the top left) the raster is, ``width`` how many of the model's units the grid is wide.
+        out = {"tilejson": "3.0.0", "scheme": "xyz", "georeferenced": not local,
+               **({"box": bounds, "width": WORLD} if local else {"bounds": bounds}),
                "minzoom": min(la.minzoom for la in layers), "maxzoom": max(la.maxzoom for la in layers)}
         if layers[0].surface:
             out["heights"] = [round(min(la.heights[0] for la in layers), 2),

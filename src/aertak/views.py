@@ -116,7 +116,7 @@ class Views:
         paths = self._paths(project, item, name)
         return {**about, "name": f"{project.name} - {MAPS[name]}",
                 "version": int(max(p.stat().st_mtime for p in paths)),
-                "basemaps": basemap.sources(about["bounds"]),
+                "basemaps": basemap.sources(about["bounds"]) if about["georeferenced"] else [],
                 "tiles": [f"{address}/tiles/{{z}}/{{x}}/{{y}}.png"]}
 
     def png(self, project: Project, item: dict, name: str, z: int, x: int, y: int) -> bytes | None:
