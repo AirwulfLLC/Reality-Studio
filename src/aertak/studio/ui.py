@@ -83,7 +83,6 @@ class StudioPanels:
         self._form: dict[str, str] = {}
         self._tutorial_page = 0
         self._tutorial_active = False
-        self._tutorial_popup_open = False
         from aertak.studio.flat import FlatViews
         self.flat = FlatViews(self)
 
@@ -173,14 +172,11 @@ class StudioPanels:
     def start_tutorial(self) -> None:
         self._tutorial_page = 0
         self._tutorial_active = True
-        self._tutorial_popup_open = False
 
     def _tutorial(self, st) -> None:
         from imgui_bundle import imgui
 
         if self.link.tutorial_pending and not self._tutorial_active:
-            if self._dialog is not None:
-                return
             self.start_tutorial()
         if not self._tutorial_active:
             return
@@ -199,50 +195,49 @@ class StudioPanels:
             ("Region and camera tools",
              "Viewer tools below the Process and Objects panels include controls such as Big splats, reconstruction Region, measurements, saved views, and Camera path when available. The Region limits processing and display; the camera path animates and records a flight through a model."),
             ("Preferences and Help",
-             "The Projects page's Local network panel contains network, storage, GPU, and licensing options. File > Preferences sets the reconstruction-region percentage and update checks. Help contains this tour, the full online UI guide, controls, and About."),
+             "The Projects page's Local network panel contains network, storage, GPU, and licensing options. File > Preferences sets the reconstruction-region percentage and update checks. Help contains this tour, the online documentation, controls, and About."),
         )
         name = "###aertak_tutorial"
-        if not self._tutorial_popup_open:
-            imgui.open_popup(name)
-            self._tutorial_popup_open = True
+        if not imgui.is_popup_open(name):
+            # A dialog or a menu closes the tour's window: go on from the same page once it is gone.
+            P = imgui.PopupFlags_
+            if self._dialog is None and not imgui.is_popup_open("", P.any_popup_id.value | P.any_popup_level.value):
+                imgui.open_popup(name)
+            return  # Drawn from the next frame: the Escape that closed a dialog must not close the tour too.
         vp, sc = imgui.get_main_viewport(), st.scale
-        imgui.set_next_window_pos(vp.get_center(), imgui.Cond_.appearing.value, imgui.ImVec2(0.5, 0.5))
-        imgui.set_next_window_size(imgui.ImVec2(560 * sc, 0))
+        imgui.set_next_window_pos(vp.get_center(), imgui.Cond_.always.value, imgui.ImVec2(0.5, 0.5))
+        imgui.set_next_window_size(imgui.ImVec2(min(560 * sc, vp.size.x - 16 * sc), 0))
         W = imgui.WindowFlags_
         if imgui.begin_popup_modal(name, None, W.no_title_bar.value | W.always_auto_resize.value)[0]:
             title, body = pages[self._tutorial_page]
             self._text(st, title, 1.35, bold=True)
             imgui.spacing()
-            imgui.push_text_wrap_pos(520 * sc)
+            # As tall as the longest page, so that the buttons stay in place.
+            wide = imgui.get_content_region_avail().x
+            tall = max(imgui.calc_text_size(text, False, wide).y for _, text in pages)
+            top = imgui.get_cursor_pos_y()
             imgui.text_wrapped(body)
-            imgui.pop_text_wrap_pos()
-            imgui.spacing()
+            imgui.set_cursor_pos_y(top + tall + imgui.get_style().item_spacing.y)
             imgui.separator()
-            imgui.text_disabled(f"{self._tutorial_page + 1} of {len(pages)}")
-            imgui.same_line()
-            if self._tutorial_page > 0 and imgui.button("Back"):
-                self._tutorial_page -= 1
-            if self._tutorial_page > 0:
-                imgui.same_line()
+            st._dim(f"{self._tutorial_page + 1} of {len(pages)}", wrap=False)
             last = self._tutorial_page == len(pages) - 1
-            if st._primary_button("Finish" if last else "Next"):
-                if last:
-                    self._end_tutorial()
-                else:
-                    self._tutorial_page += 1
+            third = (wide - 2 * imgui.get_style().item_spacing.x) / 3
+            size = imgui.ImVec2(third, imgui.get_frame_height() * 1.25)
+            closing = imgui.button("Skip", size) or imgui.is_key_pressed(imgui.Key.escape)
             imgui.same_line()
-            if imgui.button("Skip"):
-                self._end_tutorial()
-            if imgui.is_key_pressed(imgui.Key.escape):
-                self._end_tutorial()
+            imgui.begin_disabled(self._tutorial_page == 0)
+            if imgui.button("Back", size):
+                self._tutorial_page -= 1
+            imgui.end_disabled()
+            imgui.same_line()
+            if st._primary_button("Finish" if last else "Next", width=third):
+                closing = closing or last
+                self._tutorial_page += not last
+            if closing:
+                imgui.close_current_popup()
+                self._tutorial_active = False
+                self.link.mark_tutorial_seen()
             imgui.end_popup()
-
-    def _end_tutorial(self) -> None:
-        from imgui_bundle import imgui
-        imgui.close_current_popup()
-        self._tutorial_active = False
-        self._tutorial_popup_open = False
-        self.link.mark_tutorial_seen()
 
     def _explorer(self, st, width: float) -> None:
         from imgui_bundle import imgui

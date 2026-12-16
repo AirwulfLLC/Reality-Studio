@@ -21,7 +21,7 @@ DEFAULTS = {
     "gpu": "",  # The GPU's name; empty: a dedicated GPU before an integrated one.
     "live_view": "",  # Show the model while it trains, "on" or "off"; empty: on, but a small GPU asks first.
     "update_check": True,  # Look for a newer version on opening and offer to install it.
-    "tutorial_seen": True,  # Existing settings files skip first-run onboarding; users can replay from Help.
+    "tutorial_seen": False,  # The tour opens by itself until it is finished or skipped.
 }
 GPU_APIS = ("vulkan", "d3d12", "metal")
 GPU_CHOICES = ("auto", *GPU_APIS)
@@ -86,7 +86,13 @@ def gpu_api() -> str:
 
 
 def settings() -> dict:
-    return {**DEFAULTS, **(read_json(HOME / "settings.json") or {})}
+    file = HOME / "settings.json"
+    saved = read_json(file)
+    if saved is None:
+        # A file that cannot be read is left alone: closing the tour would write over it.
+        return {**DEFAULTS, "tutorial_seen": file.exists()}
+    # The installer writes a file with only the projects folder. One with more, from before the tour, has been used.
+    return {**DEFAULTS, "tutorial_seen": bool(saved.keys() - {"projects"}), **saved}
 
 
 def change(**values) -> dict:

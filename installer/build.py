@@ -37,7 +37,8 @@ LOCK = HERE / "requirements.lock"
 RUNTIME_FORMAT = 1  # raise when the staged runtime changes in a way the package list does not show
 # Committed files the installed app does not run from.
 LEFT_OUT = ("tests/", "scripts/", "installer/", "site/", "docs/images/", ".github/", ".claude/", ".gitignore",
-            "MANIFEST.in", "setup.py", "install.bat", "install.ps1", "CONTRIBUTING.md", "AGENTS.md", "patches/")
+            "MANIFEST.in", "setup.py", "install.bat", "install.ps1", "CONTRIBUTING.md", "AGENTS.md", "patches/",
+            "mkdocs.yml", "docs/CNAME", "docs/index.md")  # The documentation site's own files.
 PYTHON_EXES = ("python.exe", "pythonw.exe")
 # Parts of CPython the app never uses.
 PYTHON_LEFT_OUT = ("Doc", "include", "libs", "Tools", "Scripts", "Lib/site-packages", "Lib/test", "Lib/idlelib",

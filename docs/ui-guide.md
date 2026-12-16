@@ -6,12 +6,13 @@ This guide describes the desktop Studio window and the matching project pages in
 
 ### Top menu bar
 
-- **File**: open the project explorer, create a project, open an existing project or result, and open Preferences when the service is ready. The viewer can also save the current frame as a PNG or quit.
+- **File**: open the project explorer, create a project, open an existing project or result, and open Preferences when the service is ready. It also exports measurements, an orthophoto and videos of the open scene, compares it with another model, saves the current frame as a PNG, and quits.
+- **Workflow** (not shown in a project): **Add photo folders...**, **Align photos**, **Train model** and **Orthophoto + DSM**, for photos or a survey opened directly in the viewer.
 - **View**: show or hide the inspector, statistics, axis gizmo, orbit pivot, navigation hints, adaptive resolution, and choose a background color.
 - **Camera**: frame the scene, orbit around its centre, reset the view, level the horizon, step through dataset cameras, or switch to free-fly navigation.
 - **Tools**: viewer tools supplied by the open scene, such as measurements, saved views, camera paths, and reconstruction-region controls when applicable.
-- **Help**: start or replay the guided tour, open this guide, check for updates, show controls and shortcuts, open error logs, and read About.
-- **Feedback**: send a report or idea. The dialog can include recent logs and machine information; review the form before sending.
+- **Help**: start or replay the guided tour, open this documentation, check for updates, show controls and shortcuts, open error logs, and read About.
+- **Feedback**: send a report or idea. **It is posted publicly on GitHub**, with the pictures, logs and computer description you include. Only your email stays private. Untick what you do not want to send, and leave out photos and places you do not want to share.
 
 The top bar also shows the current run status and frame rate. The viewer's inspector can be toggled from View or with **F1**.
 
@@ -19,7 +20,7 @@ The top bar also shows the current run status and frame rate. The viewer's inspe
 
 The explorer is the starting page. **New project** asks for a project name, folder, and photos. **Open...** opens an Aertak project, older `.perfgs` survey, or supported 3D model. The page lists projects and their activity; use the project menu for open, process, show in folder, remove from the list, or delete actions. Dragging a photo folder into Studio is another way to start.
 
-The side panel shows the **Queue** and **Local network** sections. Queue lists running and waiting work, lets you change the order of queued runs or stop them, and offers a resume action for stopped or failed runs. Local network controls whether browser pages are available, displays the address, and manages the admin password and program access keys. It also contains the network projects folder, GPU API and GPU selection, and the **Free noise pattern only** licensing option.
+The side panel shows the **Queue** and **Local network** sections. Queue lists running and waiting work, lets you change the order of queued runs or stop them, and offers a resume action for stopped or failed runs. Local network controls whether browser pages are available, displays the address, sets the admin password, and makes access keys for programs. It also contains the network projects folder, GPU API and GPU selection, and the **Free noise pattern only** licensing option.
 
 ### Project panel: Process
 
@@ -31,6 +32,21 @@ The left panel has **Process** and **Objects** tabs. Process is the workbench fo
 - **Start the ticked steps** queues the selected steps. While a run is active, its progress and log are shown here; use **Stop** to stop the run. Copy the log when reporting a problem.
 - **Align again** asks the run to align photos even when the chunk already has an alignment. The previous alignment remains available.
 
+The built-in presets:
+
+| Preset | What it makes |
+|---|---|
+| Fast ortho | Orthophoto, quickly. |
+| Fast DSM | Surface model (heights), quickly. |
+| High-res ortho | Orthophoto as sharp as the photos. |
+| High-res DSM | Surface model as fine as the photos allow. |
+| Fast GS | A 3D model in minutes. |
+| Medium GS | A 3D model with more detail. |
+| Balanced | 3D model, orthophoto and surface model. |
+| High-res GS | A detailed 3D model, refined on sharper photos. |
+| Maximum | Everything, as detailed as possible. Slow. |
+| Align only | Finds where every photo was taken from. |
+
 Presets are batches of steps. They do not prevent running a single step separately. Refining, orthophoto, and surface-model steps use the selected or best available model as their source.
 
 #### Built-in processing tools and settings
@@ -39,7 +55,7 @@ The tool drop-down appears when more than one tool is available for a step. Each
 
 | Step and tool | Main settings | Advanced settings |
 |---|---|---|
-| Align photos: GPS-guided alignment or Alignment from the matches | **Mask out the sky** (on by default) | Training photo size (800–6,000 px, default 1,600); video frame stride (default every 2nd frame); sequential matching by clip (off by default); Large-survey solver precision (Fast, Balanced, Precise) |
+| Align photos: GPS-guided alignment or Alignment from the matches | **Mask out the sky** (on by default) | Training photo size (800–6,000 px, default 1,600); Use every Nth video frame (default every 2nd); sequential matching by clip (off by default); Large-survey solver precision (Fast, Balanced, Precise) |
 | Train model: Gaussian splatting | Quality (Ultrafast, Balanced, Quality, Quality+; default Balanced); **Mask out the sky** | Steps (0 follows quality); Most splats (0 follows quality) |
 | Refine details: Detail refinement | Photo size (3,200 px or largest that fits; default 3,200 px); **Mask out the sky** | Steps per tile (default 4,000); Splat growth (default 1.6×); Base quality (default Balanced) |
 | Orthophoto | Detail (Draft, Standard, Full; default Standard) | Pixel size in cm (0 follows detail) |
@@ -63,15 +79,14 @@ The bar above the main view selects **3D**, **Orthophoto**, **Surface model**, o
 
 The **Viewer tools** section below the project panel contains sections that appear when relevant to the open result:
 
-- **Refine details** continues training on sharper copies of the source photos and makes a new model.
-- **Measure** adds points or notes, distances, polylines, areas, height differences, cut/fill volumes, and cross-sections. Measurements use metres when the model is georeferenced or calibrated; otherwise they use scene units. Export measurements from the Tools menu.
+- **Measure** adds points or notes, distances, polylines, areas, height differences, cut/fill volumes, and cross-sections. Measurements use metres when the model is georeferenced or calibrated; otherwise they use scene units. Export them with **Export...** in this section, or **File > Export measurements...**
 - **Photos** lets you click the model to find source photos that see that spot, inspect those photos, compare the model against its source images, and check model quality across photos.
 - **Export & compare** exports orthophotos and optional elevation models, records a video fly-through from saved views, compares two models or before and after refinement, and adjusts display detail for large models.
 - **Saved views** saves camera positions and plays a fly-through between them. Use **B** in the viewport to bookmark a view.
 - **Camera path** edits a detailed camera animation and can record its playback.
 - **Region** controls the turned box used to crop processing, display, and exports. Handles, exact coordinates, height, and rotation are available; **Hide everything outside** only affects display.
 - **Big splats** hides splats much larger than the typical splat, to reduce haze and floaters. It changes the view only.
-- **Georeference & map** chooses a coordinate reference system and origin and controls the minimap and map source. Only assign a coordinate system when you know the correct one.
+- **Georeference & map** chooses the coordinate reference system, shows the scene's offset, and controls the minimap and map source. Only assign a coordinate system when you know the correct one.
 
 ## Preferences and settings
 

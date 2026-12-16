@@ -1,0 +1,178 @@
+"""The tour of Studio: when it opens by itself, and its window, driven with a real ImGui and no graphics card."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from aertak import config
+
+imgui = pytest.importorskip("imgui_bundle").imgui
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "HOME", tmp_path)
+    return tmp_path
+
+
+@pytest.mark.parametrize("saved, seen", [
+    (None, False),                                             # run from the source code for the first time
+    ('{"projects": "D:\\\\Projects"}', False),                 # as the installer leaves it
+    ('{"projects": "D:\\\\Projects", "web": false}', True),    # used before there was a tour
+    ('{"tutorial_seen": false, "web": false}', False),
+    ('{"tutorial_seen": true}', True),
+    ('{"web": fal', True),                                     # unreadable: closing the tour must not replace it
+])
+def test_who_gets_the_tour(home, saved, seen):
+    if saved is not None:
+        (home / "settings.json").write_text(saved)
+    assert config.settings()["tutorial_seen"] is seen
+
+
+def test_another_setting_does_not_end_the_tour(home):
+    config.change(gpu_api="vulkan")
+    assert config.settings()["tutorial_seen"] is False
+    (home / "settings.json").write_text('{"web": false, "region_points": 80}')
+    config.change(region_points=70)
+    assert config.settings()["tutorial_seen"] is True
+
+
+def test_a_settings_file_in_use_does_not_reach_the_window(home, monkeypatch):
+    from aertak.studio.link import StudioLink
+
+    def busy(**_values):
+        raise PermissionError("in use")
+    monkeypatch.setattr(config, "change", busy)
+    asked = []
+    link = SimpleNamespace(tutorial_pending=True, ask=asked.append)
+    StudioLink.mark_tutorial_seen(link)
+    assert link.tutorial_pending is False and len(asked) == 1
+
+
+class Window:
+    """Studio's panels in a window of their own, with the mouse and the keyboard."""
+
+    def __init__(self, monkeypatch, width: int = 960, height: int = 540, scale: float = 1.0) -> None:
+        from aertak.studio.ui import StudioPanels
+        from engine.frontend.viewer.ui.studio import StudioUI
+        self.seen = 0
+        link = SimpleNamespace(tutorial_pending=True, mark_tutorial_seen=self._mark, page="project",
+                               ask_live=lambda: False, settings={"projects": "D:\\Projects"})
+        self.link, self.ui = link, StudioPanels(link)
+        self.st = SimpleNamespace(scale=scale, font_bold=None, font_regular=None, font_size=13 * scale)
+        for name in ("_primary_button", "_button", "_dim", "_colored"):
+            setattr(self.st, name, getattr(StudioUI, name).__get__(self.st))
+        self.io = imgui.get_io()
+        self.io.display_size = imgui.ImVec2(width, height)
+        self.io.backend_flags |= imgui.BackendFlags_.renderer_has_textures.value
+        self.io.set_ini_filename("")
+        imgui.get_style().font_size_base = 13 * scale
+        self.buttons: dict[str, tuple] = {}
+        real = imgui.button
+
+        def button(label, *size):
+            pressed = real(label, *size)
+            low, high = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+            box, wide = imgui.get_window_pos(), imgui.get_window_size()
+            self.buttons[label] = (low.x, low.y, high.x, high.y, box.x, box.x + wide.x)
+            return pressed
+        monkeypatch.setattr(imgui, "button", button)
+        self.frames()
+
+    def _mark(self) -> None:
+        self.seen += 1
+        self.link.tutorial_pending = False
+
+    def frames(self, count: int = 4) -> None:
+        for _ in range(count):
+            self.buttons.clear()
+            self.io.delta_time = 1 / 60
+            imgui.new_frame()
+            self.ui.full_page(self.st, 0, 0, 0)
+            imgui.render()
+
+    def click(self, label: str) -> None:
+        x0, y0, x1, y1, *_ = self.buttons[label]
+        self.io.add_mouse_pos_event((x0 + x1) / 2, (y0 + y1) / 2)
+        self.frames(2)
+        for down in (True, False):
+            self.io.add_mouse_button_event(0, down)
+            self.frames(2)
+
+    def escape(self) -> None:
+        for down in (True, False):
+            self.io.add_key_event(imgui.Key.escape, down)
+            self.frames(2)
+
+
+@pytest.fixture
+def context():
+    context = imgui.create_context()
+    imgui.set_current_context(context)
+    yield
+    imgui.destroy_context(context)
+
+
+@pytest.mark.parametrize("width, height, scale", [(960, 540, 1.0), (960, 540, 2.0), (560, 420, 1.0)])
+def test_every_button_is_inside_the_window(context, monkeypatch, width, height, scale):
+    window = Window(monkeypatch, width, height, scale)
+    places = set()
+    for page in range(7):
+        assert window.ui._tutorial_page == page
+        assert set(window.buttons) == {"Skip", "Back", "Finish" if page == 6 else "Next"}
+        for x0, y0, x1, y1, left, right in window.buttons.values():
+            assert max(left, 0) <= x0 < x1 <= min(right, width)
+            assert 0 <= y0 < y1 <= height
+        places.add(window.buttons["Skip"][:4])
+        window.click("Finish" if page == 6 else "Next")
+    assert len(places) == 1  # the buttons do not move from page to page
+    assert window.seen == 1 and not window.buttons
+
+
+def test_skip_escape_and_replay(context, monkeypatch):
+    window = Window(monkeypatch)
+    window.click("Skip")
+    assert window.seen == 1 and not window.buttons
+    window.ui.start_tutorial()
+    window.frames()
+    window.click("Next")
+    window.click("Back")
+    assert window.ui._tutorial_page == 0
+    window.escape()
+    assert window.seen == 2 and not window.buttons
+
+
+def test_photos_dropped_during_the_tour_do_not_end_it(context, monkeypatch):
+    window = Window(monkeypatch)
+    window.click("Next")
+    window.ui.ask_new(["D:\\Photos"])
+    window.frames()
+    assert "Make the project" in window.buttons and "Skip" not in window.buttons
+    window.escape()  # closes only the dialog
+    assert window.ui._dialog is None
+    assert "Skip" in window.buttons and window.ui._tutorial_page == 1 and not window.seen
+
+
+def test_the_guide_names_every_preset_and_setting():
+    from aertak.presets import BUILT_IN
+    from aertak.tools import all_tools
+    guide = (Path(__file__).parents[1] / "docs" / "ui-guide.md").read_text(encoding="utf-8")
+    names = [p["title"] for p in BUILT_IN.values()]
+    for tool in all_tools().values():
+        names += [tool.title, *(s.title.removesuffix(" (cm)") for s in tool.settings)]
+    assert not [n for n in names if n.lower() not in guide.lower()]
+
+
+def test_the_installer_leaves_out_the_documentation_site(monkeypatch):
+    root = Path(__file__).parents[1]
+    if not (root / ".git").exists():
+        pytest.skip("not a git checkout")
+    monkeypatch.syspath_prepend(str(root / "installer"))
+    import build
+    sys.modules.pop("build")
+    shipped = build.app_files()
+    assert "docs/studio.md" in shipped
+    assert not {"mkdocs.yml", "docs/CNAME", "docs/index.md"} & set(shipped)

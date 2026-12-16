@@ -103,8 +103,7 @@ class StudioLink:
         self.runs: list[dict] = []
         self.settings: dict = {}
         from aertak import config
-        saved_settings = config.read_json(config.HOME / "settings.json")
-        self.tutorial_pending = saved_settings is None or not bool(saved_settings.get("tutorial_seen", True))
+        self.tutorial_pending = not config.settings()["tutorial_seen"]
         self.presets: list[dict] = []
         self.default_preset = ""
         self.tools: list[dict] = []
@@ -187,8 +186,9 @@ class StudioLink:
 
     def mark_tutorial_seen(self) -> None:
         from aertak import config
-        config.change(tutorial_seen=True)
         self.tutorial_pending = False
+        # Off the UI thread: the file may be in use, which must not stop the window.
+        self.ask(lambda _client: config.change(tutorial_seen=True))
 
     def status(self) -> tuple[str, str]:
         """(badge, line) about everything that runs."""
