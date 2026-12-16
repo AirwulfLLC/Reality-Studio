@@ -113,15 +113,15 @@ PRESETS: dict[str, dict[str, Any]] = {
                   "densify_to": 1600, "grad_thresh": 0.00060,
                   "prune_blend_from": 650, "prune_blend_weight": 0.25},
     "balanced": {},
-    "quality": {"max_splats": 4_000_000, "sh_degree": 3, "iters": QUALITY_STEPS,
-                "final_splat_fraction": 0.75},
+    "quality": {"max_splats": 7_000_000, "sh_degree": 3, "iters": QUALITY_STEPS,
+                "final_splat_fraction": 0.75, "grad_thresh": 0.0003},
 }
 PRESETS["quality+"] = {**PRESETS["quality"], "iters": 0}
 
 PRESET_NOTES: dict[str, str] = {
     "ultrafast": "Fastest preview: fewer pixels per step and a small model.",
     "balanced": "Best accuracy per minute. Large scene: up to 10k steps, 6M splats.",
-    "quality": "Sharper fine detail for ~1.5x the time. Large scene: half-res photos, 15M splats.",
+    "quality": "Sharper fine detail for ~2.5x the time. Large scene: half-res photos, 15M splats.",
     "quality+": "Quality, trained until it stops improving. Large scene: up to 25M splats.",
 }
 

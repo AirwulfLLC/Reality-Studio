@@ -8,6 +8,9 @@ Each release's section here is the top of its release page on GitHub.
 - Large pictures and 4K videos of big models: the farthest parts could be missing, without a warning. The live view was not affected.
 - Photos without GPS that do not record their focal length: it is found from the matches in more surveys. A wrong guess could leave out a whole flight.
 
+**Better**
+- Quality and Quality+ show more fine detail: splats divide into finer ones sooner, and a tile may hold more of them, up to what the graphics card holds. Training takes longer and the models are about twice as large; Balanced and Ultrafast are unchanged.
+
 ## 0.2.12
 
 **New**

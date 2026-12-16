@@ -46,7 +46,7 @@ def _three_splats(device, **kwargs) -> TestPipeline:
 
 def test_preset_sort_workspace() -> None:
     parser = build_parser()
-    for preset, expected in (("ultrafast", 16_776_960), ("balanced", 16_776_960), ("quality", 24_000_000)):
+    for preset, expected in (("ultrafast", 16_776_960), ("balanced", 16_776_960), ("quality", 42_000_000)):
         assert default_sort_pairs(parser.parse_args(["--preset", preset]).max_splats) == expected
 
 

@@ -76,8 +76,8 @@ def test_presets_supply_defaults_that_explicit_flags_override() -> None:
     for name, pixels, sh, splats, steps, fraction in (
         ("ultrafast", 0.25, 2, 1_850_000, 3000, 1.0),
         ("balanced", 1.0, 2, 2_600_000, 3000, 1.0),
-        ("quality", 1.0, 3, 4_000_000, 3500, 0.75),
-        ("quality+", 1.0, 3, 4_000_000, 0, 0.75),
+        ("quality", 1.0, 3, 7_000_000, 3500, 0.75),
+        ("quality+", 1.0, 3, 7_000_000, 0, 0.75),
     ):
         args = parser.parse_args(["--preset", name])
         assert (args.stbn_pixel_fraction, args.sh_degree, args.max_splats) == (pixels, sh, splats)

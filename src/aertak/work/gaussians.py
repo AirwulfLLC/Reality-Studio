@@ -15,6 +15,7 @@ from aertak.work.job import Job, Stopped
 
 PREVIEW_S = 4.0
 PREVIEW_SPLATS = 1_500_000
+ENOUGH = {"quality": 0.57, "quality+": 0.57}  # Of a quality's most splats: smaller tiles to fit more cost detail.
 SMALL_GPU = 8.0 * 1024**3  # bytes a program can use; with no more than this, tiles get smaller
 
 
@@ -88,7 +89,9 @@ class Trainer:
         self.setup = TrainingSetup.from_args(args)
         self.setup.set(SCENE_SIZE, LARGE)
         s = dict(job.settings)
-        self.setup.set_index(PRESET, SETTINGS_MAP[PRESET].choice_index(s.pop("quality", "balanced")))
+        quality = s.pop("quality", "balanced")
+        self.enough = ENOUGH.get(quality, 1.0)
+        self.setup.set_index(PRESET, SETTINGS_MAP[PRESET].choice_index(quality))
         self.fixed = {k: v for k, v in s.items() if k in SETTINGS_MAP and v}
         self.app = TrainingApplication(args)
         self.link = self.app.viewer = _session(job)
@@ -108,7 +111,7 @@ class Trainer:
         return None if measured is None or free is None else (measured[0], free)
 
     def needs(self, photos: int, points: int) -> int:
-        """Bytes of video memory for a scene of this size with all the splats its quality wants."""
+        """Bytes of video memory for a scene of this size with enough splats for its quality."""
         from copy import copy
 
         from engine.backend.render.pipeline import _module_for_reflection, estimate_pipeline_bytes
@@ -119,7 +122,7 @@ class Trainer:
         for key, value in self.fixed.items():
             setattr(args, key, value)
         return estimate_pipeline_bytes(_module_for_reflection(self.app.device), structure_aware=True,
-                                       max_splats=args.max_splats, sh_degree=args.sh_degree,
+                                       max_splats=int(self.enough * args.max_splats), sh_degree=args.sh_degree,
                                        max_sort_pairs=args.max_sort_pairs, width=1600, height=1200)
 
     def _noise(self) -> None:
