@@ -61,7 +61,7 @@ def _finite_difference(row, pixel, coverage_seed, color_seed, h=1e-3):
 
 
 def _buffer(device, dtype, shape, data=None):
-    buffer = spy.NDBuffer(device=device, dtype=dtype, shape=shape)
+    buffer = spy.Tensor.empty(device=device, dtype=dtype, shape=shape)
     if data is not None:
         buffer.copy_from_numpy(np.ascontiguousarray(data))
     return buffer

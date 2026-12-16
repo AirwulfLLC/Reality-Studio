@@ -160,7 +160,7 @@ def test_removal_cost_int32_matches_omission_and_saturates(gpu_device) -> None:
     session = get_slang_session(pipeline.device, {"FIXED_POINT_INT32": "1"})
     program = session.load_program(str(SHADERS_DIR / "densify/removal_cost.slang"), ["accumulateRemovalCost"])
     kernel = pipeline.device.create_compute_kernel(program)
-    scores_buf = spy.NDBuffer(
+    scores_buf = spy.Tensor.empty(
         device=pipeline.device, dtype="int", shape=(pipeline.max_splats,),
         usage=spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access,
     )
