@@ -56,3 +56,10 @@ def test_groups_the_matches_leave_apart_are_paired():
     big = [[f"a{k:04d}" for k in range(900)], [f"b{k:04d}" for k in range(100)]]
     assert 1000 < len(between(big, 5000)) <= 5000
     assert not between([names])
+
+
+def test_unclear_votes_count_when_every_quarter_of_the_pairs_agrees():
+    good, rng = _fundamentals(0.65, n=200), np.random.default_rng(3)
+    noisy = good + 0.05 * np.linalg.norm(good, axis=(1, 2), keepdims=True) * rng.normal(size=good.shape)
+    assert F.vote(noisy) == pytest.approx(0.65, rel=0.12)
+    assert F.vote(rng.normal(size=(200, 3, 3))) is None

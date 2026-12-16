@@ -6,6 +6,7 @@ Each release's section here is the top of its release page on GitHub.
 
 **Fixed**
 - Large pictures and 4K videos of big models: the farthest parts could be missing, without a warning. The live view was not affected.
+- Photos without GPS that do not record their focal length: it is found from the matches in more surveys. A wrong guess could leave out a whole flight.
 
 ## 0.2.12
 

@@ -18,7 +18,8 @@ EPIPOLAR_PX = 1.5
 RANGE = 0.3, 5.0     # focal lengths tried, in image widths (the longer side)
 SOFT = 0.02          # singular value mismatch beyond which a pair's vote fades
 CLEAR = 0.6          # the best must cost less than this share of the typical length's cost,
-TELLING = 0.05       # which must be at least this: below it every length fits
+TELLING = 0.05       # which must be at least this: below it every length fits.
+AGREE = 0.85, 1.12   # A less clear best counts when each quarter of the pairs finds the same, to this factor.
 
 
 def _fundamental(a: np.ndarray, b: np.ndarray, threshold: float) -> np.ndarray | None:
@@ -37,17 +38,24 @@ def vote(F: np.ndarray) -> float | None:
         for f in lengths:
             K = np.array([f, f, 1.0])
             s = np.linalg.svd(K[:, None] * F * K, compute_uv=False)
-            out.append(np.log1p(((s[:, 0] - s[:, 1]) / (s[:, 0] + s[:, 1]) / SOFT) ** 2).mean())
-        return np.array(out)
+            out.append(np.log1p(((s[:, 0] - s[:, 1]) / (s[:, 0] + s[:, 1]) / SOFT) ** 2))
+        return np.array(out)  # (lengths, pairs)
 
     grid = np.geomspace(*RANGE, 120)
-    costs = cost(grid)
+    each = cost(grid)
+    costs = each.mean(1)
     k = int(np.argmin(costs))
     typical = np.median(costs)
-    if k in (0, len(grid) - 1) or typical < TELLING or costs[k] > CLEAR * typical:
+    if k in (0, len(grid) - 1) or typical < TELLING:
         return None
+    if costs[k] > CLEAR * typical:
+        if len(F) < 4 * MIN_PAIRS or costs[k] > AGREE[0] * typical:
+            return None
+        quarters = [grid[np.argmin(each[:, q::4].mean(1))] for q in range(4)]
+        if max(quarters) > AGREE[1] * min(quarters):
+            return None
     fine = np.geomspace(grid[k - 1], grid[k + 1], 41)
-    return float(fine[np.argmin(cost(fine))])
+    return float(fine[np.argmin(cost(fine).mean(1))])
 
 
 def estimate(kp: list[np.ndarray], pairs: list, photos: np.ndarray, centre: np.ndarray, width: float) -> float | None:
