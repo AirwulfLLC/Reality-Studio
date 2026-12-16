@@ -10,7 +10,8 @@ def _run(job) -> None:
 
 TOOL = Tool(
     name="perfgs", title="Gaussian splatting", step=TRAIN, run=_run,
-    about="Trains the Gaussian splat model, in tiles when there are more than 250 photos.",
+    about="Trains the Gaussian splat model, in tiles when there are more than 250 photos, and "
+          "in smaller ones on graphics cards of 8 GB or less.",
     licence="BSD-3-Clause (Electronic Arts). The ultrafast quality uses NVIDIA's noise file, "
             "for non-commercial use, unless the free pattern is turned on. " + sky.LICENCE,
     gpu_gb=lambda facts: 12.0,

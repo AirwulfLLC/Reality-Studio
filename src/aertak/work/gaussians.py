@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import shutil
 import sys
 import threading
 import time
@@ -14,6 +15,7 @@ from aertak.work.job import Job, Stopped
 
 PREVIEW_S = 4.0
 PREVIEW_SPLATS = 1_500_000
+SMALL_GPU = 8.0 * 1024**3  # bytes a program can use; with no more than this, tiles get smaller
 
 
 def _session(job: Job):
@@ -96,6 +98,29 @@ class Trainer:
         if found := sky.wanted(job):
             from engine.data.sky import SkyFinder
             self.sky = SkyFinder(found)
+
+    def memory(self) -> tuple[int, int] | None:
+        """Bytes of video memory this program may use in all, and may still take; None when unknown."""
+        from engine.backend.memory.budget import available_bytes
+        from engine.backend.platform import query_video_memory
+        name = self.app.device.info.adapter_name
+        measured, free = query_video_memory(name), available_bytes(0.0, name)
+        return None if measured is None or free is None else (measured[0], free)
+
+    def needs(self, photos: int, points: int) -> int:
+        """Bytes of video memory for a scene of this size with all the splats its quality wants."""
+        from copy import copy
+
+        from engine.backend.render.pipeline import _module_for_reflection, estimate_pipeline_bytes
+        from engine.frontend.settings import SceneScale
+        self.setup.set_scene(SceneScale(images=photos, points=points))
+        args = copy(self.app.args)
+        self.setup.apply_to(args)
+        for key, value in self.fixed.items():
+            setattr(args, key, value)
+        return estimate_pipeline_bytes(_module_for_reflection(self.app.device), structure_aware=True,
+                                       max_splats=args.max_splats, sh_degree=args.sh_degree,
+                                       max_sort_pairs=args.max_sort_pairs, width=1600, height=1200)
 
     def _noise(self) -> None:
         """The licence-free noise pattern, where the published one is not wanted or not there."""
@@ -186,6 +211,52 @@ def tiles_of(result: dict):
                result.get("points", 0), result["scene"])]
 
 
+def _tiles(job: Job, result: dict, trainer: Trainer) -> tuple[list, dict]:
+    """The tiles to train and how they overlap: the alignment's (divided again if by an older version), or
+    on a graphics card of 8 GB or less smaller ones, down to ``LEAST_PHOTOS`` photos, until what the
+    quality wants fits its memory."""
+    from engine.survey import tiles as T
+    had = tiles_of(result), result.get("tiling") or {}
+    memory, count = trainer.memory(), int(result["registered"])
+    small = memory is not None and memory[0] <= SMALL_GPU and count >= 2 * T.LEAST_PHOTOS
+    if not small and (count <= T.TILE_PHOTOS or had[1].get("by") == T.BY):
+        return had
+
+    def fits(tiles: list, room: float) -> bool:
+        return not small or max(trainer.needs(t.photos, t.points) for t in tiles) <= room * memory[1]
+
+    folder, region = job.temp / "tiles", job.region
+    saved, same = folder / "plan.json", [result["scene"], count, result.get("points"), job.get("region"), T.BY, small]
+    with contextlib.suppress(OSError, ValueError, KeyError):  # Started before: its finished tiles still count.
+        plan = json.loads(saved.read_text(encoding="utf-8"))
+        tiles = [T.Tile.from_json(t) for t in plan["tiles"]]
+        if plan["of"] == same and fits(tiles, 1.0):
+            return tiles, plan["tiling"]
+    job.progress(0.0, "dividing the survey into tiles")
+    area = region and region.grown(_margin(result)).covers
+    cap = max(T.LEAST_PHOTOS, int(T.TILE_PHOTOS * min(1.0, memory[1] / SMALL_GPU))) if small else T.TILE_PHOTOS
+    def divided(cap: int, around: float = T.MOST_AROUND):
+        return T.plan(Path(result["scene"]), folder, cap, area, around)
+
+    tiles, info = divided(cap)
+    while cap > T.LEAST_PHOTOS and not fits(tiles, 0.9):
+        cap = max(T.LEAST_PHOTOS, int(0.75 * cap))
+        tiles, info = divided(cap)
+    if not fits(tiles, 0.9):  # As small as they get: without the photos that add the least, if that helps.
+        for around in (0.6, 0.3):
+            tiles, info = divided(cap, around)
+            if fits(tiles, 0.9):
+                break
+        else:
+            tiles, info = divided(cap)  # The trainer then holds fewer splats than the quality may want.
+    saved.write_text(json.dumps({"of": same, "tiles": [t.to_json() for t in tiles], "tiling": info}), encoding="utf-8")
+    room = f"{memory[1] / 1024**3:.1f} GB of video memory: " if small else ""
+    job.log(f"[tiles] {room}{len(tiles)} tiles of at most "
+            f"{max(t.core for t in tiles)} photos, and those around that show them: "
+            + ", ".join(f"{t.core}+{t.photos - t.core}" for t in tiles))
+    return tiles, info
+
+
 def _parts(job: Job, jobs: list, keep, train) -> list[tuple[int, dict]]:
     """Every tile's splats: those finished before a restart read back, the others from ``train``."""
     from engine.data.ply import load_ply, write_snapshot_ply
@@ -225,6 +296,7 @@ def _save(job: Job, data: dict, origin, **facts) -> None:
     _write_origin(folder / "model.ply", origin)
     for old in job.temp.glob("tile_*.ply"):
         old.unlink()
+    shutil.rmtree(job.temp / "tiles", ignore_errors=True)  # Its photos are links: they stay.
     for old in job.temp.glob("preview_*.npy"):
         with contextlib.suppress(OSError):
             old.unlink()
@@ -235,15 +307,15 @@ def train(job: Job) -> None:
     """The aligned photos to a model, tile by tile."""
     from engine.survey import tiles as T
     result = json.loads((job.folder("alignment") / "survey.json").read_text(encoding="utf-8"))
-    tiles = tiles_of(result)
+    job.progress(0.0, "starting the trainer")
+    trainer = Trainer(job)
+    tiles, _ = _tiles(job, result, trainer)
     region = job.region
     wide = region and region.grown(_margin(result))
     jobs = [(k, t) for k, t in enumerate(tiles) if region is None or region.meets(t.lo, t.hi)]
     if not jobs:
         raise RuntimeError("nothing of the survey lies in the reconstruction region")
     n = len(jobs)
-    job.progress(0.0, "starting the trainer")
-    trainer = Trainer(job)
     started = time.perf_counter()
 
     def one(i: int, k: int, tile) -> dict:
@@ -276,7 +348,8 @@ def refine(job: Job) -> None:
     from engine.survey.engine import folders_of
     out = job.folder("alignment")
     result = json.loads((out / "survey.json").read_text(encoding="utf-8"))
-    tiles = tiles_of(result)
+    trainer = Trainer(job)
+    tiles, info = _tiles(job, result, trainer)
     folders = folders_of(result)
     s = job.settings
     size = sharp.size_for(s.get("photos", "2x"), max(t.photos for t in tiles),
@@ -302,7 +375,6 @@ def refine(job: Job) -> None:
         raise RuntimeError("the model has nothing in the reconstruction region")
     means = np.asarray(data["means"])
     mine = T.owner(means[:, :2], tiles)
-    info = result.get("tiling") or {}
     margin, half = float(info.get("margin", 0.0)), 0.5 * float(info.get("footprint", 0.0))
     opts = RefineOptions(resolution=s.get("photos", "2x"), steps=int(s.get("steps", 4000)),
                          growth=float(s.get("growth", 1.6)))
@@ -311,7 +383,6 @@ def refine(job: Job) -> None:
         names = set(io.read_model(Path(tile.scene) / "sparse" / "0").names)
         if names and (mine == k).any():
             jobs.append((k, tile, names))
-    trainer = Trainer(job)
     started, n = time.perf_counter(), len(jobs)
 
     def one(i: int, k: int, tile, names: set[str]) -> dict:

@@ -14,6 +14,8 @@ Each release's section here is the top of its release page on GitHub.
 - After training fails or is stopped, the 3D view goes back to the last finished model or alignment by itself.
 
 **Better**
+- Large projects: photos are given to training tiles by the ground they show and the air they look through, not only by where they point, and each tile starts from the surroundings its photos show. Angled photos gain most; straight-down surveys train as before.
+- Graphics cards with 8 GB or less: tiles get smaller with the memory there is, from 250 down to 50 photos, so each has room for its detail.
 - Memory errors say in plain words what happened and what to do.
 - When a training starts on a graphics card with less than 7.5 GB to use (most 8 GB ones), Studio suggests turning off "Show the model while it trains", which takes memory the training needs. The choice is remembered.
 - A report sent with logs now has the log of the step that failed, how the last runs went, and the graphics card's memory and driver.

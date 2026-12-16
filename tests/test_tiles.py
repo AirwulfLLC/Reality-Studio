@@ -1,0 +1,105 @@
+"""Tiles of a survey: photos go where they look, and small graphics cards get smaller tiles."""
+from __future__ import annotations
+
+import json
+import struct
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from aertak.work import gaussians as G
+from engine.survey import colmap_io as io
+from engine.survey import tiles as T
+
+
+def _model(centres, forwards, reach=100.0):
+    """Photos 60 degrees wide over flat ground of 2 x ``reach`` a side."""
+    centres, forwards = np.asarray(centres, float), np.asarray(forwards, float)
+    turns = []
+    for f in forwards:
+        f = f / np.linalg.norm(f)
+        right = np.cross(f, (0.0, 0.0, 1.0)) if abs(f[2]) < 0.99 else np.array([1.0, 0.0, 0.0])
+        right /= np.linalg.norm(right)
+        turns.append([right, np.cross(f, right), f])
+    x, y = np.meshgrid(np.linspace(-reach, reach, 120), np.linspace(-reach, reach, 120))
+    points = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], 1)
+    n = len(centres)
+    return io.Model([f"{i:04}.jpg" for i in range(n)], list(range(1, n + 1)), [1] * n, np.array(turns), centres,
+                    points, np.zeros((len(points), 3), np.uint8),
+                    struct.pack("<QiiQQ4d", 1, 1, 1, 800, 600, 700.0, 700.0, 400.0, 300.0))
+
+
+def _grid(side, height=20.0, reach=80.0):
+    x, y = np.meshgrid(np.linspace(-reach, reach, side), np.linspace(-reach, reach, side))
+    return np.stack([x.ravel(), y.ravel(), np.full(x.size, height)], 1)
+
+
+def _plan(tmp_path, model, cap=250, area=None):
+    io.write_model(model, tmp_path / "scene" / "sparse" / "0")
+    (tmp_path / "scene" / "images").mkdir(exist_ok=True)
+    return T.plan(tmp_path / "scene", tmp_path / "tiles", cap, area)
+
+
+def _names(tile):
+    return set(io.read_model(T.Path(tile.scene) / "sparse" / "0").names)
+
+
+def test_a_photo_counts_where_it_looks_not_where_it_was_taken():
+    down, slanted, level = (0, 0, -1), (1, 0, -0.5), (1, 0, 0.6)
+    model = _model([(-50, 0, 20)] * 3, [down, slanted, level])
+    looks = T.looks_of(model, T.seen_ground(model))
+    np.testing.assert_allclose(looks[0], (-50, 0), atol=2)
+    assert looks[1][0] > -25 and np.isfinite(looks[2]).all()  # The last one shows only sky.
+
+
+def test_tiles_are_geometric_and_never_too_small(tmp_path):
+    model = _model(_grid(20), [(0, 0, -1)] * 400)
+    tiles, _ = _plan(tmp_path, model, 60)
+    assert sum(t.core for t in tiles) == 400 and len(tiles) == 8
+    assert all(50 <= t.core <= t.photos <= 2 * t.core for t in tiles)
+    spots = np.random.default_rng(0).uniform(-500, 500, (200, 2))
+    assert sum(T.inside(spots, t.lo, t.hi).astype(int) for t in tiles).tolist() == [1] * 200
+    assert all(t.core >= T.LEAST_PHOTOS for t in _plan(tmp_path, model, 1)[0])
+
+
+def test_a_photo_from_elsewhere_that_shows_a_tile_trains_it(tmp_path):
+    grid = _grid(18)
+    model = _model(np.vstack([grid, [(-78, 0, 25)]]), [(0, 0, -1)] * 324 + [(1, 0, -0.2)])
+    tiles, _ = _plan(tmp_path, model, 200)
+    looking = [t for t in tiles if "0324.jpg" in _names(t)]
+    assert any(t.hi[0] > 60 for t in looking) or len(looking) == len(tiles)
+
+
+def test_the_air_above_a_tile_counts_up_to_what_hides_it():
+    model = _model([(-50, 0, 5), (-50, 0, 5)], [(1, 0, 0), (-1, 0, 0)])
+    seen, box = np.full((2, T.CELLS[0] * T.CELLS[1], 2), np.nan), ((0, -40, 0), (40, 40, 30))
+    through = T.share_through(model, T.rays(model), seen, *box)
+    assert through[0] > T.AIR and through[1] == 0.0
+    seen[:] = (-30.0, 0.0)  # A wall before the tile.
+    assert T.share_through(model, T.rays(model), seen, *box)[0] < 0.05
+
+
+def test_only_photos_that_show_the_region_are_divided(tmp_path):
+    model = _model(_grid(20), [(0, 0, -1)] * 400)
+    tiles, _ = _plan(tmp_path, model, 250, lambda xy: (np.abs(xy - 40) < 20).all(axis=1))
+    assert len(tiles) == 1 and tiles[0].photos < 150
+
+
+@pytest.mark.parametrize("gib, most", [(24, 250), (7.2, 200), (3, 100)])
+def test_tiles_shrink_with_the_video_memory(tmp_path, monkeypatch, gib, most):
+    model = _model(_grid(24), [(0, 0, -1)] * 576)
+    io.write_model(model, tmp_path / "scene" / "sparse" / "0")
+    (tmp_path / "scene" / "images").mkdir()
+    result = {"scene": str(tmp_path / "scene"), "registered": 576, "points": 14400, "tiles": [], "height": 20.0}
+    calls, room = [], int(gib * 1024**3)
+    trainer = SimpleNamespace(memory=lambda: (room, int(0.9 * room)), needs=lambda photos, points: photos * 18_000_000)
+    job = SimpleNamespace(temp=tmp_path, region=None, get=lambda key: None, log=calls.append, progress=lambda *a: None)
+    tiles, info = G._tiles(job, result, trainer)
+    cores = [t.core for t in tiles]
+    assert gib > 8 or max(t.photos for t in tiles) * 18_000_000 <= 0.81 * room  # The photos added count too.
+    assert 50 <= min(cores) and 0.5 * most <= max(cores) <= most and info["by"] == T.BY
+    again, _ = G._tiles(job, result, trainer)  # After a restart: the same, so finished tiles still count.
+    assert again == tiles and len(calls) == 1
+    result |= {"tiles": [t.to_json() for t in tiles], "tiling": info}
+    assert (G._tiles(job, result, trainer)[0] == tiles) and json.dumps(info)
