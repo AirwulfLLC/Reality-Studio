@@ -2,6 +2,11 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## Unreleased
+
+**Fixed**
+- Large pictures and 4K videos of big models: the farthest parts could be missing, without a warning. The live view was not affected.
+
 ## 0.2.12
 
 **New**

@@ -75,6 +75,16 @@ def test_sort_overflow_grows_the_buffer_and_keeps_the_splats(gpu_device) -> None
     assert stats[1] == 0
 
 
+def test_a_picture_drawn_off_screen_keeps_its_far_splats(gpu_device) -> None:
+    cam = simple_camera(128, 128, eye=(0.0, 0.0, 0.0), target=(0.0, 0.0, 1.0))
+    pictures = []
+    for pairs in (256, None):
+        viewer = Viewer(gpu_device, width=128, height=128, max_splats=4096, max_sort_pairs=pairs)
+        viewer.show_model(_grid(40))
+        pictures.append(viewer.render_image(cam, 128, 128))
+    np.testing.assert_allclose(*pictures, atol=1e-3)
+
+
 def test_lod_order_puts_visible_splats_first() -> None:
     from engine.frontend.viewer.viewer import lod_order
     data = _grid(3)

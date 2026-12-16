@@ -813,21 +813,24 @@ class Viewer:
             if width > self.width or height > self.height:
                 self._grow_frame(max(width, self.width), max(height, self.height))
             ws = self.workspace
-            with self.runtime.queue_scope():
-                self._pipeline.rasterizer.set_frame_size(int(width), int(height))
-                self._pipeline.rasterizer.clip_box = ws.clip.raster(ws.vertical())
-                self._pipeline.rasterizer.max_log_scale = self._big_limit()
-                counter = self._pipeline.buffers.primitive.active_count.storage
-                shown = self._shown_count()
-                if shown < self._splat_count:
-                    counter.copy_from_numpy(np.array([shown], dtype=np.uint32))
-                try:
-                    self._pipeline.rasterize(camera)
-                    self.runtime.wait_for_idle()
-                finally:
+            for _ in range(6):  # Again while its far splats did not fit the sort buffer.
+                with self.runtime.queue_scope():
+                    self._pipeline.rasterizer.set_frame_size(int(width), int(height))
+                    self._pipeline.rasterizer.clip_box = ws.clip.raster(ws.vertical())
+                    self._pipeline.rasterizer.max_log_scale = self._big_limit()
+                    counter = self._pipeline.buffers.primitive.active_count.storage
+                    shown = self._shown_count()
                     if shown < self._splat_count:
-                        counter.copy_from_numpy(np.array([self._splat_count], dtype=np.uint32))
-                img = self._pipeline.read_output_image()[:height, :width, :4 if alpha else 3].copy()
+                        counter.copy_from_numpy(np.array([shown], dtype=np.uint32))
+                    try:
+                        self._pipeline.rasterize(camera)
+                        self.runtime.wait_for_idle()
+                    finally:
+                        if shown < self._splat_count:
+                            counter.copy_from_numpy(np.array([self._splat_count], dtype=np.uint32))
+                    img = self._pipeline.read_output_image()[:height, :width, :4 if alpha else 3].copy()
+                if not self._check_sort_overflow():
+                    break
         self.invalidate_scene()
         return np.clip(img, 0.0, 1.0)
 
