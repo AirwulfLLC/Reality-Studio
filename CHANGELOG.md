@@ -2,6 +2,12 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## 0.2.16
+
+**Better**
+- The graphics library behind every step, SlangPy, is updated to 0.43.1. Results and speed stay about the same. This update downloads the full installer, once.
+- First work towards a Mac version, by paki81: training and Studio run on Apple Silicon from the source code. There is no Mac installer yet, and photos cannot be aligned there.
+
 ## 0.2.15
 
 **Fixed**
