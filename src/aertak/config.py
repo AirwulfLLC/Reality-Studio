@@ -19,6 +19,7 @@ DEFAULTS = {
     "region_points": 90,
     "gpu_api": "auto",  # "vulkan" or "d3d12": the graphics API every step runs on; auto: one that works.
     "gpu": "",  # The GPU's name; empty: a dedicated GPU before an integrated one.
+    "live_view": "",  # Show the model while it trains, "on" or "off"; empty: on, but a small GPU asks first.
     "update_check": True,  # Look for a newer version on opening and offer to install it.
 }
 GPU_APIS = ("vulkan", "d3d12")

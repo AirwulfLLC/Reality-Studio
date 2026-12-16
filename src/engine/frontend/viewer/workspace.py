@@ -141,6 +141,10 @@ class Workspace:
         self.overlay_split = 0.5
         self.overlay_mode = "swipe"
         self.photo_quality: dict[str, float] = {}
+        # Where each photo was taken, drawn in the 3D view: their places on screen, (N, 3) x, y, reach.
+        self.show_photos = True
+        self.photo_spots: np.ndarray | None = None
+        self.photo_hover = False
         self.compare_split = -1.0
         self.products = ProductOptions()
         self.compare_label = ""
@@ -384,6 +388,33 @@ class Workspace:
         self.rig.snap_to(hit.index)
         self.overlay = hit
         self.revision += 1
+
+    def photo_at(self, px: float, py: float) -> PhotoHit | None:
+        """The photo whose cone is under the cursor."""
+        spots = self.photo_spots
+        if spots is None or not len(spots) or self.measures.tool or self.inspect or self.path.editing:
+            return None
+        away = np.hypot(spots[:, 0] - px, spots[:, 1] - py)
+        i = int(np.argmin(np.where(away <= spots[:, 2], away, np.inf)))
+        if not away[i] <= spots[i, 2]:
+            return None
+        for k, s in enumerate(self.rig.sets):
+            if i < len(s.cameras):
+                return PhotoHit(k, i, s.cameras[i][0], 0.5, 0.5, 0.0, 0.0)
+            i -= len(s.cameras)
+        return None
+
+    def click_photo(self, px: float, py: float) -> bool:
+        """A click on a photo's cone compares the model with the photo, from where it was taken."""
+        hit = self.photo_at(px, py)
+        if hit is None:
+            return False
+        self.overlay_mode = "swipe"
+        self.photo_spots = None
+        self.show_photo(hit)
+        if self.photo_path(hit.name) is None:
+            self._notify(f"{hit.name} is not in the project's folder any more")
+        return True
 
     def photo_path(self, name: str):
         from pathlib import Path

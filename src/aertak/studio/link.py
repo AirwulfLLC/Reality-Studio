@@ -5,6 +5,7 @@ UI's (reads what was found, draws) and the hub's (loads models into the viewer).
 from __future__ import annotations
 
 import json
+import math
 import queue
 import shutil
 import threading
@@ -21,7 +22,7 @@ from aertak.projects import MODEL, safe_name
 REFRESH_S = 0.7
 WATCH_S = 5.0
 LOG_CHARS = 60_000
-SMALL_GPU = 10 * 1024**3  # bytes of video memory
+SMALL_GPU = 7.5 * 1024**3  # bytes of video memory a program can use: less on most 8 GB cards
 
 EXPLORER, PROJECT, CLASSIC = "explorer", "project", "classic"
 
@@ -115,7 +116,8 @@ class StudioLink:
         self.region: ShownRegion | None = None
         self.tiles: list[dict] = []
         self.follow = True  # Show each result when it is ready, until the user picks something else.
-        self.live: bool | None = None  # Show the model while it trains; None: not known yet, by the GPU's memory.
+        self.live: bool | None = None  # Show the model while it trains; None: not known yet.
+        self.video_gb = 0.0
         self._preview_path = ""
         self._preview_framed = False
         self._left = False  # The preview is being replaced.
@@ -291,12 +293,28 @@ class StudioLink:
         return run["id"]
 
     def _live(self) -> bool:
-        """Off at first on a small GPU: the preview takes memory the training needs."""
-        if self.live is None:
-            from engine.backend.platform import query_video_memory
-            measured = query_video_memory(self.hub.app.device.info.adapter_name)
-            self.live = measured is None or measured[0] >= SMALL_GPU
-        return self.live
+        """What the user chose, else on; a small GPU asks first, and shows nothing until then."""
+        if self.live is None and self.settings:
+            chosen = self.settings.get("live_view", "")
+            if chosen:
+                self.live = chosen == "on"
+            elif not self.video_gb:
+                from engine.backend.platform import query_video_memory
+                measured = query_video_memory(self.hub.app.device.info.adapter_name)
+                self.video_gb = measured[0] / 1024**3 if measured else math.inf
+                if self.video_gb * 1024**3 >= SMALL_GPU:
+                    self.live = True
+        return bool(self.live)
+
+    def ask_live(self) -> bool:
+        """Whether to suggest, as a training is about to run, not to show the model meanwhile."""
+        run = self.live_run()
+        return (not self._live() and self.live is None and bool(self.settings) and run is not None
+                and any(s["step"] in ("train", "refine") and s["state"] in ("queued", "running") for s in run["steps"]))
+
+    def set_live(self, on: bool) -> None:
+        self.live = on
+        self.set(live_view="on" if on else "off")
 
     def reload(self) -> None:
         """Presets or settings changed."""

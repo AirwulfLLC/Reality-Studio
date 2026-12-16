@@ -16,6 +16,7 @@ import math
 import os
 import time
 from collections.abc import Callable, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -74,6 +75,7 @@ BACKGROUNDS: tuple[tuple[str, tuple[float, float, float], tuple[float, float, fl
     ("White", (1.0, 1.0, 1.0), (1.0, 1.0, 1.0), 0.0),
 )
 CHROME = (0.086, 0.090, 0.102)
+LEAST_SHOWN, MOST_SHOWN = 100_000, 10_000_000  # splats, on the slider under the statistics
 
 
 @dataclass
@@ -246,6 +248,7 @@ class StudioUI:
         self._setup = setup
         self._rig = rig
         self._commands = commands
+        self._stats_open = False
         self.settings = settings
         self.scale = max(1.0, float(scale))
         self.sidebar_visible = True
@@ -408,7 +411,8 @@ class StudioUI:
         if not imgui.get_io().want_capture_mouse:
             tools = self.scene_tools
             if tools is not None and (tools.ws.gizmo.active or tools.ws.gizmo.hover
-                                      or tools.ws.path.active or tools.ws.path.hover):
+                                      or tools.ws.path.active or tools.ws.path.hover
+                                      or tools.ws.photo_hover):
                 return spy.CursorShape.hand
             if tools is not None and (tools.ws.measures.tool or tools.ws.inspect or tools.ws.path.picking):
                 return spy.CursorShape.crosshair
@@ -1476,6 +1480,8 @@ class StudioUI:
         y = vp.y + pad
         if s.show_stats and info.has_data:
             y += self._stats_chip(draw, info, vp.x + pad, y) + 6 * sc
+            if self._stats_open:
+                y += self._splats_shown(vp.x + pad, y) + 6 * sc
         if info.has_data:
             self._camera_chip(draw, vp.x + pad, y)
         if s.show_gizmo and info.has_data:
@@ -1516,11 +1522,59 @@ class StudioUI:
         res = f"{rw}x{rh}" if rw else "--"
         if info.resolution_scale < 0.999:
             res += f"  {int(round(info.resolution_scale * 100))}%"
-        return self._chip(draw, x, y, [
+        splats = format_count(info.splats) if info.splats else "--"
+        if info.splats and 0 < info.drawn < info.splats:
+            splats = f"{format_count(info.drawn)} of {splats}"
+        w, h = self._chip(draw, x, y, [
             (f"{info.fps:5.1f} fps  {info.frame_ms:5.1f} ms", fps_color),
             (f"render {res}", TEXT_DIM),
-            (f"splats {format_count(info.splats) if info.splats else '--'}", TEXT_DIM),
-        ], mono=True)[1]
+            (f"splats {splats}", TEXT_DIM),
+        ], mono=True)
+        if self.scene_tools is not None:
+            from imgui_bundle import imgui
+            with self._floating("##stats", x, y, w, h, background=0.0):
+                if imgui.invisible_button("##stats_open", imgui.ImVec2(w, h)):
+                    self._stats_open = not self._stats_open
+                over = imgui.is_item_hovered()
+            if over:
+                imgui.set_mouse_cursor(imgui.MouseCursor_.hand.value)
+                imgui.set_tooltip("Click to choose how many splats are drawn")
+        return h
+
+    @contextmanager
+    def _floating(self, name: str, x: float, y: float, w: float, h: float, *, background: float, pad: float = 0.0):
+        """A small window over the 3D view."""
+        from imgui_bundle import imgui
+        W = imgui.WindowFlags_
+        imgui.set_next_window_pos(imgui.ImVec2(x, y))
+        imgui.set_next_window_size(imgui.ImVec2(w, h))
+        imgui.set_next_window_bg_alpha(background)
+        imgui.push_style_var(imgui.StyleVar_.window_padding.value, imgui.ImVec2(pad, pad))
+        imgui.push_style_var(imgui.StyleVar_.window_rounding.value, 6 * self.scale)
+        imgui.push_style_var(imgui.StyleVar_.window_border_size.value, 0.0)
+        imgui.begin(name, None, W.no_decoration.value | W.no_move.value | W.no_saved_settings.value
+                    | W.no_focus_on_appearing.value | W.no_nav.value)
+        try:
+            yield
+        finally:
+            imgui.end()
+            imgui.pop_style_var(3)
+
+    def _splats_shown(self, x: float, y: float) -> float:
+        """The slider under the statistics: at most so many splats in view, the most visible first."""
+        from imgui_bundle import imgui
+        ws, sc = self.scene_tools.ws, self.scale
+        h = imgui.get_frame_height() + imgui.get_text_line_height_with_spacing() + 18 * sc
+        with self._floating("##splats_shown", x, y, 250 * sc, h, background=0.85, pad=8 * sc):
+            self._dim("Splats drawn, at most (fewer: faster)", wrap=False)
+            imgui.set_next_item_width(-1)
+            cap = min(max(ws.view_cap or MOST_SHOWN, LEAST_SHOWN), MOST_SHOWN)
+            changed, cap = imgui.slider_int("##shown", cap, LEAST_SHOWN, MOST_SHOWN, format_count(cap),
+                                            imgui.SliderFlags_.logarithmic.value | imgui.SliderFlags_.always_clamp.value)
+            if changed:
+                ws.view_cap = max(LEAST_SHOWN, round(cap / LEAST_SHOWN) * LEAST_SHOWN)
+                self._commands.invalidate()
+        return h
 
     def _camera_chip(self, draw, x: float, y: float) -> None:
         rig = self._rig

@@ -166,6 +166,7 @@ class Settings(BaseModel):
     basemap: str | None = None
     gpu_api: str | None = None
     gpu: str | None = None
+    live_view: str | None = None
 
 
 def make_app(service, local: bool) -> FastAPI:

@@ -1495,6 +1495,9 @@ class Viewer:
                             print(f"[Viewer] measurement pick failed: {error}")
                     elif event.button == spy.MouseButton.right and measures.draft is not None:
                         measures.finish()
+                elif clicked and ui is not None and event.button == spy.MouseButton.left and not ctrl:
+                    if self.workspace.click_photo(x, y):
+                        mouse["last_click"] = 0.0  # A second click must not turn it into a double one.
                 return
             if event.is_scroll():
                 if over_ui:

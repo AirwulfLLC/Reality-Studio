@@ -33,6 +33,24 @@ TOOL_HINTS = {"": "Navigate", M.POINT: "Point / note (click)",
               M.VOLUME: "Volume: click the outline of a pile / pit, double-click / Enter to close",
               M.SECTION: "Cross-section: click the two ends of the profile line"}
 MAX_TILES = 48
+MAX_CONES, MAX_DOTS = 400, 6000  # An ImGui draw list holds 65,535 vertices: 40 a cone, 4 a dot.
+
+
+def photo_cones(cameras, radius: float) -> tuple[np.ndarray, float]:
+    """Each photo's eye and the corners of what it sees, (N, 5, 3), and how long the cones are:
+    a third of the usual distance between neighbours."""
+    view = np.array([c.view_matrix for c in cameras], dtype=np.float64)
+    proj = np.array([c.proj_matrix for c in cameras], dtype=np.float64)
+    turn = view[:, :3, :3]
+    eyes = -np.einsum("nji,nj->ni", turn, view[:, :3, 3])
+    gaps = np.linalg.norm(np.diff(eyes, axis=0), axis=1)
+    gaps = gaps[gaps > 1e-9]
+    size = min(0.33 * float(np.median(gaps)) if len(gaps) else math.inf, 0.04 * max(radius, 1e-6))
+    half = 1.0 / np.abs(np.stack([proj[:, 0, 0], proj[:, 1, 1]], 1))
+    ahead = eyes + turn[:, 2] * size
+    corners = [ahead + size * (turn[:, 0] * half[:, :1] * a + turn[:, 1] * half[:, 1:] * b)
+               for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    return np.stack([eyes, *corners], 1), size
 
 
 def _nice_length(target: float) -> float:
@@ -61,6 +79,7 @@ class SceneToolsUI:
         self._utm_zone = 32
         self._utm_south = False
         self._cam_cache: tuple[int, np.ndarray] | None = None
+        self._cones: tuple | None = None
         self.hovering_map = False
         self._map_press: tuple[float, float] | None = None
         self._map_drag = False
@@ -221,6 +240,7 @@ class SceneToolsUI:
             return
         draw = imgui.get_background_draw_list()
         self._photo_overlay(draw, vp)
+        self._photo_cones(draw, vp)
         self._measurements_3d(draw, vp)
         self._inspect_marker(draw, vp)
         self._clip_outline(draw, vp)
@@ -281,6 +301,8 @@ class SceneToolsUI:
             for icon, on, tip, action in (
                     ("IMAGES", ws.inspect, "Photo inspector: click the model to see the photos "
                      "of that spot", self._toggle_inspect),
+                    ("CAMERA", ws.show_photos, "Photo locations: where each photo was taken. Click one to "
+                     "compare it with the model", lambda: setattr(ws, "show_photos", not ws.show_photos)),
                     ("CROP", ws.clip_editing if ws.region else ws.clip.enabled,
                      "Adjust the region" if ws.region else "Region: hide everything outside it",
                      self._edit_region if ws.region else self._toggle_clip),
@@ -590,7 +612,7 @@ class SceneToolsUI:
         from imgui_bundle import imgui
         from engine.survey.status import CAMERA
         survey = self.ws.survey
-        if survey is None or not survey.show_cameras:
+        if survey is None or not survey.show_cameras or self.ws.rig.cameras:  # _photo_cones has them.
             return
         eyes, dirs = survey.cameras()
         if not len(eyes):
@@ -628,6 +650,53 @@ class SceneToolsUI:
                     k = min(n, 14.0 * sc) / n
                     draw.add_line(p, imgui.ImVec2(p.x + dx * k, p.y + dy * k), tick, 1.2 * sc)
             draw.add_circle_filled(p, 2.6 * sc, dot)
+
+    def _photo_cones(self, draw, vp) -> None:
+        """Where each photo was taken: a small cone with its field of view, a dot when it is far."""
+        from imgui_bundle import imgui
+
+        from engine.survey.status import CAMERA
+        ws, sc = self.ws, self.st.scale
+        ws.photo_spots, ws.photo_hover = None, False
+        if not ws.show_photos or ws.overlay is not None or ws.path.editing or not ws.rig.cameras:
+            return
+        key = tuple(id(s) for s in ws.rig.sets)
+        if self._cones is None or self._cones[0] != key:
+            self._cones = (key, *photo_cones([c for s in ws.rig.sets for _, c in s.cameras], ws.rig.radius), ws.rig.sets)
+        points, size = self._cones[1:3]
+        n = len(points)
+        q, ok = self.camera_path._screen(vp)(points.reshape(-1, 3))
+        q, ok = q.reshape(n, 5, 2), ok.reshape(n, 5).all(1)
+        ok &= np.linalg.norm(points[:, 0] - np.asarray(ws.rig.cam.eye), axis=1) > 1.5 * size
+        low, high = q.min(1), q.max(1)
+        ok &= (high[:, 0] > vp.x) & (low[:, 0] < vp.x + vp.w) & (high[:, 1] > vp.y) & (low[:, 1] < vp.y + vp.h)
+        reach = (high - low).max(1)
+        middle = (low + high) * 0.5
+        ws.photo_spots = np.column_stack([np.where(ok[:, None], middle, 1e9), np.clip(reach * 0.5, 7 * sc, 40 * sc)])
+        mouse = imgui.get_mouse_pos()
+        hit = None if imgui.get_io().want_capture_mouse else ws.photo_at(mouse.x, mouse.y)
+        hot = -1 if hit is None else sum(len(s.cameras) for s in ws.rig.sets[:hit.set_index]) + hit.index
+        P, line, dot = imgui.ImVec2, self._u32(*CAMERA, 0.75), self._u32(*CAMERA, 0.9)
+        shown = np.flatnonzero(ok)
+        if len(shown) > MAX_CONES:
+            shown = shown[np.argsort(-reach[shown])][:MAX_DOTS]  # The nearest; a dot each, but the first.
+            reach[shown[MAX_CONES:]] = 0.0
+            ws.photo_spots[np.setdiff1d(np.arange(n), shown), :2] = 1e9
+        r = 1.8 * sc
+        places, corners = middle[shown].tolist(), q[shown].tolist()
+        for i, at, c in zip(shown.tolist(), places, corners):
+            if i != hot and reach[i] < 7 * sc:
+                draw.add_rect_filled(P(at[0] - r, at[1] - r), P(at[0] + r, at[1] + r), dot)
+                continue
+            if i == hot and reach[i] < 7 * sc:
+                draw.add_circle_filled(P(*at), 5 * sc, self._u32(1, 1, 1, 1.0))
+            e, a, b, c, d = (P(*p) for p in c)
+            colour, width = (self._u32(1, 1, 1, 1.0), 2.4 * sc) if i == hot else (line, 1.2 * sc)
+            draw.add_polyline([a, b, c, d, a, e, b], colour, width, 0)
+            draw.add_polyline([c, e, d], colour, width, 0)
+        if hit is not None:
+            ws.photo_hover = True
+            imgui.set_tooltip(f"{hit.name}\nClick: compare it with the model")
 
     def _camera_names(self) -> list[str]:
         self._camera_eyes()
@@ -1272,10 +1341,10 @@ class SceneToolsUI:
         _, ws.lod_static = imgui.slider_float("##lods", ws.lod_static, 0.05, 1.0, "draw %.2f")
         row("In view")
         capped, cap = imgui.slider_float("##viewcap", ws.view_cap / 1e6, 0.0, 30.0,
-                                         "at most %.0fM splats" if ws.view_cap else "no limit")
+                                         "at most %.1fM splats" if ws.view_cap else "no limit")
         hid, ws.hide_floaters = imgui.checkbox("Hide floaters", ws.hide_floaters)
         if capped:
-            ws.view_cap = int(round(cap)) * 1_000_000
+            ws.view_cap = round(cap * 10) * 100_000
         if capped or hid:
             ws._invalidate()
         imgui.push_style_color(imgui.Col_.text.value, self._u32(*TEXT_DIM))

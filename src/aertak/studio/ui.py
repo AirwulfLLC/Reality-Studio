@@ -536,6 +536,8 @@ class StudioPanels:
 
     def _dialogs(self, st) -> None:
         from imgui_bundle import imgui
+        if self._dialog is None and self.link.ask_live():
+            self._dialog = {"kind": "live"}
         d = self._dialog
         if d is None:
             return
@@ -555,6 +557,28 @@ class StudioPanels:
                 imgui.close_current_popup()
                 self._dialog = None
             imgui.end_popup()
+
+    def _dialog_live(self, st, _d: dict) -> bool:
+        from imgui_bundle import imgui
+        link = self.link
+        self._text(st, "Free video memory for the training?", 1.3, bold=True)
+        imgui.spacing()
+        imgui.text_wrapped(f"Programs can use {link.video_gb:.1f} GB of this graphics card. Showing the model while it "
+                           "trains takes some of it: without, the training has more room and is less likely to run out.")
+        imgui.spacing()
+        st._dim("The finished model is shown either way. You can change it under the progress bar.")
+        imgui.spacing()
+        half = (imgui.get_content_region_avail().x - imgui.get_style().item_spacing.x) / 2
+        if st._primary_button("Turn the live view off", width=half):
+            link.set_live(False)
+            return True
+        imgui.same_line()
+        if imgui.button("Keep showing it", imgui.ImVec2(half, imgui.get_frame_height() * 1.25)):
+            link.set_live(True)
+            return True
+        if imgui.is_key_pressed(imgui.Key.escape):
+            link.live = False  # Until the next start, when it is asked again.
+        return False
 
     def _yes_no(self, st, yes: str, enabled: bool, do, color=ACCENT) -> bool:
         from imgui_bundle import imgui
@@ -1148,9 +1172,9 @@ class StudioPanels:
         if running and any(s["state"] == "running" and s["step"] in ("train", "refine") for s in run["steps"]):
             changed, on = imgui.checkbox("Show the model while it trains", bool(link.live and link.follow))
             if changed:
-                link.live = on
+                link.set_live(on)
                 link.follow = link.follow or on
-            self._tip("It takes video memory, so it starts off on cards with less than 10 GB.")
+            self._tip("It takes video memory: untick it on a small graphics card.")
 
     def _phases(self, st, s: dict) -> None:
         from engine.survey.status import phases

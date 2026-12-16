@@ -4,6 +4,10 @@ Each release's section here is the top of its release page on GitHub.
 
 ## Unreleased
 
+**New**
+- Photo locations: the 3D view shows where each photo was taken, as a small cone. Click one to look from there and compare the photo with the model, with the divider. The camera button in the toolbar hides them.
+- Click the statistics in the top left of the 3D view for a slider of how many splats are drawn, from 100 thousand to 10 million: fewer is faster.
+
 **Fixed**
 - Graphics cards with 8 GB or less: projects of more than 250 photos stopped with a "VRAM budget" error, or trained every tile after the first with far fewer splats. Each tile's video memory is now given back before the next one starts.
 - Fast presets: when the photos do not fit in video memory beside the splats, they are streamed from the computer's memory, with the same result.
@@ -11,7 +15,7 @@ Each release's section here is the top of its release page on GitHub.
 
 **Better**
 - Memory errors say in plain words what happened and what to do.
-- "Show the model while it trains" starts off on cards with less than 10 GB, where it takes memory the training needs.
+- When a training starts on a graphics card with less than 7.5 GB to use (most 8 GB ones), Studio suggests turning off "Show the model while it trains", which takes memory the training needs. The choice is remembered.
 - A report sent with logs now has the log of the step that failed, how the last runs went, and the graphics card's memory and driver.
 
 ## 0.2.11

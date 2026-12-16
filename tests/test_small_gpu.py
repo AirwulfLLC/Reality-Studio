@@ -49,8 +49,14 @@ def test_a_finished_model_is_shown_once(link):
         assert _shown(link) == want
 
 
-@pytest.mark.parametrize("gib, live", [(7, False), (22, True)])
-def test_the_live_preview_starts_off_on_a_small_card(link, monkeypatch, gib, live):
+@pytest.mark.parametrize("gib, chosen, live, asked", [(7, "", False, True), (22, "", True, False),
+                                                      (7, "on", True, False), (22, "off", False, False)])
+def test_a_small_card_asks_before_showing_the_training(link, monkeypatch, gib, chosen, live, asked):
     monkeypatch.setattr("engine.backend.platform.query_video_memory", lambda _name: (gib * 1024**3, 0))
+    link.settings, link.video_gb = {"live_view": chosen}, 0.0
+    link.runs = [{"project": "p", "state": "running", "steps": [{"step": "align", "state": "running"},
+                                                                {"step": "train", "state": "queued"}]}]
     link.live, link.hub = None, SimpleNamespace(app=SimpleNamespace(device=SimpleNamespace(info=SimpleNamespace(adapter_name="x"))))
-    assert link._live() is live
+    assert (link._live(), link.ask_live()) == (live, asked)
+    link.runs = []
+    assert not link.ask_live()

@@ -393,8 +393,8 @@ class WorkflowUI:
             self._align_result(survey)
             changed, value = imgui.checkbox("Show cameras", survey.show_cameras)
             if changed:
-                survey.show_cameras = value
-            self._tip("Every placed photo as a dot with a tick along its viewing direction; also "
+                survey.show_cameras = self.ws.show_photos = value
+            self._tip("Where each photo was taken; click one to compare it with the model. Also "
                       "on the minimap.")
             if st._button(S._label(self._icon("ARROWS_ROTATE"), "Align again..."),
                           enabled=self._idle(view)):
