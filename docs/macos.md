@@ -193,28 +193,29 @@ atlas — use `PERFGS_CLASSIC_UI=1` to fall back to the classic panel, which als
 the invisible-UI mouse capture that blocks orbit navigation. Controls: left-drag pan,
 right-drag orbit, wheel zoom, WASD/QE fly.
 
-## Studio UI su macOS — patch slangpy necessarie (2026-12-16)
+## Studio UI on macOS — required slangpy patches (2026-12-16)
 
-La studio UI (imgui_bundle) richiede due fix a slangpy compilato da sorgente,
-salvati in `patches/slangpy-metal-imgui-fixes.patch`:
+The studio UI (imgui_bundle) requires two fixes to slangpy built from source,
+saved in `patches/slangpy-metal-imgui-fixes.patch`:
 
-1. **`Viewport has non-positive width or height` / pannello nero**: in
-   `sgl::ui::Context::draw()` la viewport e la proiezione usavano
-   `io.DisplaySize` del contesto imgui *interno* di libsgl, che è 0x0 quando si
-   renderizza draw data *esterno* (imgui_bundle). Risultato: viewport zero,
-   niente rendering. Il fix usa `draw_data->DisplaySize` e
-   `draw_data->FramebufferScale`. Bug upstream reale, riproducibile con il test
-   ufficiale `slangpy/tests/device/test_external_imgui.py` su Metal.
-2. **`IMGUI_ENABLE_STB_TRUETYPE`** esplicito in `imgui_config.h` (in imgui
-   1.92+ il loader stb è opt-in).
+1. **`Viewport has non-positive width or height` / black panel**: in
+   `sgl::ui::Context::draw()` the viewport and projection used the
+   `io.DisplaySize` of libsgl's *internal* imgui context, which is 0x0 when
+   rendering *external* draw data (imgui_bundle). Result: zero viewport,
+   nothing renders. The fix uses `draw_data->DisplaySize` and
+   `draw_data->FramebufferScale`. A real upstream bug, reproducible with the
+   official test `slangpy/tests/device/test_external_imgui.py` on Metal.
+   Proposed upstream as https://github.com/shader-slang/slangpy/pull/1333.
+2. **Explicit `IMGUI_ENABLE_STB_TRUETYPE`** in `imgui_config.h` (since imgui
+   1.92 the stb loader is opt-in).
 
-### Ricostruire libsgl patchato
+### Rebuilding the patched libsgl
 
 ```bash
 git clone https://github.com/shader-slang/slangpy /tmp/slangpy-src
 cd /tmp/slangpy-src
-git submodule update --init --recursive   # FONDAMENTALE: il submodule `data`
-git lfs install && git lfs pull           # contiene i font via Git LFS!
+git submodule update --init --recursive   # ESSENTIAL: the `data` submodule
+git lfs install && git lfs pull           # holds the fonts via Git LFS!
 cd data && git lfs pull && cd ..
 git apply /path/to/patches/slangpy-metal-imgui-fixes.patch
 cmake --preset macos-arm64-clang
@@ -222,15 +223,15 @@ cmake --build --preset macos-arm64-clang-release
 cp build/macos-arm64-clang/Release/libsgl.dylib .venv/lib/python3.13/site-packages/slangpy/
 ```
 
-**Attenzione**: senza il submodule `data` + `git lfs pull`, i font embedded sono
-file puntatore LFS da 131 byte e l'UI interna fallisce con
-`stbtt_GetFontOffsetForIndex(): FontData is incorrect` — un errore fuorviante
-che ha fatto perdere ore di debug.
+**Warning**: without the `data` submodule + `git lfs pull`, the embedded fonts
+are 131-byte LFS pointer files and the internal UI fails with
+`stbtt_GetFontOffsetForIndex(): FontData is incorrect` — a misleading error
+that cost hours of debugging.
 
-### Scala UI Retina
+### Retina UI scaling
 
-Con il framebuffer Retina disabilitato (`GLFW_COCOA_RETINA_FRAMEBUFFER=FALSE`,
-necessario per la matematica del viewport), lo scale UI va forzato a 1.0:
-`spy.platform.display_scale_factor()` riporta comunque 2.0 dal backing scale
-factor del monitor, che raddoppierebbe le dimensioni dei pannelli. Gestito in
+With the Retina framebuffer disabled (`GLFW_COCOA_RETINA_FRAMEBUFFER=FALSE`,
+needed for the viewport math), the UI scale must be forced to 1.0:
+`spy.platform.display_scale_factor()` still reports 2.0 from the monitor's
+backing scale factor, which would double the panel sizes. Handled in
 `src/engine/frontend/viewer/ui/scale.py`.
