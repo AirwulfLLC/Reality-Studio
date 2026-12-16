@@ -180,7 +180,7 @@ def test_far_views_draw_fewer_splats_instead_of_growing_past_the_cap() -> None:
 
     viewer = SimpleNamespace(
         _pipeline=SimpleNamespace(max_sort_pairs=1000,
-                                  buffers=SimpleNamespace(sort=SimpleNamespace(stats=stats))),
+                                  buffers=SimpleNamespace(sort=SimpleNamespace(stats=SimpleNamespace(storage=stats)))),
         _pair_fraction=1.0, _pair_warned=False, _lod_ready=True, _scene_dirty=threading.Event(),
         _pair_cap=lambda: cap["pairs"], width=64, height=64, _explicit_sort_pairs=None,
         _pair_probe_s=0.0, state=SimpleNamespace(notify=lambda *_a: None),
@@ -220,7 +220,7 @@ def test_a_reduced_view_grows_back_when_vram_is_freed() -> None:
     stats = _Stats()
     viewer = SimpleNamespace(
         _pipeline=SimpleNamespace(max_sort_pairs=1000,
-                                  buffers=SimpleNamespace(sort=SimpleNamespace(stats=stats))),
+                                  buffers=SimpleNamespace(sort=SimpleNamespace(stats=SimpleNamespace(storage=stats)))),
         _pair_fraction=0.2, _pair_warned=True, _lod_ready=True, _scene_dirty=threading.Event(),
         _pair_cap=lambda: 10_000, width=64, height=64, _explicit_sort_pairs=None,
         _pair_probe_s=0.0, state=SimpleNamespace(notify=lambda *_a: None),

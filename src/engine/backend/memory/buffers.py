@@ -424,7 +424,7 @@ def _all_clusters_visible(allocator: _Alloc, max_splats: int) -> spy.Tensor:
     """bin_count reads it every frame; all-ones until a cluster cull overwrites it."""
     max_clusters = ceil_div(max_splats, CLUSTER_SIZE)
     visible = allocator.uint_buffer("cluster_visible", max_clusters)
-    visible.copy_from_numpy(np.ones(max_clusters, dtype=np.uint32))
+    visible.storage.copy_from_numpy(np.ones(max_clusters, dtype=np.uint32))
     return visible
 
 
@@ -530,7 +530,7 @@ def allocate(
         previous_count=allocator.uint_buffer("mip_filter_previous_count", 2),
     )
     # The first recomputation clears the whole dead tail; later ones only the slots that died.
-    mip.previous_count.copy_from_numpy(np.array([max_splats, max_splats], dtype=np.uint32))
+    mip.previous_count.storage.copy_from_numpy(np.array([max_splats, max_splats], dtype=np.uint32))
 
     eta = structure = None
     if structure_aware:
@@ -583,9 +583,9 @@ def allocate(
         cluster_visible=_all_clusters_visible(allocator, max_splats),
     )
 
-    active_count.copy_from_numpy(np.zeros(1, dtype=np.uint32))
-    sort.stats.copy_from_numpy(np.zeros(2, dtype=np.uint32))
-    raster.depth_sort.stats.copy_from_numpy(np.zeros(2, dtype=np.uint32))
+    active_count.storage.copy_from_numpy(np.zeros(1, dtype=np.uint32))
+    sort.stats.storage.copy_from_numpy(np.zeros(2, dtype=np.uint32))
+    raster.depth_sort.stats.storage.copy_from_numpy(np.zeros(2, dtype=np.uint32))
 
     return GaussianBuffers(
         max_splats=max_splats, max_sort_pairs=max_sort_pairs, width=width, height=height,
@@ -663,9 +663,9 @@ def allocate_viewer(
             moment_planes=0,
         )
 
-    active_count.copy_from_numpy(np.zeros(1, dtype=np.uint32))
-    sort.stats.copy_from_numpy(np.zeros(2, dtype=np.uint32))
-    raster.depth_sort.stats.copy_from_numpy(np.zeros(2, dtype=np.uint32))
+    active_count.storage.copy_from_numpy(np.zeros(1, dtype=np.uint32))
+    sort.stats.storage.copy_from_numpy(np.zeros(2, dtype=np.uint32))
+    raster.depth_sort.stats.storage.copy_from_numpy(np.zeros(2, dtype=np.uint32))
 
     return GaussianBuffers(
         max_splats=max_splats, max_sort_pairs=max_sort_pairs, width=width, height=height,
@@ -690,8 +690,7 @@ class _AllocationCounter:
                   else int(dtype.buffer_layout.reflection.stride))
         size = int(np.prod(shape)) * stride
         self.total += size
-        return SimpleNamespace(storage=SimpleNamespace(size=size),
-                               copy_from_numpy=lambda _data: None)
+        return SimpleNamespace(storage=SimpleNamespace(size=size, copy_from_numpy=lambda _data: None))
 
     def uint_buffer(self, label, *shape):
         return self.typed_buffer(label, "uint", *shape)

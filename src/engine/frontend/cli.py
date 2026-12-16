@@ -6,7 +6,6 @@ also offers are declared once as shared ``settings.SETTINGS`` rows and mounted v
 from __future__ import annotations
 
 import argparse
-import sys
 from collections.abc import Sequence
 
 from engine.backend.compute.device import default_backend

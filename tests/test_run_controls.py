@@ -46,7 +46,8 @@ class _Pipeline:
         self.max_splats, self.max_sort_pairs = 7, 64
         self.primitives = SimpleNamespace(count=lambda: 7)
         self.buffers = SimpleNamespace(sort=SimpleNamespace(
-            stats=SimpleNamespace(to_numpy=lambda: np.array([9, 0], dtype=np.uint32))))
+            stats=SimpleNamespace(storage=SimpleNamespace(
+                to_numpy=lambda: np.array([9, 0], dtype=np.uint32)))))
 
     def render(self, camera) -> None:
         self.rendered.append(camera)
@@ -297,7 +298,7 @@ def test_final_psnr_separates_training_and_heldout_sort_overflows(tmp_path) -> N
     viewer, pipeline = _viewer(), _Pipeline()
     app = _application(tmp_path, viewer, pipeline, [])
     app._memory_summary = {"sort_overflows": 2}
-    pipeline.buffers.sort.stats.to_numpy = lambda: np.array([9, 3], dtype=np.uint32)
+    pipeline.buffers.sort.stats.storage.to_numpy = lambda: np.array([9, 3], dtype=np.uint32)
     app._write_final_test_psnr(app.build_training_loop().launch_training_loop())
     report = json.loads((tmp_path / "test_psnr.json").read_text())
     assert (report["sort_overflows"], report["heldout_sort_overflows"]) == (2, 1)

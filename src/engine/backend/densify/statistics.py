@@ -67,8 +67,8 @@ class DensifyStatistics(ComputePass):
 
     def read(self) -> dict[str, np.ndarray]:
         r = self.resources
-        magnitude = np.frombuffer(r.grad_mean_2d_mag.to_numpy().tobytes(), dtype=self._fixed_point.dtype)
-        visible = np.frombuffer(r.visibility_count.to_numpy().tobytes(), dtype=np.uint32)
+        magnitude = np.frombuffer(r.grad_mean_2d_mag.storage.to_numpy().tobytes(), dtype=self._fixed_point.dtype)
+        visible = np.frombuffer(r.visibility_count.storage.to_numpy().tobytes(), dtype=np.uint32)
         return {
             "grad_mean_2d_mag": magnitude.astype(np.float64) / self._fixed_point.scale,
             "visibility_count": visible.astype(np.int64),

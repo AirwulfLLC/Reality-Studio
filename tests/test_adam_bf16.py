@@ -52,7 +52,7 @@ def _splats(device, count: int = 3, *, defines=None) -> TestPipeline:
 
 
 def _words(buffer) -> np.ndarray:
-    return np.frombuffer(buffer.to_numpy().tobytes(), np.uint32)
+    return np.frombuffer(buffer.storage.to_numpy().tobytes(), np.uint32)
 
 
 def _halves(words: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
