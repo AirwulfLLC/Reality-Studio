@@ -118,3 +118,44 @@ Without it every pipeline creation fails with `pass-through compiler not found`
 - `libsgl` links `@rpath/libslang-compiler.0.<ver>.dylib` by filename; any swapped dylib
   must be re-signed ad-hoc (`codesign -s -`) or macOS kills the process with `Killed: 9`.
 - Environment used: macOS 27.x, Xcode 27.x + Metal Toolchain 27C47, Python 3.13, Apple M5 Max.
+
+
+## Status after the slangpy 0.43 migration (update)
+
+The migration to slangpy 0.43.1 is done and the port is functional:
+
+- **gpucheck renders correctly on Metal** (Apple M5 Max): splat rasterization
+  forward and backward, compaction, scan and radix sort all work.
+- GPU test suite: **359 passed / 28 failed** (was all-failing before).
+- Training loop runs end to end.
+
+### Metal-specific fixes in the tree
+
+1. **Indirect dispatch**: slang-rhi only implemented `dispatchComputeIndirect`
+   for Metal after the pin in slangpy 0.43.1, where it is a silent no-op. A
+   startup probe (`backend/compute/indirect.py`) detects support; where missing,
+   indirect dispatches flush the batch, read the group counts back and record an
+   equivalent direct dispatch — correct at the price of a queue sync each. The
+   native path returns automatically once slangpy ships the fix (already merged
+   upstream in slang-rhi PR #800).
+2. **`WavePrefixCountBits`** is not implemented by slang's Metal target (it is
+   the only missing wave intrinsic); `wavePrefixCountBits` in
+   `common/waves.slang` reimplements it from `WaveActiveBallot` + `countbits`.
+3. **No 64-bit atomics**: Metal correctly falls back to `FIXED_POINT_INT32`;
+   tests are now format-aware instead of hardcoding int64/65536.
+4. **Hot reload disabled on Metal**: slangpy's watcher non-deterministically
+   invalidates live reflection objects there.
+
+### Known limitations / remaining work
+
+- **SfM shaders do not compile on Metal**: `sfm/tracks.slang` (and friends) use
+  `double` bit manipulation (`asuint(double, lo, hi)`), and Metal shading
+  language has no fp64 at all. Porting SfM to Metal needs a numerical redesign
+  (double-float emulation or int64 fixed point) — a separate, upstream-worthy
+  project. Photos can still be processed through the COLMAP import path.
+- Timestamp query pools are unavailable in slang-rhi's Metal backend
+  (`SLANG_E_NOT_AVAILABLE`), so the mutation-timing profiler test fails;
+  training itself is unaffected.
+- Two marginal tests fail on int32 fixed-point quantization tolerance
+  (`test_removal_cost_matches_rendering_without_each_splat`) and one
+  regularization gradient check — under investigation.
