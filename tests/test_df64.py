@@ -136,3 +136,43 @@ def test_df64_constructors_comparisons_and_conversions(gpu_device) -> None:
     for got, ref, name in zip(conv, (3, -3, 3, 2, -2), ("int(11/3)", "int(-11/3)", "uint(11/3)", "int(5/2)", "int(-5/2)")):
         assert got == float(ref), f"{name}: expected {ref}, got {got}"
 
+
+def test_df64_eigenvector_with_vanishing_off_diagonals(gpu_device) -> None:
+    """Jacobi drives the off-diagonal entries to the bottom of fp32's range, where dividing by
+    them gives NaN: the triangulation then lost a hypothesis and took a worse point."""
+    device = gpu_device
+    rng = np.random.default_rng(139)
+    n = 4096
+    # As from triangulation: three clear eigenvalues and a small one, of the point sought.
+    axes = np.linalg.qr(rng.normal(size=(n, 4, 4)))[0]
+    values = np.stack([10.0 ** rng.uniform(-9, -6, n), *rng.uniform(0.5, 200.0, (3, n))], axis=1)
+    matrices = np.einsum("nik,nk,njk->nij", axes, values, axes)
+    # And the entry itself, on every pair of axes the solver rotates.
+    for i, tiny in enumerate((1.2e-38, -2.4e-38, 1e-37, 1e-30, 1e-20, 1e-10)):
+        matrices[i] = np.diag([2.0, 150.0, 30.0, 1e-7])
+        matrices[i][np.triu_indices(4, 1)] = tiny
+    upper = np.triu_indices(4)
+    packed = _pack_pair(matrices[:, upper[0], upper[1]].reshape(-1)).copy()
+
+    usage = spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access
+    inp = device.create_buffer(size=packed.nbytes, usage=usage, memory_type=spy.MemoryType.device_local)
+    inp.copy_from_numpy(packed)
+    out = device.create_buffer(size=n * 4 * 2 * 4, usage=usage, memory_type=spy.MemoryType.device_local)
+    session = device.create_slang_session(compiler_options=spy.SlangCompilerOptions({
+        "include_paths": device.slang_session.desc.compiler_options.include_paths,
+        "floating_point_mode": spy.SlangFloatingPointMode.precise,
+    }))
+    kernel = device.create_compute_kernel(session.load_program(str(SHADER.with_name("df64_eigen.slang")), ["df64_eigen"]))
+    kernel.dispatch(thread_count=[n, 1, 1], input=inp, output=out, count=n)
+    device.wait_for_idle()
+
+    got = _unpack_pair(out.to_numpy().view(np.float32).reshape(-1)).reshape(n, 4)
+    bad = np.flatnonzero(~np.isfinite(got).all(1))
+    assert len(bad) == 0, f"{len(bad)} of {n} eigenvectors are not finite, first {bad[:8]}"
+    assert (got[:, 3] == 1.0).all()
+    # As unit vectors: the dehomogenized point grows without limit as w goes to 0.
+    vector = np.column_stack([got[:, :3], np.ones(n)])
+    vector /= np.linalg.norm(vector, axis=1, keepdims=True)
+    expected = np.linalg.eigh(matrices, UPLO="U")[1][:, :, 0]
+    expected *= np.where(expected[:, 3:] < 0, -1.0, 1.0)
+    assert np.abs(vector - expected).max() < 1e-10
