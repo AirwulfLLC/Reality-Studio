@@ -286,6 +286,47 @@ def test_pairs_with_panoramas_are_verified_all_around(gpu_device):
         assert kept[~true].sum() <= 0.15 * max(1, (~true).sum()) + 2, (i, j)
 
 
+def seen_pair(rng, kind: str, n: int = 900, noise: float = 0.5, focal: float = 900.0):
+    """Directions of points in two panoramas with a known pose between them; a few far off."""
+    R = ref.so3_exp(rng.normal(0, 1.2, (1, 3)))[0]
+    centre = rng.normal(0, 1, 3)
+    centre[2] = abs(centre[2]) * 0.3
+    if kind == "ground":  # 20 below, nearly flat: a perfect plane allows two poses.
+        x = np.column_stack([rng.uniform(-40, 40, (n, 2)), rng.normal(-20, 1.0, n)])
+        centre *= 4
+    else:
+        x = rng.normal(size=(n, 3))
+        x *= rng.uniform(5, 25, (n, 1)) / np.linalg.norm(x, axis=1, keepdims=True)
+    a, b = x, (x - centre) @ R.T
+    a, b = (v / np.linalg.norm(v, axis=1, keepdims=True) + rng.normal(0, noise / focal, v.shape) for v in (a, b))
+    b[:n // 30] = rng.normal(size=(n // 30, 3))
+    a, b = (v / np.linalg.norm(v, axis=1, keepdims=True) for v in (a, b))
+    way = R @ -centre
+    return a, b, R, way / np.linalg.norm(way)
+
+
+def test_the_gpu_and_the_processor_find_the_same_pose_from_rays(gpu_device):
+    from engine.backend.compute.gpu import CommandRecorder, GpuRuntime
+    from engine.backend.compute.kernels import KernelLibrary
+    from engine.sfm.rays import PairPoses, pose_from_rays
+
+    rng = np.random.default_rng(11)
+    cases = [seen_pair(rng, "ground" if k % 2 else "around", n) for k, n in enumerate([900, 900, 40, 60, 3000, 2500] * 4)]
+    rays = {2 * k + side: case[side] for k, case in enumerate(cases) for side in (0, 1)}
+    pairs = [(2 * k, 2 * k + 1, np.repeat(np.arange(len(c[0]))[:, None], 2, 1)) for k, c in enumerate(cases)]
+    found = PairPoses(CommandRecorder(GpuRuntime(gpu_device)), KernelLibrary(gpu_device)).find(
+        rays, pairs, np.full(len(rays), 900.0), 2.0)
+    for k, ((a, b, R, way), (gR, gt, gfits)) in enumerate(zip(cases, found)):
+        cR, ct, cfits = pose_from_rays(a, b, 2.0, (900.0, 900.0))
+        loose = 1.0 if len(a) > 500 else 4.0
+        for name, r, t, fits in (("gpu", gR, gt, gfits), ("cpu", cR, ct, cfits)):
+            assert np.degrees(np.linalg.norm(mapper._log((r @ R.T)[None]))) < 0.15 * loose, (name, k)
+            assert np.degrees(np.arccos(np.clip(t @ way, -1, 1))) < 1.0 * loose, (name, k)
+            assert fits.mean() > 0.9, (name, k)
+        assert np.degrees(np.linalg.norm(mapper._log((gR @ cR.T)[None]))) < 0.02, k
+        assert (gfits != cfits).mean() < 0.02, k
+
+
 class FakeSurvey:
     """What the mapper reads of ``engine.sfm.survey.Survey``."""
 

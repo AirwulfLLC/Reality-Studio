@@ -74,6 +74,7 @@ from engine.frontend.schedule import (
 )
 from engine.frontend.viewer.session import ResultInfo, TrainingState
 from engine.frontend.viewer.viewer_control import ViewerSession
+from engine.sfm.cube import hidden_in, split_name
 
 # t0 for the run report's process_wall_s; trails the true process start by the import cost.
 PLENTY = 0.6  # "auto" keeps the photos on the GPU when they and the splats take up to this share of its free memory.
@@ -212,7 +213,9 @@ class TrainingApplication:
         self.config = RunConfig.from_args(self.args, scene.extent)
         self._write_resolved_config()
         self._prepare_target_dataset()
-        if getattr(self.args, "auto_lens", False):
+        # The faces of a panorama have no lens whose edges darken.
+        if getattr(self.args, "auto_lens", False) and not any(
+                split_name(im.image_name)[1] is not None for im in scene.colmapScene.images):
             start = time.perf_counter()
             from engine.data.lens_calibration import fit_lens_strength
             indices = {scene.colmapScene.images[i].image_name: i for i in scene.train_indices}
@@ -290,6 +293,13 @@ class TrainingApplication:
             if alpha is not None:
                 packed = packed.copy()
                 packed[..., 3] = alpha
+        if self.args.w_alpha <= 0:
+            entry = self._sceneContext.colmapScene.images[index]
+            face = split_name(entry.image_name)[1]
+            below = None if face is None else hidden_in(self._sceneContext.colmapScene.image_dir, packed.shape[0])
+            if below is not None and below[face].any():
+                packed = packed.copy()
+                packed[below[face], 3] = 0
         if self.region is not None and self.args.w_alpha <= 0:
             mask = self.region.pixels(self._sceneContext.colmapScene.images[index].camera)
             if mask is not None:

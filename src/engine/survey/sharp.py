@@ -4,7 +4,7 @@
 
 The survey trains on photos reduced to 1600 pixels. Refining needs more detail than that, so the
 original photos are undistorted again at a larger size, with the lens the alignment found; the
-cameras stay exactly where the alignment put them."""
+cameras stay exactly where the alignment put them. The faces of a panorama are cut again from it."""
 from __future__ import annotations
 
 import json
@@ -16,6 +16,7 @@ from typing import Callable
 
 import numpy as np
 
+from engine.sfm import cube
 from engine.sfm.undistort import undistort_model
 from engine.survey import colmap_io as io
 from engine.survey.photos import labelled, list_photos, safe_name
@@ -112,6 +113,10 @@ class SharpPhotos:
         shutil.rmtree(self.root, ignore_errors=True)
         model = io.read_model(self.work / "scene" / "sparse" / "0")
         self._copy(model.names)
+        below = self.work / "scene" / "images" / cube.BELOW_FILE
+        if below.is_file():
+            (self.scene / "images").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(below, self.scene / "images" / below.name)
         cameras: dict[str, tuple] = {}
         for d in sorted((self.work / "sparse").iterdir()):
             if (d / "images.bin").is_file():
@@ -126,13 +131,18 @@ class SharpPhotos:
     def _copy(self, names: list[str]) -> None:
         self.on_progress("Preparing sharper photos", None)
         found = sources(self.folders)
+        whole = {photo for n in names for photo, face in [cube.split_name(n)] if face is not None}
+        self.panoramas = {n: found[cube.original_name(n)] for n in whole if cube.original_name(n) in found}
+        found |= self.panoramas
+        names = sorted({cube.split_name(n)[0] for n in names})
         missing = [n for n in names if n not in found]
         if missing:
             raise RuntimeError(f"{len(missing):,} of the original photos are missing "
                                f"(for example {missing[0]})")
         self.root.mkdir(parents=True, exist_ok=True)
         listing = self.root / "photos.txt"
-        listing.write_text("".join(f"{found[n]}\t{self.root / 'photos' / n}\n" for n in names),
+        listing.write_text("".join(f"{found[n]}\t{self.root / 'photos' / n}\n" for n in names
+                                   if n not in self.panoramas),
                            encoding="utf-8")
         done = subprocess.run([sys.executable, "-m", "engine.survey.shrink", str(self.size),
                                str(listing)], capture_output=True, text=True,
@@ -158,7 +168,7 @@ class SharpPhotos:
             io.write_cameras(scaled_cameras(io.read_cameras(model.cameras_bin), sizes)))
         undistort_model(lens, self.root / "photos", flat, self.size,
                         lambda k, n: self.on_progress("Undistorting sharper photos", k / max(1, n)),
-                        lambda: self.stopped())
+                        lambda: self.stopped(), self.panoramas)
         model = io.read_model(flat / "sparse")
         records = {c[0]: c for c in io.read_cameras(model.cameras_bin)}
         out = {}

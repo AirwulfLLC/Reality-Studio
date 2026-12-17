@@ -2,7 +2,8 @@
 
 """COLMAP's image_undistorter (COLMAP output, no blank pixels): every camera becomes the PINHOLE
 camera COLMAP computes, each photo is warped to it with bilinear sampling, and the model is
-written with the new cameras.
+written with the new cameras. A panorama becomes the six faces of its cube, each a photo of its own
+at the same place, cut from the original so that none of its sharpness is lost.
 
 The warp is one remap table per camera, applied by OpenCV in threads: the photos' JPEG decoding
 and encoding is CPU work either way, and a GPU warp would add a full readback per photo."""
@@ -16,6 +17,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from engine.sfm import cube
 from engine.sfm import reference as ref
 from engine.survey import colmap_io as io
 
@@ -88,13 +90,38 @@ def remap_table(model: str, params, target: Pinhole) -> tuple[np.ndarray, np.nda
     return (f[0] * x + c[0] - 0.5).astype(np.float32), (f[1] * y + c[1] - 0.5).astype(np.float32)
 
 
+def _width(path: Path) -> int:
+    from PIL import Image
+    with Image.open(path) as im:
+        return im.size[0]
+
+
+def _into_faces(model: io.Model, cameras: set[int]) -> io.Model:
+    """``model`` with every photo of these cameras replaced by its six faces."""
+    rows = [(i, k) for i, c in enumerate(model.camera_ids)
+            for k in (range(len(cube.FACES)) if c in cameras else (None,))]
+    photo = np.array([i for i, _ in rows])
+    turn = np.array([np.eye(3) if k is None else cube.ROTATIONS[k] for _, k in rows])
+    return io.Model(names=[model.names[i] if k is None else cube.face_name(model.names[i], k) for i, k in rows],
+                    image_ids=list(range(1, len(rows) + 1)), camera_ids=[model.camera_ids[i] for i in photo],
+                    rotations=turn @ model.rotations[photo], centres=model.centres[photo],
+                    points=model.points, colours=model.colours, cameras_bin=model.cameras_bin)
+
+
 def undistort_model(model_dir: Path, images: Path, out: Path, max_size: int,
                     progress: Callable[[int, int], None] = lambda done, total: None,
-                    stopped: Callable[[], bool] = lambda: False) -> io.Model:
-    """``out/images`` and ``out/sparse`` from the model in ``model_dir`` and its photos."""
+                    stopped: Callable[[], bool] = lambda: False,
+                    originals: dict[str, Path] | None = None) -> io.Model:
+    """``out/images`` and ``out/sparse`` from the model in ``model_dir`` and its photos.
+    ``originals``: the panoramas' own files, by name."""
     model = io.read_model(model_dir)
-    cameras, tables = [], {}
+    cameras, tables, faces = [], {}, {}
     for cid, mid, w, h, params in io.read_cameras(model.cameras_bin):
+        if mid == cube.CUBE:
+            width = _width(originals[model.names[model.camera_ids.index(cid)]])
+            faces[cid] = size = cube.face_size(width, max_size if max_size > 0 else width)
+            cameras.append((cid, PINHOLE, size, size, (size / 2, size / 2, size / 2, size / 2)))
+            continue
         name = MODEL_NAMES.get(mid)
         if name is None:
             raise ValueError(f"camera model {mid} cannot be undistorted")
@@ -103,23 +130,35 @@ def undistort_model(model_dir: Path, images: Path, out: Path, max_size: int,
         cameras.append((cid, PINHOLE, target.width, target.height, (target.fx, target.fy, target.cx, target.cy)))
     (out / "images").mkdir(parents=True, exist_ok=True)
 
+    def write(name: str, picture: np.ndarray) -> None:
+        path = out / "images" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not cv2.imwrite(str(path), picture, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
+            raise OSError(f"cannot write {path}")
+
+    maps: dict = {}
+
     def warp(item: tuple[str, int]) -> None:
         name, cid = item
         if stopped():
             raise RuntimeError("stopped")
+        if cid in faces:
+            size = faces[cid]
+            for k, picture in enumerate(cube.cut(cube.read(originals[name]), size, size / 2, maps)):
+                write(cube.face_name(name, k), picture)
+            return
         map_x, map_y = tables[cid]
         photo = cv2.imread(str(images / name), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
         if photo is None:
             raise OSError(f"cannot read {images / name}")
         warped = cv2.remap(photo, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
-        path = out / "images" / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not cv2.imwrite(str(path), warped, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
-            raise OSError(f"cannot write {path}")
+        write(name, warped)
 
     with ThreadPoolExecutor(THREADS) as pool:
         for k, _ in enumerate(pool.map(warp, zip(model.names, model.camera_ids))):
             progress(k + 1, len(model.names))
     model.cameras_bin = io.write_cameras(cameras)
+    if faces:
+        model = _into_faces(model, set(faces))
     io.write_model(model, out / "sparse")
     return model

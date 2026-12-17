@@ -10,7 +10,10 @@ matches alone (:mod:`engine.sfm.mapper`) where the photos lack them. Undistortio
 :mod:`engine.sfm.undistort`. The GPU work is Slang on Vulkan or D3D12. When the photos
 cover separate sites there is one model per site; each is placed in the site frame
 by its GPS (:mod:`engine.survey.align`) and they are merged into one scene. Photos without GPS
-are aligned from the matches alone and levelled, in a frame with no coordinate system."""
+are aligned from the matches alone and levelled, in a frame with no coordinate system.
+
+360 panoramas are photos like the others, with one pose each, until the scene is written: there each
+becomes the six faces of a cube (:mod:`engine.sfm.cube`)."""
 from __future__ import annotations
 
 import json
@@ -26,6 +29,7 @@ from typing import Callable
 
 import numpy as np
 
+from engine.sfm import cube
 from engine.sfm.correspondences import FEATURE_SIZE, Correspondences
 from engine.sfm.gpu import Gpu
 from engine.sfm.undistort import undistort_model
@@ -65,6 +69,8 @@ class SurveyOptions:
     backend: str = "vulkan"
     sky: str = ""  # the sky network's file: features in the sky are left out
     clips: bool = False  # photos without GPS: matched along each clip, read from the file names
+    panoramas: str = "auto"  # engine.survey.photos.PANORAMAS
+    hide_below: float = 0.0  # panoramas: degrees around straight down that are not used (who holds the camera)
 
 
 class SurveyEngine(threading.Thread):
@@ -80,7 +86,8 @@ class SurveyEngine(threading.Thread):
         keep.mkdir(parents=True, exist_ok=True)
         self.images = keep / "images"
         self.scene = self.work / "scene"
-        self.database = keep / ("database-sky.db" if options.sky else "database.db")
+        self.database = keep / ("database" + ("-sky" if options.sky else "")
+                                + (f"-below{options.hide_below:g}" if options.hide_below > 0 else "") + ".db")
         self.adjuster = K.Aligner(self.work, self.images, self.database, self.log,
                                    options.chunk_photos, options.memory_gb, options.backend,
                                    options.cg_precision)
@@ -172,6 +179,10 @@ class SurveyEngine(threading.Thread):
             if finder is None:
                 return None
             try:
+                if self.photos.photos[name].panorama:
+                    masks = finder.of_sheet(self.images / name)
+                    seen.append(any(m is not None for m in masks))
+                    return masks
                 mask = finder.of_file(self.images / name, self.photos.photos[name].pitch)
             except Exception as error:                 # noqa: BLE001
                 if finder is not None:
@@ -181,7 +192,9 @@ class SurveyEngine(threading.Thread):
             seen.append(mask is not None)
             return mask
         found = Correspondences(gpu, self.database, self.images, progress=self._counted,
-                                stopped=self._cancel.is_set, sky=sky)
+                                stopped=self._cancel.is_set, sky=sky,
+                                panoramas={n for n in names if self.photos.photos[n].panorama},
+                                hide_below=self.opts.hide_below)
         self.log({"dp4a": "nearest neighbours on the GPU (DP4A)",
                   "bytes": "nearest neighbours on the GPU (bytes by hand: faster than DP4A here)",
                   "cpu": "nearest neighbours on the CPU: faster than this GPU"}[found.matcher.route])
@@ -241,7 +254,13 @@ class SurveyEngine(threading.Thread):
         jobs = [(p, root, label) for root, label in labelled(self.roots)
                 for p in list_photos(root, self.opts.exclude)]
         with ThreadPoolExecutor(16) as pool:
-            photos = [p for p in pool.map(lambda j: read_photo(*j, need_gps=False), jobs) if p is not None]
+            photos = [p for p in pool.map(lambda j: read_photo(*j, need_gps=False, panoramas=self.opts.panoramas), jobs)
+                      if p is not None]
+        partial = [p for p in photos if p.partial]
+        if partial:
+            photos = [p for p in photos if not p.partial]
+            self.log(f"{len(partial):,} panoramas left out: they do not cover the whole sphere "
+                     f"({', '.join(p.path.name for p in partial[:3])})")
         if not photos:
             raise RuntimeError("no photos could be read in " + ", ".join(map(str, self.roots)))
         good = [p for p in photos if p.located]
@@ -263,6 +282,8 @@ class SurveyEngine(threading.Thread):
                  + f", {len(self.photos.kept):,} used"
                  + (f" ({self.photos.skipped:,} video frames thinned)" if self.photos.skipped else "")
                  + (f", {self.unusable} without GPS or unreadable" if self.unusable else "")
+                 + (f"; {whole:,} of them 360° panoramas"
+                    if (whole := sum(self.photos.photos[n].panorama for n in self.photos.kept)) else "")
                  + ("; no GPS: aligned from the matches alone, in no coordinate system" if self.frame.local
                     else f"; site frame {self.frame.crs}, origin {self.frame.origin}"))
 
@@ -271,7 +292,8 @@ class SurveyEngine(threading.Thread):
         undistortion then never decode the full-size originals."""
         size = max(FEATURE_SIZE, self.opts.image_size)
         listing = self.work / "shrink.txt"
-        listing.write_text("".join(f"{self.photos.photos[n].path}\t{self.images / n}\n"
+        listing.write_text("".join(f"{self.photos.photos[n].path}\t{self.images / n}"
+                                   + ("\t360\n" if self.photos.photos[n].panorama else "\n")
                                    for n in names), encoding="utf-8")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         done = subprocess.run([sys.executable, "-m", "engine.survey.shrink", str(size), str(listing)],
@@ -313,12 +335,17 @@ class SurveyEngine(threading.Thread):
     def _align_local(self, names: list[str], sparse: Path):
         """Photos without GPS: poses from the matches alone, levelled, at a drone-like scale."""
         got, rots, centres = self._step("mapping", lambda: self.adjuster.start_from_matches(names, None))
-        fit = A.level(centres, rots, LOCAL_SPACING)
+        fit = A.level(centres, self._views(got, rots), LOCAL_SPACING)
         centres = fit.apply(centres)
         rots = rots @ fit.rotation.T
         looks = centres[:, :2]
         self._step("refining", lambda: self.adjuster.refine(got, rots, centres, looks, sparse))
         return self._step("placing", lambda: self._place(sparse))
+
+    def _views(self, names: list[str], rotations: np.ndarray) -> np.ndarray:
+        """``rotations`` with the panoramas' as if they were taken straight down."""
+        whole = np.array([self.photos.photos[n].panorama for n in names], bool)
+        return np.where(whole[:, None, None], cube.looking_down(rotations), rotations)
 
     def _place(self, sparse: Path) -> list[tuple[Path, A.Fit]]:
         """Every sub-model the mapper returned that agrees with its GPS, with its placement."""
@@ -329,14 +356,14 @@ class SurveyEngine(threading.Thread):
             if len(model.names) < MIN_MODEL:
                 continue
             if self.frame.local:
-                fit = A.level(model.centres, model.rotations, ground=model.points)
+                fit = A.level(model.centres, self._views(model.names, model.rotations), ground=model.points)
                 self.sites.append({"label": f"site {len(self.sites) + 1}", "photos": len(model.names),
                                    "fit": fit.summary(), "used": fit.used})
                 placed.append((d, fit))
                 self._add_placed(model, fit)
                 continue
             gps = np.array([self.photos.photos[n].xyz for n in model.names])
-            fit = A.fit(model.centres, model.rotations, gps)
+            fit = A.fit(model.centres, self._views(model.names, model.rotations), gps)
             label = f"site {len(self.sites) + 1}"
             if not fit.trusted:
                 self.log(f"{len(model.names)} photos aligned together do not agree with their GPS "
@@ -358,7 +385,8 @@ class SurveyEngine(threading.Thread):
         self.placed_names += moved.names
         if self.frame.local:
             ground = float(np.median(moved.points[:, 2])) if len(moved.points) else 0.0
-            for name, eye, look in zip(moved.names, moved.centres, moved.rotations[:, 2, :]):
+            for name, eye, look in zip(moved.names, moved.centres,
+                                       self._views(moved.names, moved.rotations)[:, 2, :]):
                 down = min(look[2], -0.2)  # where the optical axis meets the ground; near-level looks are capped
                 self.photos.look[name] = eye[:2] + look[:2] * (ground - eye[2]) / down
         self.on_change()
@@ -368,14 +396,16 @@ class SurveyEngine(threading.Thread):
         """One undistorted scene from all placed sub-models, in the site frame."""
         shutil.rmtree(self.scene, ignore_errors=True)
         (self.scene / "images").mkdir(parents=True)
+        originals = {n: p.path for n, p in self.photos.photos.items() if p.panorama}
         parts = []
         for k, (d, fit) in enumerate(models):
             out = self.work / f"undist_{k}"
             shutil.rmtree(out, ignore_errors=True)
-            undistort_model(d, self.images, out, self.opts.image_size, self._counted, self._cancel.is_set)
+            undistort_model(d, self.images, out, self.opts.image_size, self._counted, self._cancel.is_set,
+                            originals)
             model = io.read_model(out / "sparse")
             inliers = {n for n, ok in zip(io.read_model(d).names, fit.inliers) if ok}
-            keep = np.array([n in inliers for n in model.names])
+            keep = np.array([cube.split_name(n)[0] in inliers for n in model.names])
             model = io.subset(model, keep)
             parts.append(io.transformed(model, fit.scale, fit.rotation, fit.shift))
             for name in model.names:
@@ -384,12 +414,14 @@ class SurveyEngine(threading.Thread):
                 (out / "images" / name).replace(dst)
             shutil.rmtree(out, ignore_errors=True)
         io.write_model(io.merge(parts), self.scene / "sparse" / "0")
+        if originals and self.opts.hide_below > 0:
+            (self.scene / "images" / cube.BELOW_FILE).write_text(json.dumps({"hide_below": self.opts.hide_below}))
 
     def _tile(self):
         """Spatial tiles to train in turn, when there are more photos than one tile holds."""
         from engine.survey import tiles as T
         model = io.read_model(self.scene / "sparse" / "0")
-        if len(model.names) <= T.TILE_PHOTOS:
+        if T.load(model.names) <= T.TILE_PHOTOS:
             return [], {}
         tiles, info = T.plan(self.scene, self.work / "tiles")
         self.log(f"{len(tiles)} tiles of at most {T.TILE_PHOTOS} photos, each trained with the "
@@ -399,6 +431,7 @@ class SurveyEngine(threading.Thread):
 
     def _describe(self) -> dict:
         from engine.data.colmap import _parse_cameras_bin
+        from engine.survey import tiles as T
         model = io.read_model(self.scene / "sparse" / "0")
         cams = _parse_cameras_bin(self.scene / "sparse" / "0" / "cameras.bin")
         fx = float(np.median([c["fx"] for c in cams.values()])) if cams else 1000.0
@@ -406,7 +439,8 @@ class SurveyEngine(threading.Thread):
         lo, hi = (float(v) for v in np.percentile(z, [1.0, 99.0]))
         height = max(0.5, float(np.median(model.centres[:, 2]) - np.median(z)))
         pad = max(2.0, 0.1 * (hi - lo))
-        return {"scene": str(self.scene), "registered": len(model.names),
+        return {"scene": str(self.scene), "registered": len(cube.photo_groups(model.names)),
+                "pictures": len(model.names), "tile_load": T.load(model.names),
                 "used": len(self.photos.kept), "photos": self.photo_count,
                 "points": len(model.points), "sites": self.sites, "pairs": self.pair_count,
                 "zrange": (lo - pad, hi + pad), "gsd": height / fx, "height": height,

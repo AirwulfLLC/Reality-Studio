@@ -12,8 +12,10 @@ Features are found on a sheet: the faces, three by two, each with a margin so th
 at the edges. A keypoint belongs to the face its direction falls on, so none is there twice."""
 from __future__ import annotations
 
+import json
 import math
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -33,6 +35,7 @@ MAX_FACE = 2000  # Pixels of a face on the sheet: the size ordinary photos' feat
 MARGIN = 1 / 16  # Of a face, around it.
 MAX_SIDE = 32000  # OpenCV's remap takes no larger picture.
 SUFFIX = ".360"
+BELOW_FILE = "panoramas.json"  # Beside the training pictures: the part below that they leave out.
 _FACE = re.compile(r"^(?P<photo>.+\.360\.[^/.]+)/(?P<face>" + "|".join(FACES) + r")\.jpg$")
 
 
@@ -132,6 +135,23 @@ def hidden_below(tile: int, focal: float, degrees: float) -> np.ndarray | None:
     return down >= math.cos(math.radians(degrees)) * np.sqrt(x * x + y * y + 1)
 
 
+@lru_cache(maxsize=4)
+def hidden_in(image_dir: Path, size: int) -> np.ndarray | None:
+    """What the faces in ``image_dir``, trained at this size, leave out below; None for nothing."""
+    try:
+        degrees = float(json.loads((Path(image_dir) / BELOW_FILE).read_text())["hide_below"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return hidden_below(size, size / 2, degrees)
+
+
+def looking_down(rotations: np.ndarray) -> np.ndarray:
+    """The panoramas' rotations as if each were a photo taken straight down: what levels a survey
+    and finds the ground reads a photo's direction, and a panorama has none."""
+    r = np.asarray(rotations)
+    return np.stack([r[..., 0, :], -r[..., 2, :], r[..., 1, :]], axis=-2)
+
+
 def read(path: Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarray:
     flags |= cv2.IMREAD_IGNORE_ORIENTATION
     image = cv2.imdecode(np.fromfile(path, np.uint8), flags)
@@ -180,11 +200,11 @@ def cut(panorama: np.ndarray, size: int, focal: float, maps: dict | None = None)
     return [cv2.remap(source, u, v, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE) for u, v in tables]
 
 
-def write_sheet(source: Path, target: Path, quality: int = 94) -> None:
+def write_sheet(source: Path, target: Path, quality: int = 94, maps: dict | None = None) -> None:
     """The sheet of the panorama in ``source``, as the features and the points' colours read it."""
     panorama = read(source)
     tile, focal = sheet_tile(panorama.shape[1])
-    faces = cut(panorama, tile, focal)
+    faces = cut(panorama, tile, focal, maps)
     sheet = np.concatenate([np.concatenate(faces[r * COLUMNS:(r + 1) * COLUMNS], 1) for r in range(ROWS)])
     ok, data = cv2.imencode(".jpg", sheet, [cv2.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
@@ -193,10 +213,11 @@ def write_sheet(source: Path, target: Path, quality: int = 94) -> None:
 
 
 def wraps(image: np.ndarray) -> bool:
-    """Whether a grey 2:1 picture is a whole sphere: its left and right edges continue each other,
-    and its first and last rows, each one point of the sphere, hardly change."""
+    """Whether a grey 2:1 picture is a whole sphere: its left and right edges continue each other, and
+    its first and last rows, which go round a pole, hardly change from one pixel to the next."""
     grey = image.astype(np.float32)
+    steps = np.abs(np.diff(grey, axis=1)).mean(axis=1)
+    quarter = len(grey) // 4
+    usual = float(steps[quarter:-quarter].mean()) + 0.5
     seam = float(np.abs(grey[:, 0] - grey[:, -1]).mean())
-    steps = float(np.abs(np.diff(grey, axis=1)).mean())
-    flat = max(float(grey[0].std()), float(grey[-1].std()))
-    return seam <= 2.0 * steps + 2.0 and flat <= 0.25 * float(grey.std()) + 2.0
+    return seam < 4.0 * (float(steps.mean()) + 0.5) and max(steps[0], steps[-1]) < 0.4 * usual
