@@ -6,100 +6,100 @@ Metal Shading Language by the Slang compiler. No CUDA, no Rosetta, no MoltenVK.
 
 ## What works today (tested on an Apple M5 Max)
 
+- **Photo alignment (SfM) end to end on Metal**: feature detection, matching,
+  triangulation and bundle adjustment, through double-float (df64) emulation of the fp64
+  arithmetic Metal does not implement in hardware. On the charlie-88 baseline all 88
+  photos align in about 30 seconds at 0.70 px, with camera positions within 0.03 m and
+  rotations within 0.02° of the Vulkan/D3D12 reference — the same agreement two native
+  fp64 backends have with each other. 360° panoramas included.
 - **Training and rendering end to end on Metal**: splat rasterization forward and
   backward, compaction, scan, radix sort, densification, the live viewer, exports.
 - **True Retina rendering** (since 0.3.0): the 3D view and the Studio interface render
   at full physical resolution, with the dock icon and the application name in the menu bar.
 - The Studio interface, its web pages and the project queue run natively.
-- Baseline validation (charlie-88, `docs/baseline.md`): alignment and training complete
-  with the expected structure. Training reaches 23.29 dB PSNR on `main` — against the
-  23.81–23.84 dB Vulkan/D3D12 reference — because of the int32 gradient fallback;
-  pull request #19 (fp32 atomic accumulation) brings it to 23.64–23.67 dB.
+- Baseline validation (charlie-88, `docs/baseline.md`): training reaches 23.64–23.67 dB
+  PSNR, against the 23.81–23.84 dB Vulkan/D3D12 reference.
 
 ## What does not work yet
 
-- **Photo alignment (SfM) needs fp64**, which Metal does not implement in hardware. It is
-  being ported through double-float (df64) emulation — fp64 as error-free float pairs — in
-  pull request #12: the port is complete and validated end to end on an M5 Max, but correct
-  numerics require precise floating-point compilation, which only works with Slang 2026.24
-  or later (slangpy 0.43.1 bundles 2026.12). Until the PR lands, photos are aligned through
-  the COLMAP import path described below.
 - **No installer/package yet**: macOS users run from source (below). Packaging is planned —
-  see issue #20 — once the feature set is complete.
+  see issue #20.
 - Auto-update is Windows-only; timestamp query pools are unavailable in slang-rhi's Metal
   backend (a profiler test fails, training is unaffected); the viewer's shader hot-reload
   is inert on every backend until slangpy fixes its file watcher.
 
 ## Running on macOS from source
 
-Requirements: macOS on Apple Silicon, Python 3.13, Xcode with the **Metal Toolchain**
-component (Slang compiles shaders through Apple's `metal` compiler — without it every
-pipeline creation fails with `pass-through compiler not found`):
+Requirements: macOS on Apple Silicon, Python 3.11 or 3.13, Xcode with the **Metal
+Toolchain** component (Slang compiles shaders through Apple's `metal` compiler — without
+it every pipeline creation fails with `pass-through compiler not found`):
 
 ```
 xcodebuild -downloadComponent MetalToolchain
 ```
 
-Then:
+Install Aertak first, which pulls the released SlangPy:
 
 ```bash
 git clone https://github.com/MiroRavaProj/Aertak-Reality-Studio.git
 cd Aertak-Reality-Studio
 python3.13 -m venv .venv
 .venv/bin/pip install -e .
+```
+
+Then install our SlangPy wheel over it. Alignment on Metal needs Slang 2026.24 or later
+for precise floating-point compilation, and no SlangPy release has it yet — so the
+**Build SlangPy for macOS** action builds SlangPy for Apple Silicon from a fixed commit
+of its main branch, with the Studio UI patches already in. Download the artifact for
+your Python (`slangpy-macos-arm64-py3.11` or `slangpy-macos-arm64-py3.13`) from the
+latest run at
+https://github.com/MiroRavaProj/Aertak-Reality-Studio/actions/workflows/slangpy-macos.yml
+(a GitHub login is needed for artifact downloads), unzip it and install the wheel:
+
+```bash
+.venv/bin/pip install --force-reinstall --no-deps ~/Downloads/slangpy-*.whl
 .venv/bin/aertak studio
 ```
 
-For correct Studio UI rendering, slangpy currently needs two small patches built from
-source — see "Studio UI slangpy patches" below.
+The wheel is a temporary bridge: when a SlangPy release ships Slang 2026.24 or later,
+`pyproject.toml` will pin it and this step goes away. Building the wheel yourself is a
+developer note below.
 
-## Preparing a scene with COLMAP 4.x (until the df64 port lands)
-
-`brew install colmap` gives COLMAP 4.x (CPU-only). The engine's importer reads
-`sparse/0/text/*.txt` first and supports only PINHOLE / SIMPLE_PINHOLE cameras, and
-COLMAP 4.x renamed several CLI options. A working pipeline for drone photos:
-
-```
-colmap feature_extractor --database_path database.db --image_path images \
-  --ImageReader.single_camera 1 --ImageReader.camera_model PINHOLE --FeatureExtraction.use_gpu 0
-colmap exhaustive_matcher --database_path database.db            # few photos
-# or, for video frames (continuous path):
-colmap sequential_matcher --database_path database.db --SequentialMatching.overlap 30
-colmap mapper --database_path database.db --image_path images --output_path sparse
-mkdir -p sparse/0/text
-colmap model_converter --input_path sparse/0 --output_path sparse/0/text --output_type TXT
-```
-
-Then `python -m engine.frontend.app --scene <folder> --iters N` trains on Metal with the
-live viewer. Verified on an M5 Max with 18 DJI drone photos (5280x2970): all registered,
-~90 it/s at downsample 4, reconstruction visible in the viewer. For usable quality, video
-frames (2 fps extraction, ~600 frames) give far denser coverage than a handful of photos.
+Scenes can also be prepared with COLMAP (`brew install colmap`) through the importer,
+which reads `sparse/0/text/*.txt` and supports PINHOLE / SIMPLE_PINHOLE cameras — the
+native alignment above is the better path.
 
 Viewer controls: left-drag pan, right-drag orbit, wheel zoom, WASD/QE fly.
 
 ## Metal-specific engine details
 
-1. **Gradient accumulation in fp32 atomics** (pull request #19): Metal has no 64-bit
-   integer atomics, so the fixed-point integer fallback quantizes gradients coarsely.
-   Apple GPUs implement fp32 atomic add in hardware, and the trainer uses it instead —
-   this is where most of the baseline improvement above comes from.
-2. **Indirect dispatch**: slang-rhi implemented `dispatchComputeIndirect` for Metal only
+1. **Gradient accumulation in fp32 atomics**: Metal has no 64-bit integer atomics, so
+   the fixed-point integer fallback quantizes gradients coarsely. Apple GPUs implement
+   fp32 atomic add in hardware, and the trainer uses it instead — this is where most of
+   the baseline quality comes from.
+2. **fp64 through df64 emulation**: every fp64 slot of the alignment math is a pair of
+   floats (hi, lo) combined with error-free transforms, in shaders compiled with precise
+   floating-point mode — the compiler must never reassociate or contract them, which is
+   what only Slang 2026.24+ does correctly for Metal. The host packs and unpacks the
+   pairs transparently; buffer layouts are identical on the native-fp64 backends.
+3. **Indirect dispatch**: slang-rhi implemented `dispatchComputeIndirect` for Metal only
    after the pin in slangpy 0.43.1, where it is a silent no-op. A startup probe
    (`backend/compute/indirect.py`) detects support; where missing, indirect dispatches
    flush the batch, read the group counts back and record an equivalent direct dispatch.
    The native path returns automatically once slangpy ships the fix (merged upstream in
    slang-rhi PR #800).
-3. **`WavePrefixCountBits`** is not implemented by slang's Metal target;
+4. **`WavePrefixCountBits`** is not implemented by slang's Metal target;
    `wavePrefixCountBits` in `common/waves.slang` reimplements it from `WaveActiveBallot`
    + `countbits`.
-4. **VRAM budget** is probed through the Metal framework
+5. **VRAM budget** is probed through the Metal framework
    (`recommendedMaxWorkingSetSize` / `currentAllocatedSize` via libobjc, no PyObjC) in
    `backend/platform/macos.py`.
-5. onnxruntime on macOS runs the sky-mask network on CPU; CoreML execution provider is
+6. onnxruntime on macOS runs the sky-mask network on CPU; CoreML execution provider is
    the Apple-native acceleration, optional.
 
 ## Studio UI slangpy patches
 
+The macOS wheel above already carries these; they are documented for anyone rebuilding.
 The studio UI (imgui_bundle) requires two fixes to slangpy, saved in
 `patches/slangpy-metal-imgui-fixes.patch`:
 
@@ -113,7 +113,10 @@ The studio UI (imgui_bundle) requires two fixes to slangpy, saved in
 2. **Explicit `IMGUI_ENABLE_STB_TRUETYPE`** in `imgui_config.h` (since imgui 1.92 the
    stb loader is opt-in).
 
-### Rebuilding the patched libsgl
+### Developer note: rebuilding slangpy from source
+
+Only needed to change slangpy itself — the wheel is the supported install. The exact
+commit and the build steps are in `.github/workflows/slangpy-macos.yml`; in short:
 
 ```bash
 git clone https://github.com/shader-slang/slangpy /tmp/slangpy-src
