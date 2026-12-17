@@ -50,7 +50,7 @@ jobs:
           git apply -v ../aertak/patches/slangpy-metal-imgui-fixes.patch
           git apply -v ../aertak/patches/slangpy-metal-runtime-compile.patch
           cd external/slang-rhi
-          git apply -v ../../aertak/patches/slang-rhi-metal-runtime-compile.patch
+          git apply -v ../../../aertak/patches/slang-rhi-metal-runtime-compile.patch
 
       - name: Build
         working-directory: slangpy
