@@ -16,6 +16,7 @@ Each release's section here is the top of its release page on GitHub.
 
 **Better**
 - Further work towards a Mac version, by paki81: a photo matching shader now fits the limits of Apple graphics.
+
 ## 0.2.17
 
 **New**
