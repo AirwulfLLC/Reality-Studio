@@ -505,3 +505,64 @@ class _KeyEvent:
 
     def is_key_release(self) -> bool:
         return self._kind == "release"
+
+# --- HiDPI framebuffer scale choice (engine.frontend.viewer.ui.scale) ------------------------
+
+class _FakeWindow:
+    """A spy.Window stand-in; ``content_scale`` absent on slangpy 0.43.1, present after."""
+
+    def __init__(self, scale=None):
+        if scale is not None:
+            self.content_scale = scale
+
+
+def _darwin(monkeypatch, backing):
+    import engine.frontend.viewer.ui.scale as scale_module
+    monkeypatch.setattr(scale_module.sys, "platform", "darwin")
+    monkeypatch.setattr(scale_module, "screen_backing_scale", lambda: backing)
+
+
+def test_framebuffer_scale_prefers_the_window_content_scale(monkeypatch):
+    """slangpy newer than 0.43.1 reports content_scale itself; that reading wins."""
+    import engine.frontend.viewer.ui.scale as scale_module
+    _darwin(monkeypatch, backing=1.0)
+    assert scale_module.framebuffer_scale(_FakeWindow((2.0, 2.0))) == 2.0
+    assert scale_module.framebuffer_scale(_FakeWindow(2.0)) == 2.0
+
+
+def test_framebuffer_scale_falls_back_to_the_screen_backing_scale(monkeypatch):
+    """slangpy 0.43.1 windows have no content_scale: the AppKit backing factor is used."""
+    import engine.frontend.viewer.ui.scale as scale_module
+    _darwin(monkeypatch, backing=2.0)
+    assert scale_module.framebuffer_scale(_FakeWindow()) == 2.0
+
+
+def test_framebuffer_scale_is_one_when_unreadable_or_off_macos(monkeypatch):
+    """No content_scale and no PyObjC: 1.0, matching the disabled retina framebuffer;
+    and other platforms never scale logical window sizes."""
+    import engine.frontend.viewer.ui.scale as scale_module
+    _darwin(monkeypatch, backing=None)
+    assert scale_module.framebuffer_scale(_FakeWindow()) == 1.0
+    monkeypatch.setattr(scale_module.sys, "platform", "win32")
+    assert scale_module.framebuffer_scale(_FakeWindow((2.0, 2.0))) == 1.0
+    _darwin(monkeypatch, backing=2.0)
+    assert scale_module.framebuffer_scale(_FakeWindow(0.0)) == 1.0   # garbage reading
+    assert scale_module.framebuffer_scale(_FakeWindow(99.0)) == 1.0  # out of range
+
+
+def test_query_dpi_stays_at_base_when_the_retina_framebuffer_is_off(monkeypatch):
+    """With the framebuffer at logical size the font must not scale up to double size."""
+    import engine.frontend.viewer.ui.scale as scale_module
+    monkeypatch.setattr(scale_module.sys, "platform", "darwin")
+    monkeypatch.setattr(scale_module, "_retina_framebuffer_disabled", False)
+    monkeypatch.setattr("slangpy.platform.display_scale_factor", lambda: 2.0)
+    assert scale_module.query_dpi() == 2.0 * scale_module.BASE_DPI
+    monkeypatch.setattr(scale_module, "_retina_framebuffer_disabled", True)
+    assert scale_module.query_dpi() == scale_module.BASE_DPI
+
+
+
+def test_viewer_fallback_import_is_available():
+    """The no-PyObjC fallback in the viewer imports disable_retina_framebuffer:
+    if the function goes missing the viewer crashes instead of drawing at 1x."""
+    from engine.backend.platform.macos import disable_retina_framebuffer  # noqa: F401

@@ -84,7 +84,20 @@ DOUBLE_CLICK_S = 0.35
 
 
 def _set_window_icon(path) -> None:
-    """Give this process's windows the icon at ``path`` (title bar and taskbar), on Windows."""
+    """Give this process's windows the icon at ``path``.
+
+    Windows: title bar and taskbar icons on every window of the process.
+    macOS: there is no per-window icon — what the user sees is the dock icon,
+    which NSApplication can replace at runtime even for a bare python process."""
+    if sys.platform == "darwin":
+        try:
+            import AppKit
+            image = AppKit.NSImage.alloc().initWithContentsOfFile_(str(path))
+            if image is not None:
+                AppKit.NSApplication.sharedApplication().setApplicationIconImage_(image)
+        except Exception:       # noqa: BLE001 - an icon is a nicety, never fatal
+            pass
+        return
     if sys.platform != "win32":
         return
     import ctypes
@@ -1371,22 +1384,69 @@ class Viewer:
 
     def _run_inner(self):
         extension = getattr(self, "extension", None)
-        if sys.platform == "darwin":
-            from engine.backend.platform.macos import disable_retina_framebuffer
-            if disable_retina_framebuffer():
-                print("[Viewer] retina framebuffer disabled (window size == framebuffer size)",
-                      flush=True)
+        if sys.platform == "darwin" and not hasattr(spy.Window, "content_scale"):
+            # slangpy 0.43.1 cannot report the content scale, so the Retina scale is only
+            # readable through AppKit. When even that is missing (no PyObjC), the framebuffer
+            # must stay at logical size or every viewport lands in a corner at half scale:
+            # disable it now, before the first window exists (a glfw hint), and the UI scale
+            # stays at base dpi because logical and physical pixels then coincide.
+            from engine.frontend.viewer.ui.scale import note_retina_framebuffer_disabled, screen_backing_scale
+            if screen_backing_scale() is None:
+                from engine.backend.platform.macos import disable_retina_framebuffer
+                if disable_retina_framebuffer():
+                    note_retina_framebuffer_disabled()
+                    print("[Viewer] HiDPI: scale unreadable (no PyObjC), retina framebuffer off", flush=True)
         window = spy.Window(width=self.width, height=self.height,
                             title=getattr(extension, "title", "PERF-GS"))
-        if getattr(extension, "icon", None):
-            _set_window_icon(extension.icon)
+        icon_path = getattr(extension, "icon", None)
+        if icon_path is None:
+            bundled = Path(__file__).resolve().parents[3] / "aertak" / "web" / "static" / "icon.png"
+            icon_path = bundled if bundled.exists() else None
+        if icon_path is not None:
+            _set_window_icon(icon_path)
+        if sys.platform == "darwin":
+            # Without an app bundle the menu bar shows "python". glfw only builds the
+            # application menu while creating the first window, so it can be renamed
+            # here, not earlier: the bold title plus the items labelled with the process name.
+            try:
+                from Foundation import NSProcessInfo
+                title = getattr(extension, "title", "PERF-GS")
+                NSProcessInfo.processInfo().setProcessName_(title)
+                import AppKit
+                menu = AppKit.NSApplication.sharedApplication().mainMenu()
+                if menu is not None and menu.numberOfItems() > 0:
+                    menu.itemAtIndex_(0).setTitle_(title)
+                    app_menu = menu.itemAtIndex_(0).submenu()
+                    if app_menu is not None:
+                        app_menu.setTitle_(title)
+                        for i in range(app_menu.numberOfItems()):
+                            item = app_menu.itemAtIndex_(i)
+                            for verb in ("About ", "Hide ", "Quit "):
+                                if item.title() == verb + "python":
+                                    item.setTitle_(verb + title)
+            except Exception:       # noqa: BLE001 - a menu title is a nicety
+                pass
+
+        # HiDPI: glfw window sizes are logical points, the Metal drawable is physical
+        # pixels (2x on Retina). The viewer works in physical pixels end-to-end —
+        # surface, rasterization, UI layout — and input coordinates are scaled once
+        # at the event entry point, so text and the scene render at full resolution.
+        # GLFW reports logical points while the Metal drawable is physical pixels (2x on
+        # Retina); on Windows/Linux window sizes are already pixels, so nothing to scale.
+        from engine.frontend.viewer.ui.scale import framebuffer_scale
+        fb_scale = framebuffer_scale(window)
+        phys_w = max(1, int(round(self.width * fb_scale)))
+        phys_h = max(1, int(round(self.height * fb_scale)))
 
         surface = self.device.create_surface(window)
         present_format = _linear_present_format(surface)
         print(f"[Viewer] surface preferred={surface.info.preferred_format} "
               f"-> presenting as {present_format}")
-        surface.configure(width=self.width, height=self.height, format=present_format)
-        surf_w, surf_h = self.width, self.height
+        surface.configure(width=phys_w, height=phys_h, format=present_format)
+        surf_w, surf_h = phys_w, phys_h
+        if fb_scale != 1.0:
+            print(f"[Viewer] HiDPI: content scale {fb_scale:.2f}x, framebuffer "
+                  f"{surf_w}x{surf_h}", flush=True)
         render_lock = self._render_lock   # main-loop vs on_resize vs reconfigure
 
         view = self.state.view()
@@ -1465,17 +1525,32 @@ class Viewer:
             except Exception as error:  # noqa: BLE001 - picking is a nicety, never fatal
                 print(f"[Viewer] depth pick failed: {error}")
 
+        def scaled_mouse(event):
+            """The slangpy mouse event with positions scaled to physical pixels.
+
+            On HiDPI displays glfw reports logical points while the viewer works in
+            physical framebuffer pixels; the UI (and picking) must see the latter. A real
+            MouseEvent, not a proxy: slangpy's classic panel type-checks its events."""
+            copy = spy.MouseEvent()
+            copy.type = event.type
+            copy.pos = spy.float2(event.pos.x * fb_scale, event.pos.y * fb_scale)
+            copy.scroll = event.scroll
+            copy.button = event.button
+            copy.mods = event.mods
+            return copy
+
         def on_mouse(event):
             last_input[0] = time.perf_counter()
-            x, y = float(event.pos[0]), float(event.pos[1])
+            x, y = float(event.pos[0]) * fb_scale, float(event.pos[1]) * fb_scale
             if event.is_scroll():
                 x, y = mouse["hover"]
             else:
                 mouse["hover"] = (x, y)
+            scaled = scaled_mouse(event) if fb_scale != 1.0 else event
             if ui is not None:
-                over_ui = ui.handle_mouse(event) or not in_viewport(x, y)
+                over_ui = ui.handle_mouse(scaled) or not in_viewport(x, y)
             else:
-                over_ui = panel.handle_mouse(event)
+                over_ui = panel.handle_mouse(scaled)
             ctrl = event.has_modifier(spy.KeyModifier.ctrl)
             measures = self.workspace.measures
             if event.is_button_down():
@@ -1582,7 +1657,11 @@ class Viewer:
 
         def _reconfigure(w, h):
             nonlocal surf_w, surf_h
-            if w <= 0 or h <= 0 or (w, h) == (surf_w, surf_h):
+            if w <= 0 or h <= 0:  # minimized
+                return
+            w = max(1, int(round(w * fb_scale)))
+            h = max(1, int(round(h * fb_scale)))
+            if (w, h) == (surf_w, surf_h):
                 return
             with self.runtime.queue_scope():
                 self.runtime.wait_for_idle()
