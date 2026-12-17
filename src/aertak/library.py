@@ -14,6 +14,7 @@ from aertak.projects import (ALIGNMENT, BUSY, DONE, FAILED, MODEL, RUNNING, Proj
                              inside, photo_files, read_report, recycle, safe_name, sources)
 from aertak.queue import Queue, thumbnail
 from aertak.tools import ALIGN, STEPS, TRAIN
+from engine.survey.photos import is_photo
 from engine.survey.video import AUTO, check_rate, is_video
 
 HIDDEN = {"temp", "cache", "_survey", "levels", "web"}
@@ -76,6 +77,11 @@ class Library:
 
     def create(self, name: str, parent: str = "", source: str = "studio") -> Project:
         with self.lock:
+            place = Path(parent or config.settings()["projects"]).resolve()
+            for other in self._projects.values():  # Deleting that one would take this one with it.
+                if other.file.is_file() and place.is_relative_to(other.folder.resolve()):
+                    raise ValueError(f"{place} is the folder of the project {other.name}: save the new one "
+                                     "somewhere else")
             project = self._keep(Project.create(name, Path(parent or config.settings()["projects"]), source))
             self._remember()
         if parent:
@@ -103,6 +109,11 @@ class Library:
         if files:
             if project.data.get("source") == "import":
                 raise ValueError("this project's files were made before Aertak; remove them yourself")
+            here = project.folder.resolve()
+            for other in here.rglob("*.aertak"):
+                if other.parent != here:
+                    raise ValueError(f"the project {other.stem} is saved inside this one's folder and would go too: "
+                                     f"move {other.parent} somewhere else first")
             recycle(project.folder)
         with self.lock:
             self._projects.pop(project.id, None)
@@ -111,7 +122,7 @@ class Library:
 
     def add_folders(self, project: Project, chunk_id: str, folders: list[str], keep: bool = False,
                     videos: bool | None = None, video_rate: float = AUTO) -> None:
-        """Bring photo folders and videos into a chunk, in the background. ``videos``: whether to use
+        """Bring photo folders, photos and videos into a chunk, in the background. ``videos``: whether to use
         those in a folder too (see :func:`sources`); ``video_rate``: photos per second of video,
         0 to follow the camera."""
         chunk = project.chunk(chunk_id)
@@ -123,14 +134,23 @@ class Library:
                 raise ValueError("wait for the alignment to finish, then add photos")
             paths = [Path(f) for f in folders]
             for p in paths:
-                if not p.is_dir() and not is_video(p):
-                    raise ValueError(f"{p} is not a folder or a video")
-            chunk["adding"] = {"done": 0, "total": 0, "folder": paths[0].name if paths else ""}
+                if not p.is_dir() and not is_video(p) and not is_photo(p):
+                    raise ValueError(f"{p} is not a folder, a photo or a video")
+            picked: dict[Path, list[Path]] = {}  # Photos chosen one by one, by their folder.
+            for p in paths:
+                if is_photo(p):
+                    picked.setdefault(p.parent, []).append(p)
+            paths = [p for p in paths if not is_photo(p)]
+            chunk["adding"] = {"done": 0, "total": 0, "folder": next((p.name for p in [*picked, *paths]), "")}
             chunk.pop("problem", None)
 
         def work() -> None:
             problems = []
             try:
+                for folder, photos in picked.items():
+                    def count(done: int, total: int, name: str = folder.name) -> None:
+                        chunk["adding"] = {"done": done, "total": total, "folder": name}
+                    chunk["photos"].append(add_photos(project, chunk["id"], folder, keep, count, photos))
                 for path in [source for p in paths for source in sources(p, videos)]:
                     def progress(done: int, total: int, name: str = path.name) -> None:
                         chunk["adding"] = {"done": done, "total": total, "folder": name}

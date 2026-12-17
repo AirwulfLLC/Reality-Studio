@@ -18,7 +18,7 @@ The top bar also shows the current run status and frame rate. The viewer's inspe
 
 ### Projects page
 
-The explorer is the starting page. **New project** asks for a project name, folder, and photos or videos: **Choose folders...** or **Choose videos...**. **Open...** opens an Aertak project, older `.perfgs` survey, or supported 3D model. The page lists projects and their activity; use the project menu for open, process, show in folder, remove from the list, or delete actions. Dragging a photo folder, a video, or a folder of videos into Studio is another way to start.
+The explorer is the starting page. **New project** asks for a project name, folder, and photos or videos: **Choose folders...** takes whole folders, **Choose photos or videos...** a group of files (on a Mac both windows take either). **Open...** opens an Aertak project, older `.perfgs` survey, or supported 3D model. The page lists projects and their activity; use the project menu for open, process, show in folder, remove from the list, or delete actions. Dragging a photo folder, some photos, a video, or a folder of videos into Studio is another way to start.
 
 When videos are chosen, photos are taken from them, each the sharpest frame of its moment. **Follow the camera** (on by default) takes more where the camera moves fast, about 2 to 8 a second. Off, **Photos per second of video** (0.5–10) sets an even number, and the line below says how many photos that gives. **Also use the videos in the photo folder** appears when a folder holds both; it is off by default.
 

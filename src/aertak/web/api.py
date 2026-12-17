@@ -87,7 +87,7 @@ class Name(BaseModel):
 
 
 class Folders(BaseModel):
-    folders: list[str]  # Or videos.
+    folders: list[str]  # Or photos, or videos.
     keep: bool = False
     videos: bool | None = None  # Use the videos in the folders: None, only in those without photos.
     video_rate: float = AUTO  # Photos per second of video; 0 follows the camera.

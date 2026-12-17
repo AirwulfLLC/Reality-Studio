@@ -7,9 +7,12 @@ Each release's section here is the top of its release page on GitHub.
 **New**
 - Start from a video: drop one on Studio, or a folder of them, and the photos are taken from it by themselves, the sharpest frame of each moment: more where the camera moves fast, fewer where it is slow. Or choose how many per second. `aertak add` takes videos too.
 - A first Mac app, for Apple chips and macOS 26 or later: alignment, training and Studio, without Xcode or Python. It is not signed by Apple, so allow it once under System Settings > Privacy & Security > Open Anyway.
+- Choose a group of photos, not only whole folders: **Choose photos or videos...** when making a project or adding photos, or drop them on Studio. On a Mac one window takes files and folders.
 - **File > Run in the background**, on Windows and Mac: Studio closes and Aertak goes on for the web pages. On a Mac an icon at the right of the menu bar shows what runs, opens the web page or Studio, and stops Aertak.
 
 **Fixed**
+- Deleting a project could take another one to the Recycle Bin with it, when that one had been saved inside its folder. Aertak now says so and deletes nothing, and no longer saves a project inside another one.
+- Photos that were all taken from the same place stop the alignment with a plain message, not with one from inside a library.
 - Saving a project no longer fails when two parts of Aertak save it at the same moment.
 - On Mac and Linux, **Delete** moves projects, alignments and models to the trash. Before, they were deleted for good. Where a drive has no trash that can be used, nothing is deleted and a message says so.
 

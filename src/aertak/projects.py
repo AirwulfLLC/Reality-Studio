@@ -274,7 +274,7 @@ def sources(path: Path, videos: bool | None = None) -> list[Path]:
     path = Path(path)
     if path.is_file():
         if not is_video(path):
-            raise ValueError(f"{path.name} is not a video; photos are added as a folder")
+            raise ValueError(f"{path.name} is not a photo or a video")
         return [path]
     out = [path] if photo_files(path) else []
     if videos or (videos is None and not out):
@@ -306,14 +306,15 @@ def add_video(project: Project, video: Path, rate: float, progress=None) -> dict
 
 
 def add_photos(project: Project, chunk_id: str, folder: Path, keep: bool = False,
-               progress=None) -> dict:
+               progress=None, only: list[Path] | None = None) -> dict:
     """The entry for a folder's photos, hard-linked or copied into the project, or left in place
-    with ``keep``. The originals are never changed. The caller adds the entry to the chunk."""
+    with ``keep``. With ``only``, just these photos directly in it, always in the project. The originals are
+    never changed. The caller adds the entry to the chunk."""
     folder = Path(folder).resolve()
-    files = photo_files(folder)
+    files = photo_files(folder) if only is None else [folder / p.name for p in only]
     if not files:
         raise ValueError(f"no photos in {folder}")
-    if keep:
+    if keep and only is None:
         return {"folder": str(folder), "kept": True, "count": len(files)}
     target = _new_folder(project, folder.name)
     if folder.drive != project.folder.resolve().drive:
@@ -321,7 +322,7 @@ def add_photos(project: Project, chunk_id: str, folder: Path, keep: bool = False
         if need > shutil.disk_usage(project.folder).free * 0.95:
             raise ValueError(f"not enough space on {project.folder.drive}: {need / 1e9:.1f} GB needed")
     for k, src in enumerate(files):
-        dst = target / src.resolve().relative_to(folder)
+        dst = target / (src.resolve().relative_to(folder) if only is None else src.name)
         dst.parent.mkdir(parents=True, exist_ok=True)
         try:
             os.link(src, dst)

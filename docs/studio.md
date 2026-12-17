@@ -19,7 +19,7 @@ at the right of the menu bar.
 
 Only one Aertak window opens: starting it again brings the open one to the front.
 
-In Studio, **New project** asks where to save it and for the photos: folders of them, or videos. Dropping
+In Studio, **New project** asks where to save it and for the photos: whole folders, a group of photos, or videos. Dropping
 either on the window does the same.
 Choose a preset and press **Start**. Work goes on if you close the window; open it again to see it.
 

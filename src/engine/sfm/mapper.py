@@ -97,10 +97,13 @@ def relative_poses(sv, photos: np.ndarray, stopped: Callable[[], bool] = lambda:
         i, j, m = pair
         a, b = points[i][m[:, 0]], points[j][m[:, 1]]
         threshold = EPIPOLAR_PX / np.sqrt(focal[sv.cameras[i]] * focal[sv.cameras[j]])
-        E, mask = cv2.findEssentialMat(a, b, np.eye(3), cv2.RANSAC, 0.999, threshold, 1000)
-        if E is None or E.shape[0] < 3:
+        try:
+            E, mask = cv2.findEssentialMat(a, b, np.eye(3), cv2.RANSAC, 0.999, threshold, 1000)
+            if E is None or E.shape[0] < 3:
+                return None
+            count, R, t, mask = cv2.recoverPose(E[:3], a, b, np.eye(3), mask=mask)
+        except cv2.error:  # Two photos from the same place: its equations have no solution.
             return None
-        count, R, t, mask = cv2.recoverPose(E[:3], a, b, np.eye(3), mask=mask)
         if count < MIN_INLIERS:
             return None
         fit = m[mask.reshape(-1) > 0]
