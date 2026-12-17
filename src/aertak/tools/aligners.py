@@ -20,7 +20,8 @@ SETTINGS = (
     Setting("hide_below", "Hide below a 360° camera (degrees)", 0, minimum=0, maximum=60, advanced=True,
             about="Only for 360° panoramas: how much around straight down is not used, in degrees from "
                   "the vertical, to leave out the person, pole or drone that carries the camera. 0 uses "
-                  "everything; 30 hides a person holding it overhead."),
+                  "everything; 30 hides a person holding it overhead. What no other photo shows "
+                  "from the side stays empty in the model."),
     sky.SETTING,
     Setting("cg_precision", "Large-survey solver precision", 1, minimum=1, maximum=3, advanced=True, slider=True,
             names=("Fast", "Balanced", "Precise"),

@@ -83,7 +83,8 @@ recognized by themselves; if yours are not, set **360° panoramas** to **Every 2
 step's advanced settings. Two raw fisheye circles side by side are not supported.
 
 **Hide below a 360° camera** leaves out the person, pole or drone under the camera: 30 degrees hides a person who
-holds it overhead.
+holds it overhead. The ground there comes from the other panoramas; where none shows it from the side, as under a
+drone that hardly moved, the model and the orthophoto have a hole.
 
 ## Photos without GPS
 
