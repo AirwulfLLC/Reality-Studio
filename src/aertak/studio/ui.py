@@ -1,11 +1,12 @@
 """What the studio draws: the project explorer, and a project's Process and Objects panels."""
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from pathlib import Path
 
-from aertak import APP_NAME, __version__, gpucheck
+from aertak import APP_NAME, __version__, gpucheck, tray
 from aertak.projects import MODEL, photo_files
 from aertak.tools import STEP_TITLES, STEPS
 from aertak.trash import BIN
@@ -822,6 +823,26 @@ class StudioPanels:
         return self._yes_no(st, "Save", True, lambda: self.link.call(
             "PATCH", "/preferences", region_points=round(d["points"]), update_check=d["updates"]))
 
+    def _dialog_background(self, st, d: dict) -> bool:
+        from imgui_bundle import imgui
+        self._text(st, "Run in the background", 1.3, bold=True)
+        imgui.spacing()
+        where = "at the top right of the screen" if sys.platform == "darwin" else "by the clock"
+        imgui.text_wrapped("Studio closes and Aertak goes on without a window. Use it from a web browser, on this "
+                           f"computer or another one on your network. An icon {where} opens the web page or Studio, "
+                           "and stops Aertak.")
+        ready = bool(self.link.settings.get("users"))
+        if not ready:
+            imgui.spacing()
+            imgui.text_wrapped("Choose a password for the user \"admin\", to log in from the browser "
+                               "(10 characters or more).")
+            flags = imgui.InputTextFlags_.password.value
+            for key, hint in (("pw", "Password"), ("pw2", "Again")):
+                imgui.set_next_item_width(-1)
+                _, d[key] = imgui.input_text_with_hint(f"##{key}", hint, d[key], flags)
+            ready = len(d["pw"]) >= 10 and d["pw"] == d["pw2"]
+        return self._yes_no(st, "Close Studio and go on", ready, lambda: self.link.run_in_background(d["pw"]))
+
     def ask_feedback(self) -> None:
         for shown in (self._feedback or {}).get("pictures", []):
             self._release(shown)
@@ -998,6 +1019,8 @@ class StudioPanels:
                 self._dialog = {"kind": "preferences", "points": float(found["region_points"]),
                                 "updates": bool(found.get("update_check", True))}
             link.ask(ask)
+        if tray.HERE and imgui.menu_item_simple("Run in the background...", None, False, bool(link.settings)):
+            self._dialog = {"kind": "background", "pw": "", "pw2": ""}
         imgui.separator()
 
     def tabs(self, st) -> None:

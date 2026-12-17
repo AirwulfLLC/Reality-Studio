@@ -1,9 +1,10 @@
 # Builds the Mac app, installs it as a user would, and processes the baseline photos with it.
-# The disk image is an artifact of the run: nothing is published here.
+# The disk image is an artifact of the run; release.yml runs this and publishes it.
 name: Build the Mac app
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -77,6 +78,69 @@ jobs:
           pkill -f aertak.crash
           python -m pip install -q pytest
           PYTHONPATH="$(python -c 'import site; print(site.getsitepackages()[0])')" ./py -B -m pytest -q -p no:cacheprovider tests/test_install.py -k "windows_open or icon"
+      - name: The menu bar icon comes and goes with the web pages
+        run: |
+          cat > apart.py <<'END'
+          import subprocess, sys, time
+          from pathlib import Path
+          from aertak import menubar
+          from aertak.client import Client
+
+          def icons():
+              return subprocess.run(["pgrep", "-f", "aertak.menubar"], capture_output=True, text=True).stdout.split()
+
+          def wait(what, wanted, seconds=30):
+              until = time.time() + seconds
+              while bool(what()) != wanted:
+                  assert time.time() < until, (what, wanted)
+                  time.sleep(0.5)
+
+          studio = lambda: subprocess.run(["pgrep", "-f", "aertak.studio"], capture_output=True).returncode == 0
+          client = Client().ensure()
+          assert not icons()
+          client.post("/users", name="admin", password="only-for-this-test")
+          assert client.patch("/settings", web=True)["web_on"]
+          wait(icons, True)
+          time.sleep(10)
+          assert len(icons()) == 1, icons()
+          subprocess.run(menubar.studio_command(Path(menubar.__file__).resolve()), check=True)
+          wait(studio, True, 60)
+          subprocess.run(["pkill", "-f", "aertak.studio"])
+          wait(studio, False)
+          time.sleep(3)
+          subprocess.run(["pkill", "-f", "aertak.crash"])
+          watch = menubar.Watch(client.get("/ping")["pid"])
+          assert watch.look() and watch.address
+          watch.stop()
+          wait(icons, False)
+          wait(client.running, False)
+          END
+          mkdir -p apart && mv apart.py apart/icon.py
+          ./py -B apart/icon.py || { cat "$AERTAK_HOME/service.log"; exit 1; }
+          cat "$AERTAK_HOME/service.log"
+          grep "\[menubar\] shown at" "$AERTAK_HOME/service.log"
+          if grep -q Traceback "$AERTAK_HOME/service.log"; then exit 1; fi
+      - name: Photos from a video
+        run: |
+          cat > apart/clip.py <<'END'
+          import shutil
+          from pathlib import Path
+          import cv2, numpy as np
+          from engine.survey.video import extract_apart
+
+          if __name__ == "__main__":
+              ground = cv2.resize(np.random.default_rng(0).integers(0, 255, (90, 320, 3), np.uint8), (2560, 720))
+              clip = cv2.VideoWriter("clip.mp4", cv2.VideoWriter_fourcc(*"mp4v"), 30, (1280, 720))
+              for k in range(360):
+                  clip.write(ground[:, 3 * k:3 * k + 1280].copy())
+              clip.release()
+              for rate in (0.0, 2.0):
+                  count = extract_apart(Path("clip.mp4"), Path("clip-photos"), rate)
+                  print(rate, count)
+                  assert 15 <= count <= 96 and len(list(Path("clip-photos").glob("*.jpg"))) == count
+                  shutil.rmtree("clip-photos")
+          END
+          ./py -B apart/clip.py
       - name: Baseline photos
         run: |
           curl -fL --retry 3 -o charlie.zip https://studio.aertak.com/datasets/charlie-88-v1.zip

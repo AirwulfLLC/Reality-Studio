@@ -1,6 +1,8 @@
 """The update check: versions, the release it reads, its notes, and the cache."""
 import time
 
+import pytest
+
 from aertak import update
 
 RELEASE = {"tag_name": "v0.2.0", "html_url": "https://example.invalid/r",
@@ -9,6 +11,12 @@ RELEASE = {"tag_name": "v0.2.0", "html_url": "https://example.invalid/r",
                        "size": 123, "digest": "sha256:ABC"},
                       {"name": "Aertak-Reality-Studio-Update-0.2.0-r0123abcd45.exe",
                        "browser_download_url": "https://example.invalid/u", "size": 7, "digest": "sha256:DEF"}]}
+
+
+@pytest.fixture(autouse=True)
+def windows(monkeypatch):
+    """The release's files for Windows are looked for, also where the tests run on a Mac."""
+    monkeypatch.setattr(update.sys, "platform", "win32")
 
 
 def test_versions_compare_as_numbers():
