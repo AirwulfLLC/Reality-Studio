@@ -15,7 +15,7 @@ from aertak import APP_NAME, config
 
 GROUND, PANEL, RAISED, TEXT, DIM = "#17191d", "#202329", "#2a2e36", "#e6e8ec", "#9aa2ae"
 BLUE, RED = "#4c8dff", "#ff8a8a"
-BUTTON_TEXT = "systemButtonText" if sys.platform == "darwin" else "#ffffff"  # Mac buttons keep their own colour.
+BUTTON_TEXT = "systemLabelColor" if sys.platform == "darwin" else "#ffffff"  # Mac buttons keep their own colour.
 GPU_ADVICE = ("This usually comes from the graphics system. Install the latest macOS update and restart the Mac."
               if sys.platform == "darwin" else
               "This usually comes from the graphics driver. Update it from the GPU maker's site "

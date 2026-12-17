@@ -75,6 +75,8 @@ jobs:
           pgrep -fl aertak.crash
           screencapture -x out/error.png || true
           pkill -f aertak.crash
+          python -m pip install -q pytest
+          PYTHONPATH="$(python -c 'import site; print(site.getsitepackages()[0])')" ./py -B -m pytest -q -p no:cacheprovider tests/test_install.py -k "windows_open or icon"
       - name: Baseline photos
         run: |
           curl -fL --retry 3 -o charlie.zip https://studio.aertak.com/datasets/charlie-88-v1.zip

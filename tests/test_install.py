@@ -55,3 +55,13 @@ def test_the_start_window_gets_its_icon():
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
                           env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.skipif(sys.platform.startswith("linux") and not os.environ.get("DISPLAY"), reason="no screen")
+@pytest.mark.parametrize("window", ["crash.Window(None, None).top", "update.Window().root"])
+def test_the_small_windows_open(window, tmp_path):
+    code = (f"from aertak import crash, update; update.check = lambda **_k: None; top = {window}; top.update(); "
+            "top.after(400, top.quit); top.mainloop()")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, cwd=tmp_path,
+                          env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "AERTAK_HOME": str(tmp_path)})
+    assert done.returncode == 0 and "Error" not in done.stderr, done.stderr
