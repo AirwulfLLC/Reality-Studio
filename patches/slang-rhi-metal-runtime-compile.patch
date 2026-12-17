@@ -1,0 +1,98 @@
+diff --git a/src/metal/metal-device.cpp b/src/metal/metal-device.cpp
+index 64a1d6c..4a3000a 100644
+--- a/src/metal/metal-device.cpp
++++ b/src/metal/metal-device.cpp
+@@ -393,10 +393,12 @@ Result DeviceImpl::initialize(const DeviceDesc& desc, BackendImpl* backend)
+         m_formatSupport[formatIndex] = formatSupport;
+     }
+ 
+-    // Initialize slang context.
++    // Initialize slang context. Metal shading language source, not a compiled library:
++    // createShaderModule compiles source at runtime through the Metal framework, so no
++    // offline run of Apple's metal compiler (and no Xcode installation) is ever required.
+     SLANG_RETURN_ON_FAIL(m_slangContext.initialize(
+         desc.slang,
+-        SLANG_METAL_LIB,
++        SLANG_METAL,
+         nullptr,
+         getCapabilities(),
+         std::array{slang::PreprocessorMacroDesc{"__METAL__", "1"}}
+diff --git a/src/metal/metal-shader-program.cpp b/src/metal/metal-shader-program.cpp
+index d9451ee..6f3028f 100644
+--- a/src/metal/metal-shader-program.cpp
++++ b/src/metal/metal-shader-program.cpp
+@@ -3,6 +3,9 @@
+ #include "metal-shader-object-layout.h"
+ #include "metal-utils.h"
+ 
++#include <cstring>
++#include <string_view>
++
+ namespace rhi::metal {
+ 
+ ShaderProgramImpl::ShaderProgramImpl(Device* device, const ShaderProgramDesc& desc)
+@@ -21,17 +24,55 @@ Result ShaderProgramImpl::createShaderModule(const ShaderModuleDesc& desc, ComPt
+     module.entryPointName = desc.entryPointName;
+     module.code = kernelCode;
+ 
+-    dispatch_data_t data = dispatch_data_create(
+-        kernelCode->getBufferPointer(),
+-        kernelCode->getBufferSize(),
+-        dispatch_get_main_queue(),
+-        NULL
+-    );
+-    NS::Error* error;
+-    module.library = NS::TransferPtr(device->m_device->newLibrary(data, &error));
++    const char* bytes = static_cast<const char*>(kernelCode->getBufferPointer());
++    size_t size = kernelCode->getBufferSize();
++
++    // Slang emits either a compiled Metal library (SLANG_METAL_LIB target, built offline
++    // through Apple's metal compiler, which needs Xcode) or Metal shading language source
++    // (SLANG_METAL target). Compiled libraries start with the MTLB magic and load directly;
++    // source is compiled at runtime through the Metal framework, which ships with macOS
++    // itself, so no Xcode installation is required.
++    bool isBinaryLibrary = size >= 4 && memcmp(bytes, "MTLB", 4) == 0;
++
++    NS::Error* error = nullptr;
++    if (isBinaryLibrary)
++    {
++        dispatch_data_t data = dispatch_data_create(bytes, size, dispatch_get_main_queue(), NULL);
++        module.library = NS::TransferPtr(device->m_device->newLibrary(data, &error));
++    }
++    else
++    {
++        auto source = createStringView((void*)bytes, size);
++        // The compile options must be explicit: leaving them null enables fast math, which
++        // licenses the compiler to reassociate and contract float arithmetic. Slang marks
++        // code generated in precise floating-point mode with fp pragmas at the top of the
++        // source; such shaders must compile with fast math entirely off, or the error-free
++        // transforms they rely on (e.g. double-float emulation) collapse algebraically.
++        NS::SharedPtr<MTL::CompileOptions> options = NS::TransferPtr(MTL::CompileOptions::alloc()->init());
++        std::string_view text(bytes, size);
++        bool precise = text.find("pragma METAL fp math_mode(safe)") != std::string_view::npos;
++        options->setFastMathEnabled(!precise);
++        // The language version must be explicit too: the default depends on the host process's
++        // deployment target (macOS 14 for a portable python, i.e. metal3.1), while slang emits
++        // syntax for its newest metallib capability (metal4.0, e.g. the
++        // [[required_threads_per_threadgroup]] attribute). metal-cpp predates metal4.0, so the
++        // value is spelled out: MTLLanguageVersion is (major << 16) | minor. Where the system
++        // compiler predates metal4.0 the compile errors out, and the retry with no explicit
++        // version uses the newest the system has — the same fallback the offline xcrun path
++        // gets from slang's default. Sources without metal4.0 syntax compile either way.
++        constexpr NS::UInteger metal4_0 = (4 << 16) | 0;
++        options->setLanguageVersion(MTL::LanguageVersion(metal4_0));
++        module.library = NS::TransferPtr(device->m_device->newLibrary(source.get(), options.get(), &error));
++        if (!module.library)
++        {
++            error = nullptr;
++            options->setLanguageVersion(MTL::LanguageVersion(0));
++            module.library = NS::TransferPtr(device->m_device->newLibrary(source.get(), options.get(), &error));
++        }
++    }
+     if (!module.library)
+     {
+-        const char* msg = error->localizedDescription()->utf8String();
++        const char* msg = error ? error->localizedDescription()->utf8String() : "unknown error";
+         device->handleMessage(DebugMessageType::Error, DebugMessageSource::Driver, msg);
+         return SLANG_E_INVALID_ARG;
+     }
