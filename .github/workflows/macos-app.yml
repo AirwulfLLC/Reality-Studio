@@ -1,9 +1,10 @@
 # Builds the Mac app, installs it as a user would, and processes the baseline photos with it.
-# The disk image is an artifact of the run: nothing is published here.
+# The disk image is an artifact of the run; release.yml runs this and publishes it.
 name: Build the Mac app
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

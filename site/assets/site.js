@@ -222,8 +222,9 @@ document.querySelectorAll("[data-reveal]").forEach(el => reveal.observe(el));
     const date = new Date(found.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
     const version = String(found.tag_name || "").replace(/^v/, "");
     if (setup) document.querySelectorAll("[data-installer]").forEach(a => (a.href = setup.browser_download_url));
-    const size = setup ? `, ${Math.round(setup.size / 1048576)} MB` : "";
+    const mac = (found.assets || []).find(a => /-macos-arm64\.dmg$/i.test(a.name));
+    if (mac) document.querySelectorAll("[data-mac]").forEach(a => (a.href = mac.browser_download_url));
     document.querySelectorAll("[data-release]").forEach(p =>
-      (p.textContent = `Free. Version ${version}, released ${date}${size}. Windows 10 and 11.`));
+      (p.textContent = `Free. Version ${version}, released ${date}. Windows 10 and 11; Macs with an Apple chip and macOS 26 or later.`));
   } catch { /* the links still lead to the releases page */ }
 })();
