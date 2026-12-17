@@ -200,6 +200,15 @@ cd Aertak-Reality-Studio
 It builds a Python of its own in `runtime\python`; nothing is installed system-wide. `start-aertak.bat` also
 offers to run in the background, for the web pages.
 
+On **Linux** Aertak is being tried out: it installs and aligns photos, but training and Studio's window have not been
+tested on a real graphics card yet. Tried on Ubuntu 22.04, Ubuntu 24.04 and Fedora 43; Debian 12, Fedora 35 and later
+versions should work. See the [plan](docs/linux-plan.md), and tell us how it goes on yours.
+
+```bash
+./install.sh           # add --dev for the test tools
+./start-studio.sh
+```
+
 ## Command line
 
 From a source folder, on the same projects and queue as Studio:
