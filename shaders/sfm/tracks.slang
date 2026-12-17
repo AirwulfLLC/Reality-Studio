@@ -49,9 +49,13 @@ void exportPoints(uint3 _group: SV_GroupID, uint _lane: SV_GroupIndex, Structure
     for (uint c = 0; c < 3; c++)
     {
         double v = xyz[3 * ids[i] + c] - origin[c];
-        float hi = float(v);
-        points[6 * i + c] = hi;
-        points[6 * i + 3 + c] = float(v - double(hi));
+        // Cut to a float's 23 bits by hand: Mesa's compiler (AMD, Intel) takes double(float(v)) for v,
+        // "precise" or not, and the rest would be 0.
+        uint low, high;
+        asuint(v, low, high);
+        double hi = asdouble(low & 0xE0000000u, high);
+        points[6 * i + c] = float(hi);
+        points[6 * i + 3 + c] = float(v - hi);
     }
 }
 
