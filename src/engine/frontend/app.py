@@ -152,8 +152,8 @@ class TrainingApplication:
         self.appearance_schedule: AppearanceSchedule | None = None
         self.refine_seed: dict | None = None
         self.refine_cameras: tuple[int, ...] | None = None
-        # contains(points) -> mask, pixels(camera) -> mask | None, shown(points, cameras) -> mask: train on
-        # that part only.
+        # contains(points) -> mask, pixels(camera) -> mask | None, shown(points, cameras) -> mask,
+        # box (centre, half size, degrees about z): train on that part only.
         self.region: Any = None
         # An engine.data.sky.SkyTargets: the sky is kept empty instead of being learned.
         self.sky: Any = None
@@ -570,6 +570,11 @@ class TrainingApplication:
             initial_state=scene.colmapScene.initial_points,
             slang_session=session,
         )
+        if self.region is not None and self.region.contains(np.asarray(scene.colmapScene.initial_points["means"])).any():
+            # What is around the region only has to be there: detail in it would be left out in the end.
+            for densifier in (self._pipeline.simple_densifier, self._pipeline.structure_densifier):
+                if densifier is not None:
+                    densifier.focus_on(*self.region.box)
         strength = getattr(self.args, "lens_strength", None)
         self._pipeline.rasterizer.natural_vignetting = self.args.natural_vignetting if strength is None else strength
         self._pipeline.mip_filter.set_cameras(

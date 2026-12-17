@@ -253,11 +253,15 @@ class TrainingRegion:
 
     Around and behind what is in the region, those pixels still show what is outside it. Without splats
     of its own there, training paints it onto splats in the air inside (VastGaussian, arXiv 2402.17427,
-    found the same between its tiles). So it also starts from the outside points those pixels can show;
-    what grows from them is left out of the finished model."""
+    found the same between its tiles). So it also starts from the outside points those pixels can show.
+    They train but do not multiply, so that the detail goes inside, and are left out of the finished model."""
 
     def __init__(self, region: Region) -> None:
         self.region = region
+
+    @property
+    def box(self) -> tuple:
+        return self.region.center, self.region.half, self.region.yaw_deg
 
     def contains(self, points) -> np.ndarray:
         return self.region.contains(points)

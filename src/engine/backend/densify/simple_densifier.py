@@ -50,6 +50,7 @@ class SimpleDensifier(Densifier):
                 t_big_scale=big_scale,
                 allow_scale_prune=1 if allow_scale_prune else 0,
                 min_blend_weight=float(min_blend_weight),
+                **self._focus,
                 max_splats=capacity)
             self._snapshot_count(primitive.active_count, r.pre_count)
             self._prepare_dispatch(r.pre_count)

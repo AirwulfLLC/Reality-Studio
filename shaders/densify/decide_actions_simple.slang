@@ -6,6 +6,7 @@
 #include "../common/types.slang"
 #include "../common/math.slang"
 #include "blend_weight.slang"
+#include "focus.slang"
 
 static const uint ACTION_KEEP  = 0;
 static const uint ACTION_SPLIT = 1;
@@ -28,6 +29,7 @@ void decideActionsSimple(
     uniform float t_big_scale,      // world-space; caller passes prune_scale3d * scene_scale
     uniform uint allow_scale_prune, // 0 until after the first opacity reset (matches gsplat)
     uniform float min_blend_weight, // pixels per visible view; 0 disables
+    uniform float3 focus_center, uniform float3 focus_half, uniform float2 focus_turn,
     uniform uint max_splats)
 {
     uint i = dtid.x;
@@ -73,7 +75,7 @@ void decideActionsSimple(
     if (vis > 0)
         avg_grad = fromFixed(grad_mean_2d_mag_accum[i]) / float(vis);
 
-    if (avg_grad > grad_thresh)
+    if (avg_grad > grad_thresh && inFocus(g.mean, focus_center, focus_half, focus_turn))
     {
         if (max_scale > scale_thresh)
             action[i] = ACTION_SPLIT;

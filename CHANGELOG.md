@@ -5,7 +5,7 @@ Each release's section here is the top of its release page on GitHub.
 ## Unreleased
 
 **Fixed**
-- A region drawn tightly around one subject no longer fills the air around it with floating copies of the room behind. Training now also models what the photos show around the region, and leaves it out of the result. Refining does the same and adds far fewer such copies than before, but still some. Training with such a small region takes about as long as with a large one.
+- A region drawn tightly around one subject no longer fills the air around it with floating copies of the room behind. Training now also models what the photos show around the region, and leaves it out of the result. Refining does the same and adds far fewer such copies than before, but still some. The new detail goes into the region only, so training takes about as long as before.
 
 ## 0.2.17
 
