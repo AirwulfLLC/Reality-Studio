@@ -8,7 +8,7 @@ This guide describes the desktop Studio window and the matching project pages in
 
 - **File**: open the project explorer, create a project, open an existing project or result, and open Preferences when the service is ready. It also exports measurements, an orthophoto and videos of the open scene, compares it with another model, saves the current frame as a PNG, and quits.
 - **Workflow** (not shown in a project): **Add photo folders...**, **Align photos**, **Train model** and **Orthophoto + DSM**, for photos or a survey opened directly in the viewer.
-- **View**: show or hide the inspector, statistics, axis gizmo, orbit pivot, navigation hints, adaptive resolution, and choose a background color.
+- **View**: show or hide the inspector, statistics, axis gizmo, orbit pivot, navigation hints, adaptive resolution, and choose the background: a color, one of five skies, or your own 360-degree image (equirectangular, twice as wide as high; JPG, PNG or HDR). A click on the statistics at the view's top left has the same choice, with a slider that turns the sky. Only the view shows it, not the exports.
 - **Camera**: frame the scene, orbit around its centre, reset the view, level the horizon, step through dataset cameras, or switch to free-fly navigation.
 - **Tools**: viewer tools supplied by the open scene, such as measurements, saved views, camera paths, and reconstruction-region controls when applicable.
 - **Help**: start or replay the guided tour, open this documentation, check for updates, show controls and shortcuts, open error logs, and read About.
