@@ -255,6 +255,34 @@ def test_a_chunk_that_misses_photos_is_not_aligned_after_a_restart(lib):
     assert {r["chunk"]: r["state"] for r in again.queue.runs} == {"chunk-1": "failed", other: "queued"}
 
 
+def test_no_waiting_alignment_is_missed_when_old_runs_are_forgotten(lib):
+    from aertak.queue import KEEP_RUNS
+    project = lib.create("House")
+    project.chunk("chunk-1")["adding"] = {"done": 0, "total": 0, "folder": "a"}
+    steps = [{"step": "align", "tool": "aertak-align", "settings": {}}]
+    waiting = [lib.queue.add(project, "chunk-1", [dict(s) for s in steps], realign=True)["id"] for _ in range(2)]
+    old = [dict(lib.queue.runs[0], id=f"old{n}", project="gone", state="done", steps=[]) for n in range(KEEP_RUNS)]
+    lib.queue.runs[:0] = old
+    lib.queue.photos_missing(project.id, "chunk-1", "x")
+    assert [r["state"] for r in lib.queue.runs if r["id"] in waiting] == ["failed", "failed"]
+
+
+def test_a_project_that_cannot_be_written_does_not_stop_the_start(lib, monkeypatch):
+    from aertak import projects
+    house, other = lib.create("House"), lib.create("Other")
+    house.chunk("chunk-1")["adding"] = {"done": 0, "total": 0, "folder": "a"}
+    lib.queue.add(house, "chunk-1", [{"step": "align", "tool": "aertak-align", "settings": {}}])
+    house.save()
+
+    def locked(*_args):
+        raise PermissionError("in use")
+    monkeypatch.setattr(projects.Project, "save", locked)
+    monkeypatch.setattr(projects.Project, "save_item", locked)
+    again = Library()
+    assert again.find(other.id) and again.queue.runs[0]["state"] == "failed"
+    assert Library().queue.runs[0]["state"] == "failed"
+
+
 @pytest.mark.parametrize("when", ["first", "last"])
 def test_a_project_that_cannot_be_saved_does_not_stay_busy(lib, tmp_path, monkeypatch, when):
     project = lib.create("House")

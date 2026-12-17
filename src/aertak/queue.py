@@ -63,10 +63,14 @@ class Queue:
 
     def photos_missing(self, project: str, chunk: str, why: str) -> None:
         """Do not align a chunk with only a part of its photos."""
-        for run in self.runs:
+        for run in list(self.runs):  # Ending one forgets the oldest.
             if (run["project"], run["chunk"], run["state"]) == (project, chunk, QUEUED) and any(
                     s["step"] == ALIGN and s["state"] == QUEUED for s in run["steps"]):
-                self._end(run, FAILED, why)
+                try:
+                    self._end(run, FAILED, why)
+                except OSError as error:
+                    print(f"[projects] not saved: {error}", flush=True)
+        self._save(True)
 
     def start(self) -> None:
         threading.Thread(target=self._loop, daemon=True, name="aertak-queue").start()

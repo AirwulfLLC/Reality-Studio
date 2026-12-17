@@ -27,6 +27,14 @@ class _Closing(BaseException):
     """The service ends: stop adding photos, and leave nothing half done."""
 
 
+def _try(save, *what) -> None:
+    """One project that cannot be written must not keep the others away."""
+    try:
+        save(*what)
+    except OSError as error:
+        print(f"[projects] not saved: {error}", flush=True)
+
+
 class Library:
     def __init__(self) -> None:
         self.lock = threading.RLock()
@@ -47,7 +55,7 @@ class Library:
                 if chunk.pop("adding", None) is not None:
                     chunk["problem"] = INTERRUPTED
                     self.queue.photos_missing(project.id, chunk["id"], INTERRUPTED)
-                    project.save()
+                    _try(project.save)
         self._recover()
 
     @property
@@ -73,7 +81,7 @@ class Library:
                 if item["state"] in BUSY and not self.queue.using(project.id, item["chunk"], item["id"]):
                     item["state"] = DONE if (item["kind"] == MODEL and project.model_file(item).is_file()
                                              ) else FAILED
-                    project.save_item(item)
+                    _try(project.save_item, item)
 
     def _keep(self, project: Project) -> Project:
         for other in self._projects.values():
