@@ -1,5 +1,5 @@
 diff --git a/src/metal/metal-shader-program.cpp b/src/metal/metal-shader-program.cpp
-index d9451ee..b426f4a 100644
+index d9451ee..8fd5806 100644
 --- a/src/metal/metal-shader-program.cpp
 +++ b/src/metal/metal-shader-program.cpp
 @@ -3,6 +3,8 @@
@@ -11,7 +11,7 @@ index d9451ee..b426f4a 100644
  namespace rhi::metal {
  
  ShaderProgramImpl::ShaderProgramImpl(Device* device, const ShaderProgramDesc& desc)
-@@ -21,17 +23,25 @@ Result ShaderProgramImpl::createShaderModule(const ShaderModuleDesc& desc, ComPt
+@@ -21,17 +23,34 @@ Result ShaderProgramImpl::createShaderModule(const ShaderModuleDesc& desc, ComPt
      module.entryPointName = desc.entryPointName;
      module.code = kernelCode;
  
@@ -36,8 +36,17 @@ index d9451ee..b426f4a 100644
 +        // Metal source: compiled by the system's own compiler, which needs no Xcode.
 +        while (size > 0 && code[size - 1] == '\0')
 +            --size;
++        // The default language version follows the SDK of the host program, which can be too old.
++        // These are the versions that match the metallib capabilities the device reports.
++        const auto os = NS::ProcessInfo::processInfo()->operatingSystemVersion();
++        const NS::UInteger language = os.majorVersion >= 26   ? (4 << 16)
++                                      : os.majorVersion >= 15 ? (3 << 16) + 2
++                                      : os.majorVersion >= 14 ? (3 << 16) + 1
++                                                              : (3 << 16);
++        auto options = NS::TransferPtr(MTL::CompileOptions::alloc()->init());
++        options->setLanguageVersion(MTL::LanguageVersion(language));
 +        auto source = createStringView(const_cast<char*>(code), size);
-+        module.library = NS::TransferPtr(device->m_device->newLibrary(source.get(), nullptr, &error));
++        module.library = NS::TransferPtr(device->m_device->newLibrary(source.get(), options.get(), &error));
 +    }
      if (!module.library)
      {
