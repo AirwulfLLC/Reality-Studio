@@ -8,6 +8,8 @@ so buffer allocation, sizes and indexing are identical on the two paths — only
 of host-written (and interpretation of host-read) data differs."""
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import slangpy as spy
 
@@ -15,6 +17,15 @@ import slangpy as spy
 def device_fp64(device: spy.Device) -> bool:
     """The device has native fp64 arithmetic."""
     return device.has_feature(spy.Feature.double)
+
+
+def check_slang(tag: str) -> None:
+    """Stop when Slang is too old to keep the df64 arithmetic exact on Metal: the result would be silently wrong."""
+    found = re.search(r"(\d{4})\.(\d+)", tag)
+    if found and (int(found[1]), int(found[2])) < (2026, 24):
+        raise RuntimeError(
+            f"Photo alignment on a Mac needs a SlangPy with Slang 2026.24 or later; this one has {found[0]}. "
+            "Install the one described in docs/macos.md (Running on macOS from source).")
 
 
 def real64_defines(device: spy.Device) -> dict[str, str]:
@@ -27,6 +38,7 @@ def real64_defines(device: spy.Device) -> dict[str, str]:
     if device_fp64(device):
         return {}
     if device.info.type == spy.DeviceType.metal:
+        check_slang(spy.SLANG_BUILD_TAG)
         return {"SFM_DF64": "1"}
     return {"SFM_NO_DOUBLE": "1"}
 

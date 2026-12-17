@@ -4,6 +4,9 @@ Each release's section here is the top of its release page on GitHub.
 
 ## Unreleased
 
+**New**
+- A first Mac app, for Apple chips and macOS 26 or later: alignment, training and Studio, without Xcode or Python. It is not signed by Apple, so allow it once under System Settings > Privacy & Security > Open Anyway.
+
 **Fixed**
 - On Mac and Linux, **Delete** moves projects, alignments and models to the trash. Before, they were deleted for good. Where a drive has no trash that can be used, nothing is deleted and a message says so.
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -62,10 +63,15 @@ def swap(new: Path, old: Path, patience: float = 10.0) -> None:
             time.sleep(0.1)
 
 
+def installed() -> bool:
+    """A copy from the Windows installer or the Mac app, not a checkout."""
+    return (ROOT / "Uninstall.exe").is_file() or (sys.platform == "darwin" and (ROOT / "runtime" / "id.txt").is_file())
+
+
 def work_dir() -> Path:
     """Where the programs run, and so where they write logs/, outputs/ and .stbn/: the checkout, or for an
-    installed copy (whose folder needs admin rights to change) the settings folder."""
-    if (ROOT / "Uninstall.exe").is_file():
+    installed copy (whose folder must not change) the settings folder."""
+    if installed():
         HOME.mkdir(parents=True, exist_ok=True)
         return HOME
     return ROOT

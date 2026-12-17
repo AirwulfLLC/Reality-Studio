@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -24,6 +25,13 @@ def test_both_systems_use_the_same_versions():
     assert {name: v for name, v in windows.items() if name not in only_windows} == linux
 
 
+def test_the_mac_app_uses_the_same_versions():
+    mac, linux = pins("requirements-macos.lock"), pins("requirements-linux.lock")
+    del linux["slangpy"]                                            # Our own build on Macs: macos-app.yml.
+    only_mac = {"pyobjc-core", "pyobjc-framework-Cocoa"}
+    assert only_mac <= set(mac) and {name: v for name, v in mac.items() if name not in only_mac} == linux
+
+
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_the_scripts_run_on_linux(name):
     script = ROOT / name
@@ -42,12 +50,18 @@ def test_the_users_own_packages_are_left_alone(name):
 
 @pytest.mark.skipif(sys.platform.startswith("linux") and not os.environ.get("DISPLAY"), reason="no screen")
 def test_the_start_window_gets_its_icon():
-    import tkinter as tk
+    # In its own process: macOS ends one that opens a Tk window after SlangPy's window library has run.
+    code = "import tkinter as tk; from aertak.tray import put_icon; root = tk.Tk(); put_icon(root); root.update(); root.destroy()"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                          env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
+    assert done.returncode == 0, done.stderr
 
-    from aertak.tray import put_icon
-    root = tk.Tk()
-    try:
-        put_icon(root)
-        root.update()
-    finally:
-        root.destroy()
+
+@pytest.mark.skipif(sys.platform.startswith("linux") and not os.environ.get("DISPLAY"), reason="no screen")
+@pytest.mark.parametrize("window", ["crash.Window(None, None).top", "update.Window().root"])
+def test_the_small_windows_open(window, tmp_path):
+    code = (f"from aertak import crash, update; update.check = lambda **_k: None; top = {window}; top.update(); "
+            "top.after(400, top.quit); top.mainloop()")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, cwd=tmp_path,
+                          env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "AERTAK_HOME": str(tmp_path)})
+    assert done.returncode == 0 and "Error" not in done.stderr, done.stderr

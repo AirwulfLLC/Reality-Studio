@@ -219,6 +219,11 @@ Starlette and Uvicorn (BSD 3-Clause), with their dependencies, and plyfile (GPL 
 used to read and write `.ply` files). Each package's licence is installed with it, in its
 `*.dist-info` folder under `runtime\python\Lib\site-packages`.
 
+## In the Mac app
+
+The app carries the same, under `Contents/Resources/app/runtime/python` (the packages in `lib/python3.11/site-packages`),
+with its own build of SlangPy (Apache 2.0, changed by the files in `patches`) and PyObjC (MIT).
+
 ## Skies of the 3D viewer
 
 The pictures in `src/engine/frontend/viewer/skies` are smaller copies of 360-degree skies from

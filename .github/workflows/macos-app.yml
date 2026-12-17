@@ -1,0 +1,107 @@
+# Builds the Mac app, installs it as a user would, and processes the baseline photos with it.
+# The disk image is an artifact of the run: nothing is published here.
+name: Build the Mac app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Our SlangPy, from its page under Releases (made by slangpy-macos.yml).
+  SLANGPY_URL: https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/download/slangpy-macos-aertak.3/slangpy-0.44.0.dev0+aertak.3-cp311-cp311-macosx_26_0_arm64.whl
+  SLANGPY_SHA256: "87cbb2892ef8b8c46ea61c7b169ae13d37cec21a934decb19bd0ed6a641fcbcd"
+
+jobs:
+  app:
+    runs-on: avrea-macos-latest-8-vcpu
+    timeout-minutes: 60
+    env:
+      AERTAK_HOME: ${{ github.workspace }}/home
+      AERTAK_FEEDBACK_URL: http://127.0.0.1:9/none
+      AERTAK_NO_UPDATE_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: SlangPy
+        run: |
+          mkdir "$RUNNER_TEMP/wheel" && cd "$RUNNER_TEMP/wheel"  # Outside the checkout, whose files go into the app.
+          curl -fL --retry 3 -O "$SLANGPY_URL"
+          echo "$SLANGPY_SHA256  $(basename "$SLANGPY_URL")" | shasum -a 256 -c
+      - name: Build
+        run: python installer/build_mac.py --slangpy "$RUNNER_TEMP"/wheel/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aertak-Reality-Studio-macos-arm64
+          path: dist/*.dmg
+          if-no-files-found: error
+
+      # The trial, as a user without Xcode. A virtual graphics card: this shows that the app works, not how fast,
+      # and does not replace a real Mac.
+      - name: Hide Xcode
+        run: |
+          sudo mkdir -p /private/var/hidden
+          for xcode in /Applications/Xcode*.app; do sudo mv "$xcode" /private/var/hidden/; done
+          sudo xcode-select --reset || true
+          if xcrun metal --version; then echo "Apple's shader compiler is still there"; exit 1; fi
+      - name: Install
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/aertak dist/*.dmg
+          ditto "/tmp/aertak/Aertak Reality Studio.app" "/Applications/Aertak Reality Studio.app"
+          hdiutil detach /tmp/aertak
+          codesign --verify --deep --strict "/Applications/Aertak Reality Studio.app"
+          ln -s "/Applications/Aertak Reality Studio.app/Contents/Resources/app/runtime/python/bin/python3" py
+      - name: Graphics check
+        run: ./py -B -m aertak.gpucheck metal
+      - name: Open Studio
+        run: |
+          mkdir -p "$AERTAK_HOME" out
+          open --env AERTAK_HOME="$AERTAK_HOME" --env AERTAK_FEEDBACK_URL="$AERTAK_FEEDBACK_URL" --env AERTAK_NO_UPDATE_CHECK=1 "/Applications/Aertak Reality Studio.app"
+          sleep 60
+          screencapture -x out/studio.png || true
+          cat "$AERTAK_HOME/studio.log"
+          pgrep -fl aertak.studio
+      - name: The error window opens when Studio is killed
+        run: |
+          pkill -9 -f aertak.studio
+          sleep 15
+          pgrep -fl aertak.crash
+          screencapture -x out/error.png || true
+          pkill -f aertak.crash
+          python -m pip install -q pytest
+          PYTHONPATH="$(python -c 'import site; print(site.getsitepackages()[0])')" ./py -B -m pytest -q -p no:cacheprovider tests/test_install.py -k "windows_open or icon"
+      - name: Baseline photos
+        run: |
+          curl -fL --retry 3 -o charlie.zip https://studio.aertak.com/datasets/charlie-88-v1.zip
+          echo "e8323a60eb1dd8f30cfc4618ce0f02bb7a35968aa944dd4d92a9e9a5a98b4997  charlie.zip" | shasum -a 256 -c
+          mkdir data && ditto -xk charlie.zip data
+          # Outside the checkout, so that it runs the app's code.
+          mkdir -p apart/scripts && cp scripts/baseline.py apart/scripts/
+      - name: Align them
+        run: |
+          base=$(dirname "$(find data -name baseline.json)")
+          time ./py -B apart/scripts/baseline.py align "$base/photos" out/align --api metal
+          ./py -B apart/scripts/baseline.py compare "$base/reference/aertak-vulkan" out/align
+          ./py -B apart/scripts/baseline.py compare "$base/reference/metashape" out/align
+      - name: Train them
+        run: |
+          base=$(dirname "$(find data -name baseline.json)")
+          time ./py -B apart/scripts/baseline.py train "$base/training/scene" out/train --api metal
+      - name: The app is unchanged after use
+        run: codesign --verify --deep --strict "/Applications/Aertak Reality Studio.app"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-look
+          path: |
+            out/studio.png
+            out/error.png
+            home/studio.log
+            home/logs

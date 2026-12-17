@@ -123,3 +123,15 @@ def test_a_version_is_offered_at_most_once_a_day(tmp_path, monkeypatch):
     assert update.offer({"version": "0.3.0"})
     update.config.write_json(tmp_path / "asked.json", {"version": "0.3.0", "at": 0})
     assert update.offer({"version": "0.3.0"})
+
+
+def test_a_mac_is_offered_only_a_release_with_a_mac_app(tmp_path, monkeypatch):
+    monkeypatch.setattr(update.config, "HOME", tmp_path)
+    monkeypatch.setattr(update.sys, "platform", "darwin")
+    monkeypatch.setattr(update, "__version__", "0.1.0")
+    monkeypatch.setattr(update, "latest", lambda: update.release(RELEASE))
+    assert update.check(force=True) is None
+    image = {"name": "Aertak-Reality-Studio-0.2.0-macos-arm64.dmg", "browser_download_url": "https://example.invalid/m", "size": 9}
+    monkeypatch.setattr(update, "latest", lambda: update.release({**RELEASE, "assets": [*RELEASE["assets"], image]}))
+    found = update.check(force=True)
+    assert found["size"] == 9 and found["installer"].endswith("/m") and "code" not in found
