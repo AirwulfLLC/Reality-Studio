@@ -2,10 +2,15 @@
 
 Each release's section here is the top of its release page on GitHub.
 
-## Unreleased
+## 0.2.18
 
 **Fixed**
+- Training no longer needs almost twice its memory for a moment while it starts. Graphics cards with 8 GB could stop there with an error.
 - A region drawn tightly around one subject no longer fills the air around it with floating copies of the room behind. Training now also models what the photos show around the region, and leaves it out of the result. Refining does the same and adds far fewer such copies than before, but still some. The new detail goes into the region only, so training takes about as long as before.
+- The training log no longer shows false warnings about uninitialized variables.
+
+**Better**
+- Further work towards a Mac version, by paki81: a photo matching shader now fits the limits of Apple graphics.
 
 ## 0.2.17
 
