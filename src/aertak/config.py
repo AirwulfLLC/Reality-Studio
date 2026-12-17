@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -32,7 +33,7 @@ def write_json(path: Path, data) -> None:
     """Write ``data`` so that a reader never sees half of it."""
     from engine.survey.engine import replace_file
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")  # Two threads may save at once.
     tmp.write_text(json.dumps(data, indent=1, default=float), encoding="utf-8")
     if not replace_file(tmp, path):
         tmp.unlink(missing_ok=True)
