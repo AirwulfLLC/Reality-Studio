@@ -4,6 +4,12 @@ Each release's section here is the top of its release page on GitHub.
 
 ## Unreleased
 
+**New**
+- Photos from 360° cameras: add stitched panoramas (equirectangular, twice as wide as high) like any other photos, alone or mixed with them. They are recognized by themselves and aligned as one photo each, and the model trains on all they see. The alignment step's advanced settings can hide the person or pole below the camera.
+
+**Fixed**
+- When only some of the photos have GPS, the others are no longer left out. They are placed by what they share with the rest, and the result is georeferenced as before.
+
 **Better**
 - On Macs with Retina displays the 3D view and the Studio interface now render at full resolution, with a dock icon and the application name in the menu bar.
 
