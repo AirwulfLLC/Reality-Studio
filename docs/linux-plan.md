@@ -1,6 +1,6 @@
 # Linux version: what it needs
 
-Status: feature request. Nothing is implemented yet; this is what a first trial of version 0.3.0 showed.
+Status: started. The first fixes are done (section 1); the rest is what a first trial of version 0.3.0 showed.
 
 **Goal.** Install and run Aertak Reality Studio on a Linux PC as on Windows: Studio, the background service, the
 web pages and every processing step, on Vulkan, with NVIDIA, AMD and Intel cards.
@@ -35,7 +35,7 @@ The command line and the background service start and work too (a project made a
 - On the RTX 4090, 78 of the 80 have one cause: Dozen cannot build the shader that draws the splats. Why is not known.
 - On the software driver 62 are crashes of the driver, many in the radix sort. The radix sort passes on the RTX 4090,
   so those point to the driver, not to our shaders.
-- Two alignment tests fail on both. One is a **real bug of ours**, see the fixes below. The other misses its
+- Two alignment tests fail on both. One is a **real bug of ours**, fixed since (section 1). The other misses its
   tolerance by a tenth (2.2 instead of 2 millionths of a radian).
 
 **Not tried:** NVIDIA's own Linux driver, AMD and Intel cards, training, the Studio window on a real desktop, and real
@@ -45,13 +45,17 @@ speed.
 
 ### 1. Fixes, before anyone uses it
 
-| What | Today on Linux | Where |
+Done on this branch, each with a test:
+
+| What | Before, on Linux | Now |
 |---|---|---|
-| **Delete** | Studio says "goes to the Recycle Bin", but the files are **deleted for good**. On Mac too. Use the desktop's trash (`gio trash`, or the freedesktop.org folders), and say so when there is none | `projects.py`, `recycle` |
-| **Stop** | Ends only the step's main process; the processes it started may go on using the card. On Mac too. Start each step in its own process group and end the group | `queue.py`, `survey/engine.py` |
-| Graphics memory in the alignment | Always taken as 8 GB: a 24 GB card is used as an 8 GB one, and a 4 GB card may run out. The code that reads the real value is there, but this step does not ask it | `compute/memory.py`, `free_bytes` |
-| Points between two alignment steps | Mesa's compiler drops the second half of each coordinate, so points keep 32 bits instead of 64. AMD and Intel cards use Mesa too. The baseline survey came out the same with and without. Cutting the bits of the number, instead of converting it to a float and back, fixes the test on both drivers | `shaders/sfm/tracks.slang`, `exportPoints` |
-| Memory of Intel cards | Not read (NVIDIA and AMD are) | `platform/linux.py` |
+| **Delete** (Mac too) | Studio said "goes to the Recycle Bin", but the files were **deleted for good** | They go to the desktop's trash. Where a drive has none, nothing is deleted and a message says so |
+| **Stop** (Mac too) | Ended only the step's main process; the processes it had started could go on using the card | Ends all of them, as on Windows |
+| Graphics memory in the alignment (Mac too) | Always taken as 8 GB | Read from the card: 20 GB free on the RTX 4090 of the trial |
+| Points between two alignment steps | Mesa's compiler dropped the second half of each coordinate: 32 bits instead of 64. AMD and Intel cards use Mesa too. The baseline survey came out the same with and without | Both halves are kept |
+
+Open: the memory of Intel cards is not read (NVIDIA and AMD are), so the alignment still takes 8 GB there. It needs
+such a card to be written and tested.
 
 ### 2. Installing and updating
 
@@ -116,7 +120,7 @@ RUN sed 's/^onnxruntime-directml.*/onnxruntime/' installer/requirements.lock > /
 
 ## Order of work
 
-1. The fixes of section 1, each with a test. They help the Mac version too.
+1. ~~The fixes of section 1, each with a test.~~ Done.
 2. The tests without a graphics card on GitHub's Linux machines.
 3. `install.sh`, the Linux lock file and `start-studio.sh`.
 4. **Ubuntu on a real PC:** the graphics check, all tests, the baseline alignment and training. This decides how
