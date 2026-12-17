@@ -66,6 +66,7 @@ EXPECTED_DEFAULTS = {
     "export_cleanup": False,
     "sky_model": "",
     "w_alpha": 0.0,
+    "w_solid": 0.1,
     "lambda_ssim": 0.3,
     "max_splats": 2_600_000,
     "max_sort_pairs": None,

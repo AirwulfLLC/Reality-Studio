@@ -144,6 +144,9 @@ def build_parser() -> argparse.ArgumentParser:
     _shared(parser, "max_anisotropy")
     parser.add_argument("--w-alpha", type=float, default=LossConfig.alpha_weight,
                     help="alpha loss weight; set > 0 for RGBA targets (e.g. 1.0)")
+    parser.add_argument("--w-solid", type=float, default=0.1,
+                    help="weight that makes what the photos show solid, so that black surfaces do not become "
+                         "holes; the sky and masked pixels are left out, and --w-alpha > 0 replaces it. 0 = off")
     parser.add_argument("--sky-model", default="", metavar="FILE",
                         help="SkyWater-Seg ONNX file: keep the photos' sky empty instead of learning it")
     _shared(parser, "lambda_ssim")
