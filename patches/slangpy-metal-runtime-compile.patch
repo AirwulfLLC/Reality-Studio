@@ -1,0 +1,27 @@
+diff --git a/src/sgl/device/shader.cpp b/src/sgl/device/shader.cpp
+index 599fdb1..31c1f55 100644
+--- a/src/sgl/device/shader.cpp
++++ b/src/sgl/device/shader.cpp
+@@ -715,10 +715,20 @@ void SlangSession::create_session(SlangSessionBuild& build)
+         target_desc.flags |= SLANG_TARGET_FLAG_GENERATE_SPIRV_DIRECTLY;
+         target_define = "__TARGET_VULKAN__";
+         break;
+-    case DeviceType::metal:
+-        target_desc.format = SLANG_METAL_LIB;
++    case DeviceType::metal: {
++        // Metal shading language source by default: slang-rhi compiles it at runtime through
++        // the Metal framework, which ships with macOS, so users need no Xcode installation.
++        // The offline path (SLANG_METAL_LIB, invoking Apple's metal compiler through xcrun)
++        // stays available for comparison by setting SGL_METAL_SHADER_FORMAT=metallib.
++        static const bool offline_metallib = []
++        {
++            auto value = platform::get_environment_variable("SGL_METAL_SHADER_FORMAT");
++            return value && *value == "metallib";
++        }();
++        target_desc.format = offline_metallib ? SLANG_METAL_LIB : SLANG_METAL;
+         target_define = "__TARGET_METAL__";
+         break;
++    }
+     case DeviceType::wgpu:
+         target_desc.format = SLANG_WGSL;
+         target_define = "__TARGET_WGPU__";

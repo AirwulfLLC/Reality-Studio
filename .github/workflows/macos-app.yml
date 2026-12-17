@@ -22,7 +22,11 @@ env:
 jobs:
   app:
     runs-on: avrea-macos-latest-8-vcpu
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      AERTAK_HOME: ${{ github.workspace }}/home
+      AERTAK_FEEDBACK_URL: http://127.0.0.1:9/none
+      AERTAK_NO_UPDATE_CHECK: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -41,21 +45,8 @@ jobs:
           path: dist/*.dmg
           if-no-files-found: error
 
-  # A virtual graphics card: this shows that the app works, not how fast, and does not replace a real Mac.
-  try:
-    needs: app
-    runs-on: avrea-macos-latest-8-vcpu
-    timeout-minutes: 60
-    env:
-      AERTAK_HOME: ${{ github.workspace }}/home
-      AERTAK_FEEDBACK_URL: http://127.0.0.1:9/none
-      AERTAK_NO_UPDATE_CHECK: "1"
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          name: Aertak-Reality-Studio-macos-arm64
-          path: dmg
+      # The trial, as a user without Xcode. A virtual graphics card: this shows that the app works, not how fast,
+      # and does not replace a real Mac.
       - name: Hide Xcode
         run: |
           sudo mkdir -p /private/var/hidden
@@ -64,7 +55,7 @@ jobs:
           if xcrun metal --version; then echo "Apple's shader compiler is still there"; exit 1; fi
       - name: Install
         run: |
-          hdiutil attach -nobrowse -mountpoint /tmp/aertak dmg/*.dmg
+          hdiutil attach -nobrowse -mountpoint /tmp/aertak dist/*.dmg
           ditto "/tmp/aertak/Aertak Reality Studio.app" "/Applications/Aertak Reality Studio.app"
           hdiutil detach /tmp/aertak
           codesign --verify --deep --strict "/Applications/Aertak Reality Studio.app"
