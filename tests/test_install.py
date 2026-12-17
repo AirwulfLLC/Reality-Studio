@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -42,12 +43,8 @@ def test_the_users_own_packages_are_left_alone(name):
 
 @pytest.mark.skipif(sys.platform.startswith("linux") and not os.environ.get("DISPLAY"), reason="no screen")
 def test_the_start_window_gets_its_icon():
-    import tkinter as tk
-
-    from aertak.tray import put_icon
-    root = tk.Tk()
-    try:
-        put_icon(root)
-        root.update()
-    finally:
-        root.destroy()
+    # In its own process: macOS ends one that opens a Tk window after SlangPy's window library has run.
+    code = "import tkinter as tk; from aertak.tray import put_icon; root = tk.Tk(); put_icon(root); root.update(); root.destroy()"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                          env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
+    assert done.returncode == 0, done.stderr
