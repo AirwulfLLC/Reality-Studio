@@ -654,3 +654,11 @@ def test_studio_opens_a_project_named_on_its_command_line(tmp_path):
     assert _path_argument([str(project), "--backend", "d3d12"]) == (str(project.resolve()), ["--backend", "d3d12"])
     assert _path_argument(["--backend", "d3d12"]) == ("", ["--backend", "d3d12"])
     assert _path_argument(["--out", str(tmp_path)]) == ("", ["--out", str(tmp_path)])
+
+
+def test_two_threads_can_save_the_same_file(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    file = tmp_path / "a.aertak"
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda k: config.write_json(file, {"k": k, "fill": list(range(500))}), range(200)))
+    assert len(config.read_json(file)["fill"]) == 500 and [p.name for p in tmp_path.iterdir()] == ["a.aertak"]

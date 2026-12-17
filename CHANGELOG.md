@@ -9,6 +9,7 @@ Each release's section here is the top of its release page on GitHub.
 - **File > Run in the background**, on Windows and Mac: Studio closes and Aertak goes on for the web pages. On a Mac an icon at the right of the menu bar shows what runs, opens the web page or Studio, and stops Aertak.
 
 **Fixed**
+- Saving a project no longer fails when two parts of Aertak save it at the same moment.
 - On Mac and Linux, **Delete** moves projects, alignments and models to the trash. Before, they were deleted for good. Where a drive has no trash that can be used, nothing is deleted and a message says so.
 
 **Better**
