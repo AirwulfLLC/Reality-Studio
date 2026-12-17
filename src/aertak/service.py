@@ -16,7 +16,7 @@ import uvicorn
 from aertak import config
 from aertak.client import stamp
 from aertak.library import Library
-from aertak.tray import Tray
+from aertak.tray import MenuBar, Tray
 from aertak.users import Users
 from aertak.views import Views
 from engine import computer
@@ -95,7 +95,7 @@ class Service:
         config.write_json(INFO, {"port": port, "pid": os.getpid(), "token": self.token})
         self.library.queue.start()
         self.set_web(bool(config.settings()["web"]))
-        tray = Tray(self)
+        tray = MenuBar(self) if sys.platform == "darwin" else Tray(self)
         while not self.closing.wait(1.0):
             if self.library.queue.busy or self.web is not None:
                 self.touched = max(self.touched, time.time() - IDLE_S + 60)

@@ -1,4 +1,4 @@
-"""The icon by the clock while the service runs for the web pages (Windows)."""
+"""The icon by the clock while the service runs for the web pages: here for Windows, in menubar.py for Macs."""
 from __future__ import annotations
 
 import ctypes
@@ -19,6 +19,7 @@ WM_DESTROY, WM_CLOSE, WM_TIMER, WM_LBUTTONUP, WM_RBUTTONUP, WM_ICON = 0x2, 0x10,
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 LRESULT = ctypes.c_ssize_t
 OPEN, STUDIO, CHOOSER, STOP = 1, 2, 3, 4
+HERE = os.name == "nt" or sys.platform == "darwin"  # Whether this system gets an icon.
 
 
 def icon() -> Path:
@@ -50,6 +51,51 @@ class _Icon(ctypes.Structure):
                 ("tip", wintypes.WCHAR * 128), ("state", wintypes.DWORD), ("state_mask", wintypes.DWORD),
                 ("info", wintypes.WCHAR * 256), ("version", wintypes.UINT), ("info_title", wintypes.WCHAR * 64),
                 ("info_flags", wintypes.DWORD), ("guid", ctypes.c_byte * 16), ("balloon", wintypes.HANDLE)]
+
+
+class MenuBar:
+    """Keeps the Mac's icon, a program of its own, running while the web pages are on."""
+
+    def __init__(self, service, command: list[str] | None = None, every: float = 1.0) -> None:
+        self.service, self.every = service, every
+        self.command = command or [sys.executable, "-u", "-m", "aertak.menubar", str(os.getpid())]
+        self.program: subprocess.Popen | None = None
+        self._closing = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="aertak-menubar")
+        self._thread.start()
+
+    def close(self) -> None:
+        self._closing.set()
+        self._thread.join(3.0)
+        self._end()
+
+    def _run(self) -> None:
+        was_on = False
+        while not self._closing.is_set():
+            on = self.service.web is not None
+            if not on:
+                self._end()
+            elif not was_on or (self.program is not None and self.program.poll() == 0):
+                # It ends with 0 when it saw the pages off, also for the moment that a new port takes.
+                self._end()
+                self._start()
+            was_on = on
+            self._closing.wait(self.every)
+
+    def _start(self) -> None:
+        try:
+            self.program = subprocess.Popen(self.command, cwd=str(config.work_dir()), stdin=subprocess.DEVNULL)
+        except OSError:
+            traceback.print_exc()
+
+    def _end(self) -> None:
+        program, self.program = self.program, None
+        if program is not None:
+            program.terminate()
+            try:
+                program.wait(5.0)
+            except subprocess.TimeoutExpired:
+                program.kill()
 
 
 class Tray:

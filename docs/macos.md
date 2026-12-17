@@ -17,6 +17,8 @@ Metal Shading Language by the Slang compiler. No CUDA, no Rosetta, no MoltenVK.
 - **True Retina rendering** (since 0.3.0): the 3D view and the Studio interface render
   at full physical resolution, with the dock icon and the application name in the menu bar.
 - The Studio interface, its web pages and the project queue run natively.
+- **File > Run in the background** closes Studio and keeps Aertak running for the web pages, with an icon at the
+  right of the menu bar: it says what runs, opens the web page or Studio, and stops Aertak.
 - Baseline validation (charlie-88, `docs/baseline.md`): training reaches 23.64–23.67 dB
   PSNR, against the 23.81–23.84 dB Vulkan/D3D12 reference.
 
@@ -25,8 +27,6 @@ Metal Shading Language by the Slang compiler. No CUDA, no Rosetta, no MoltenVK.
 - **The app is new**: a disk image made by the "Build the Mac app" action (`installer/build_mac.py`), with
   everything inside and no Xcode needed. It is not signed by Apple: after the first try to open it, allow it
   under System Settings > Privacy & Security > Open Anyway. It needs macOS 26 or later.
-- The app opens Studio directly. "Run in the background", for the web pages only, has no window yet: use
-  `aertak server on` from source.
 - Updating: the update window opens the download page, and you replace the app yourself.
 - Timestamp query pools are unavailable in slang-rhi's Metal backend (no GPU timings in the profiler, training
   is unaffected); the viewer's shader hot-reload
