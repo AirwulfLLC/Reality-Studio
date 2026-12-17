@@ -53,24 +53,77 @@ class Edge:
     matches: np.ndarray      # keypoint pairs that fit the pose
 
 
-def _normalised(sv, photo: int) -> np.ndarray:
-    f, c, _ = ref.full_params("OPENCV", sv.params[sv.cameras[photo]][None, :8])
-    return (sv.kp[photo] - c[0]) / f[0]
+def _seen_by_rays(a: np.ndarray, b: np.ndarray, px: float, scale: tuple[float, float]):
+    """(rotation, direction, which pairs fit) of the second camera from the first, of unit rays
+    (n, 3) that may point anywhere, as a panorama's do: the essential matrix by least squares over
+    the verified pairs, reweighted, the pose with both depths positive, then the five degrees of
+    freedom refined on the epipolar error. ``scale``: pixels per radian of each camera; None when
+    no pose has the pairs in front of both."""
+    def errors(R, t):
+        E = ref.skew(t[None])[0] @ R
+        l, r = a @ E.T, b @ E                                           # on each sphere, the epipolar planes
+        e = np.einsum("na,na->n", b, l)
+        grad = (np.maximum((l * l).sum(1) - e * e, 0) / scale[1] ** 2
+                + np.maximum((r * r).sum(1) - e * e, 0) / scale[0] ** 2)
+        return e / np.sqrt(np.maximum(grad, 1e-24))
+
+    def in_front(R, t):
+        ra = a @ R.T
+        across = np.cross(ra, b)
+        return (np.einsum("na,na->n", np.cross(b, t), across) > 0) & (np.einsum("na,na->n", np.cross(ra, t), across) > 0)
+
+    rows = (b[:, :, None] * a[:, None, :]).reshape(-1, 9)
+    weight = np.ones(len(a))
+    best = None
+    for _ in range(5):
+        u, _, vt = np.linalg.svd(np.linalg.eigh((rows * weight[:, None]).T @ rows)[1][:, 0].reshape(3, 3))
+        u, vt = u * np.sign(np.linalg.det(u)), vt * np.sign(np.linalg.det(vt))
+        W = np.array([[0, -1.0, 0], [1, 0, 0], [0, 0, 1]])
+        found = [(R, t) for R in (u @ W @ vt, u @ W.T @ vt) for t in (u[:, 2], -u[:, 2])]
+        R, t = max(found, key=lambda p: in_front(*p).sum())
+        e = errors(R, t)
+        cost = np.minimum(np.abs(e), 4 * px).sum()
+        if best is None or cost < best[0]:
+            best = cost, R, t
+        weight = 1 / (1 + (e / px) ** 2)
+    _, R, t = best
+    for _ in range(15):
+        e = errors(R, t)
+        w = 1 / (1 + (e / px) ** 2)
+        side = np.linalg.svd(t[None])[2][1:]                            # two directions across t
+        h = 1e-6
+        J = np.stack([(errors(ref.so3_exp(h * np.eye(3)[k:k + 1])[0] @ R, t) - e) / h for k in range(3)]
+                     + [(errors(R, (t + h * s) / np.linalg.norm(t + h * s)) - e) / h for s in side], 1)
+        step = -np.linalg.lstsq((J * w[:, None]).T @ J, (J * w[:, None]).T @ e, rcond=None)[0]
+        moved = t + step[3:] @ side
+        R_next, t_next = ref.so3_exp(step[None, :3])[0] @ R, moved / np.linalg.norm(moved)
+        if np.log1p((errors(R_next, t_next) / px) ** 2).sum() > np.log1p((e / px) ** 2).sum():
+            break
+        R, t = R_next, t_next
+        if np.abs(step).max() < 1e-9:
+            break
+    return R, t, (np.abs(errors(R, t)) <= px) & in_front(R, t)
 
 
 def relative_poses(sv, photos: np.ndarray, stopped: Callable[[], bool] = lambda: False) -> list[Edge]:
-    """The essential matrix of each verified pair (five points, RANSAC) and its pose."""
+    """The essential matrix of each verified pair (five points, RANSAC) and its pose; with a
+    panorama, from rays (:func:`_seen_by_rays`)."""
     member = np.zeros(len(sv.names), bool)
     member[photos] = True
     pairs = [(i, j, m) for i, j, m in sv.pairs if member[i] and member[j] and len(m) >= MIN_INLIERS]
-    points = {int(k): _normalised(sv, int(k)) for k in photos}
+    rays = {int(k): sv.bearings(int(k)) for k in photos}
     focal = sv.params[:, 0]
 
     def one(pair) -> Edge | None:
         if stopped():
             return None
         i, j, m = pair
-        a, b = points[i][m[:, 0]], points[j][m[:, 1]]
+        a, b = rays[i][m[:, 0]], rays[j][m[:, 1]]
+        if sv.faces[i] is not None or sv.faces[j] is not None:
+            a, b = (x / np.linalg.norm(x, axis=1, keepdims=True) for x in (a, b))
+            R, t, fits = _seen_by_rays(a, b, EPIPOLAR_PX, (focal[sv.cameras[i]], focal[sv.cameras[j]]))
+            return Edge(i, j, R, t, int(fits.sum()), m[fits]) if fits.sum() >= MIN_INLIERS else None
+        a, b = a[:, :2], b[:, :2]
         threshold = EPIPOLAR_PX / np.sqrt(focal[sv.cameras[i]] * focal[sv.cameras[j]])
         E, mask = cv2.findEssentialMat(a, b, np.eye(3), cv2.RANSAC, 0.999, threshold, 1000)
         if E is None or E.shape[0] < 3:
@@ -217,7 +270,7 @@ def positions_from_tracks(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndar
         pick = np.flatnonzero((t >= 0) & (length[np.maximum(t, 0)] >= 3))
         if len(pick) > TRACKS_PER_PHOTO:
             pick = pick[np.argsort(dice[t[pick]])[:TRACKS_PER_PHOTO]]
-        u = np.column_stack([_normalised(sv, int(p))[pick], np.ones(len(pick))]) @ R[p]  # R^T m, in rows
+        u = sv.bearings(int(p))[pick] @ R[p]  # R^T m, in rows
         obs_photo.append(np.full(len(pick), where[p]))
         obs_track.append(t[pick])
         rays.append(u / np.linalg.norm(u, axis=1, keepdims=True))
@@ -345,8 +398,7 @@ def seed_positions(sv, photos: np.ndarray, R: np.ndarray, tracks: np.ndarray, ed
 
 def _rays(sv, photo: int, R: np.ndarray) -> np.ndarray:
     """Unit world rays of a photo's keypoints."""
-    m = _normalised(sv, photo)
-    u = np.column_stack([m, np.ones(len(m))]) @ R[photo]
+    u = sv.bearings(photo) @ R[photo]
     return u / np.linalg.norm(u, axis=1, keepdims=True)
 
 
