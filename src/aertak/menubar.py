@@ -44,7 +44,9 @@ class Watch:
     """What the icon knows of the service with the process number ``pid``."""
 
     def __init__(self, pid: int, client: Client | None = None) -> None:
-        self.pid, self.client = pid, client or Client()
+        self.pid = pid
+        self.fresh = (lambda: client) if client else Client  # One for each thread: it is not made for two.
+        self.client = self.fresh()
         self.line, self.address, self.busy, self.misses = "Ready", "", False, 0
 
     def look(self) -> bool:
@@ -63,8 +65,9 @@ class Watch:
         return True
 
     def stop(self) -> None:
-        self.client.patch("/settings", web=False)
-        self.client.post("/shutdown")
+        client = self.fresh()
+        client.patch("/settings", web=False)
+        client.post("/shutdown")
 
 
 def main() -> None:
@@ -78,9 +81,11 @@ def main() -> None:
     gone = threading.Event()
 
     def ask_again() -> None:  # Not in the main thread: a busy service must not hold the menu.
-        while watch.look():
-            time.sleep(1.0)
-        gone.set()
+        try:
+            while watch.look():
+                time.sleep(1.0)
+        finally:
+            gone.set()
 
     class AertakMenuBar(NSObject):
         def build(self):

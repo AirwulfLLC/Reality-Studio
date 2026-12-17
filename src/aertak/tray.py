@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import traceback
 import webbrowser
 from ctypes import wintypes
@@ -56,8 +57,9 @@ class _Icon(ctypes.Structure):
 class MenuBar:
     """Keeps the Mac's icon, a program of its own, running while the web pages are on."""
 
-    def __init__(self, service, command: list[str] | None = None, every: float = 1.0) -> None:
-        self.service, self.every = service, every
+    def __init__(self, service, command: list[str] | None = None, every: float = 1.0,
+                 patience: float = 10.0) -> None:
+        self.service, self.every, self.patience = service, every, patience
         self.command = command or [sys.executable, "-u", "-m", "aertak.menubar", str(os.getpid())]
         self.program: subprocess.Popen | None = None
         self._closing = threading.Event()
@@ -73,9 +75,13 @@ class MenuBar:
         was_on = False
         while not self._closing.is_set():
             on = self.service.web is not None
-            if not on:
+            if not on and self.program is not None:
+                # It sees that itself, and may be about to tell the service to stop: end it only if it stays.
+                until = time.time() + self.patience
+                while self.program.poll() is None and time.time() < until and not self._closing.wait(self.every / 10):
+                    pass
                 self._end()
-            elif not was_on or (self.program is not None and self.program.poll() == 0):
+            elif on and (not was_on or (self.program is not None and self.program.poll() == 0)):
                 # It ends with 0 when it saw the pages off, also for the moment that a new port takes.
                 self._end()
                 self._start()

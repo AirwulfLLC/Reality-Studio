@@ -27,8 +27,12 @@ class Service:
                 "/settings": {"web_on": self.now["web_on"], "address": "http://10.0.0.2:8870"},
                 "/runs": self.now["runs"]}[path]
 
+    def get(self, path):
+        return self.call("GET", path)
+
     def patch(self, path, **body):
         self.sent.append((path, body))
+        self.now["web_on"] = body["web"] and self.now.get("starts", True)
         return {"web_on": self.now["web_on"], "web_error": "port in use", "address": "http://10.0.0.2:8870"}
 
     def post(self, path, **body):
@@ -85,7 +89,7 @@ def test_one_icon_while_the_web_pages_are_on(tmp_path, ends_with, again):
     code = ("import sys, time, pathlib; log = pathlib.Path(sys.argv[1]); n = log.stat().st_size if log.exists() else 0; "
             f"log.open('a').write('x'); n or sys.exit({ends_with}); time.sleep(60)")
     service = SimpleNamespace(web=None)
-    keeper = MenuBar(service, [sys.executable, "-c", code, str(log)], every=0.02)
+    keeper = MenuBar(service, [sys.executable, "-c", code, str(log)], every=0.02, patience=0.2)
     try:
         time.sleep(0.2)
         assert keeper.program is None
@@ -106,10 +110,35 @@ def test_one_icon_while_the_web_pages_are_on(tmp_path, ends_with, again):
         keeper.close()
 
 
+def test_stop_is_not_cut_off(tmp_path):
+    """The icon turns the web pages off, then tells the service to stop: it is not ended in between."""
+    told = tmp_path / "told"
+    code = "import sys, time, pathlib; pathlib.Path(sys.argv[1]).touch(); time.sleep(1); pathlib.Path(sys.argv[2]).touch()"
+    service = SimpleNamespace(web=object())
+    keeper = MenuBar(service, [sys.executable, "-c", code, str(tmp_path / "up"), str(told)], every=0.02)
+    try:
+        _until((tmp_path / "up").exists)
+        service.web = None
+        _until(lambda: keeper.program is None)
+        assert told.exists()
+    finally:
+        keeper.close()
+
+
+def test_pages_that_are_on_are_not_started_again(monkeypatch):
+    from aertak.studio import link as module
+    monkeypatch.setattr(module.webbrowser, "open", lambda _url: None)
+    service = Service(web_on=True)
+    link = SimpleNamespace(ask=lambda what: what(service), settings={},
+                           hub=SimpleNamespace(app=SimpleNamespace(_viewer=SimpleNamespace(stop=lambda: None))))
+    module.StudioLink.run_in_background(link)
+    assert service.sent == []
+
+
 @pytest.mark.parametrize("starts", [True, False])
 def test_studio_closes_only_when_the_web_pages_are_on(monkeypatch, starts):
     from aertak.studio import link as module
-    opened, closed, service = [], [], Service(web_on=starts)
+    opened, closed, service = [], [], Service(web_on=False, starts=starts)
     monkeypatch.setattr(module.webbrowser, "open", opened.append)
     link = SimpleNamespace(ask=lambda what: what(service), settings={},
                            hub=SimpleNamespace(app=SimpleNamespace(_viewer=SimpleNamespace(stop=lambda: closed.append(1)))))

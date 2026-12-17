@@ -470,7 +470,9 @@ class StudioLink:
         def change(client):
             if password:
                 client.post("/users", name="admin", password=password)
-            self.settings = client.patch("/settings", web=True)
+            self.settings = client.get("/settings")
+            if not self.settings["web_on"]:  # Turning them on again would cut off who is using them.
+                self.settings = client.patch("/settings", web=True)
             if not self.settings["web_on"]:
                 raise ServiceError(f"The web pages could not start. {self.settings['web_error']}")
             webbrowser.open(f"http://127.0.0.1:{self.settings['address'].rsplit(':', 1)[-1]}")
