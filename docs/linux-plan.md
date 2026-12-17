@@ -1,6 +1,6 @@
 # Linux version: what it needs
 
-Status: started. The first fixes are done (section 1); the rest is what a first trial of version 0.3.0 showed.
+Status: started. The first fixes (section 1), `install.sh` and the tests on GitHub are done; the rest is what a first trial of version 0.3.0 showed.
 
 **Goal.** Install and run Aertak Reality Studio on a Linux PC as on Windows: Studio, the background service, the
 web pages and every processing step, on Vulkan, with NVIDIA, AMD and Intel cards.
@@ -61,14 +61,14 @@ such a card to be written and tested.
 
 Windows has `install.bat`, a C# installer and updates from inside the program. Linux needs its own of each:
 
-- **From source:** an `install.sh` beside `install.ps1`, with a Python of its own in `runtime/python`, and
-  `start-studio.sh`.
-- **Pinned packages:** a lock file for Linux, because the sky mask's package is another one.
+- **From source (done):** `./install.sh` makes a Python of its own in `runtime/python`, from the pinned packages in
+  `installer/requirements-linux.lock`. It asks for no admin rights. `start-aertak.sh`, `start-studio.sh` and
+  `aertak.sh` do the same as on Windows.
+- **System libraries (done):** `install.sh` looks for them first and prints the exact command for the missing ones, for
+  Ubuntu, Debian, Fedora, Arch and openSUSE. At the end it says whether a card with Vulkan was found.
 - **Download:** one `.tar.gz` with everything in it, for the user's own folder (`~/.local/share/aertak`), without
   admin rights, with an entry and icon in the applications menu. It keeps the small code-only updates of Windows.
   An AppImage or Flatpak can follow, if asked for.
-- **System libraries:** a bare Ubuntu lacks `libatomic1`, `libx11-6` and `libxext6`, and needs `libvulkan1` and the
-  card's driver. The installer should check and print the exact command.
 - **Release:** a Linux build beside the Windows one in `release.yml`.
 
 ### 3. Smaller differences
@@ -121,8 +121,8 @@ RUN sed 's/^onnxruntime-directml.*/onnxruntime/' installer/requirements.lock > /
 ## Order of work
 
 1. ~~The fixes of section 1, each with a test.~~ Done.
-2. The tests without a graphics card on GitHub's Linux machines.
-3. `install.sh`, the Linux lock file and `start-studio.sh`.
+2. ~~The tests without a graphics card on GitHub's Linux machines.~~ Done: Ubuntu 22.04 and 24.04, at every push.
+3. ~~`install.sh`, the Linux lock file and the start scripts.~~ Done: tried on clean Ubuntu 24.04 and Fedora 43.
 4. **Ubuntu on a real PC:** the graphics check, all tests, the baseline alignment and training. This decides how
    much shader work is left, so do it as early as possible.
 5. AMD and Intel cards, with help from testers.
