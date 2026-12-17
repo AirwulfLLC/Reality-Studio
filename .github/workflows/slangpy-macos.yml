@@ -6,7 +6,7 @@ name: Build SlangPy for macOS
 on:
   workflow_dispatch:
   push:
-    branches: [macos-slangpy, mac-app]
+    branches: [macos-slangpy]
     paths: ["patches/**", ".github/workflows/slangpy-macos.yml"]
 
 permissions:

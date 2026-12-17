@@ -4,8 +4,6 @@ name: Build the Mac app
 
 on:
   workflow_dispatch:
-  push:
-    branches: [mac-app]
 
 permissions:
   contents: read
