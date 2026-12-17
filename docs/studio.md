@@ -88,8 +88,12 @@ drone that hardly moved, the model and the orthophoto have a hole.
 
 ## Photos without GPS
 
-They are aligned from the matches alone, and the orthophoto and the surface model are made as usual, but
-**not georeferenced**:
+**When only some lack it**, nothing needs to be set. The photos with GPS (at least 3) place the survey on the map,
+and the others are placed by what they share with them, so the results are georeferenced as usual. A photo without
+GPS that shows nothing the others show cannot be placed.
+
+**When none has it**, they are aligned from the matches alone, and the orthophoto and the surface model are made
+as usual, but **not georeferenced**:
 
 - Up comes from the cameras, taken as held level (not rolled to one side). North is not known: the top of the
   picture is an arbitrary direction.

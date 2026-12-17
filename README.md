@@ -110,7 +110,7 @@ How the alignment works is in [docs/alignment.md](docs/alignment.md).
 | | |
 |---|---|
 | **Any camera** | Phones, cameras, drones and video frames, as JPEG, PNG, TIFF, WebP or BMP. |
-| **GPS if you have it** | With it, everything is placed in UTM. Without it, the model, orthophoto and surface model are still made, level but not georeferenced. |
+| **GPS if you have it** | With it, everything is placed in UTM. Without it, the model, orthophoto and surface model are still made, level but not georeferenced. If only some photos have it, the others are placed among them. |
 | **Any graphics card** | NVIDIA, AMD or Intel, through Vulkan or Direct3D 12. The one that works is found by itself. |
 | **Any size** | The work is sized to the card's memory. Large projects align whole, without seams, and train in tiles. |
 | **Nothing is replaced** | Each new model is kept beside the others. Compare two with a divider. |

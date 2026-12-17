@@ -8,7 +8,8 @@ panning) are left out of that solve and then placed one round at a time from the
 others see, as an incremental mapper does.
 
 The rounds (``engine.sfm.survey.run_group``) then triangulate, adjust and filter on the GPU, so
-this replaces COLMAP's global mapper and the refinement after it. The graph solves here are small
+this replaces COLMAP's global mapper and the refinement after it. When only some photos have GPS, all
+are placed from the tracks and then moved onto it (:func:`place_among`). The graph solves here are small
 sparse systems (one row per pair or per observation of a few hundred tracks a photo)."""
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from scipy.sparse import identity
 from scipy.spatial import cKDTree
 from scipy.sparse.linalg import eigsh, spsolve
 
+from engine.sfm import cube
 from engine.sfm import reference as ref
 from engine.sfm.rays import PairPoses, poses_on_the_processor
 
@@ -36,6 +38,7 @@ THREADS = 8
 FAR = 20.0  # times the median distance from the middle: a camera the track solve flung away
 MIN_CORE = 8
 PLACE_PX = 4.0  # reprojection error of a point that supports a photo's centre
+GPS_ANGLE = np.radians(3.0)  # the same where the points come from photos standing at their GPS, metres off
 MIN_PLACED = 30  # points a photo needs to be placed by
 MIN_PARALLAX = np.radians(1.0)  # widest angle between a point's rays for it to be used
 MIN_JOIN = 6  # pairs between two parts that must agree to join them,
@@ -421,26 +424,27 @@ def centre_from_points(X: np.ndarray, ray: np.ndarray, max_angle: float, trials:
 
 
 def _points(sv, pos: dict[int, np.ndarray], R: np.ndarray, tracks: np.ndarray, offset: np.ndarray,
-            count: int) -> tuple[np.ndarray, np.ndarray]:
+            count: int, angle: float | None = None) -> tuple[np.ndarray, np.ndarray]:
     """The tracks' points (see :func:`triangulate`) from the photos placed at ``pos``."""
     obs = [(tracks[offset[p]:offset[p + 1]], p) for p in pos]
     track = np.concatenate([t[t >= 0] for t, _ in obs])
     ray = np.concatenate([_rays(sv, p, R)[t >= 0] for t, p in obs])
     centre = np.concatenate([np.broadcast_to(pos[p], ((t >= 0).sum(), 3)) for t, p in obs])
-    cap = np.concatenate([np.full((t >= 0).sum(), PLACE_PX / sv.params[sv.cameras[p], 0]) for t, p in obs])
+    cap = np.concatenate([np.full((t >= 0).sum(), angle or PLACE_PX / sv.params[sv.cameras[p], 0]) for t, p in obs])
     return triangulate(track, centre, ray, count, cap)
 
 
 def place_rest(sv, group: np.ndarray, core: np.ndarray, centres: np.ndarray, R: np.ndarray,
-               tracks: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+               tracks: np.ndarray, angle: float | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(photos, centres): the core's, then in rounds every other photo of ``group`` that sees
-    MIN_PLACED of the points the placed photos give, its rotation kept."""
+    MIN_PLACED of the points the placed photos give, its rotation kept. ``angle``: how far a
+    point may be off its ray, instead of PLACE_PX."""
     offset = np.cumsum([0] + [len(k) for k in sv.kp])
     count = int(tracks.max()) + 1
     pos = {int(p): c for p, c in zip(core, centres)}
     todo = [int(p) for p in group if int(p) not in pos]
     while todo:
-        X, ok = _points(sv, pos, R, tracks, offset, count)
+        X, ok = _points(sv, pos, R, tracks, offset, count, angle)
         placed = {}
         for p in todo:
             t = tracks[offset[p]:offset[p + 1]]
@@ -448,8 +452,8 @@ def place_rest(sv, group: np.ndarray, core: np.ndarray, centres: np.ndarray, R: 
             sel = sel[ok[t[sel]]]
             if len(sel) < MIN_PLACED:
                 continue
-            c, fit = centre_from_points(X[t[sel]], _rays(sv, p, R)[sel], PLACE_PX / sv.params[sv.cameras[p], 0],
-                                        seed=p)
+            c, fit = centre_from_points(X[t[sel]], _rays(sv, p, R)[sel],
+                                        angle or PLACE_PX / sv.params[sv.cameras[p], 0], seed=p)
             if fit.sum() >= MIN_PLACED:
                 placed[p] = c
         if not placed:
@@ -588,10 +592,49 @@ def place(sv, group: np.ndarray, R: np.ndarray, edges: list[Edge], kept: np.ndar
     return best[:3]
 
 
+def place_among(sv, group: np.ndarray, R: np.ndarray, edges: list[Edge], kept: np.ndarray, gps: np.ndarray,
+                say: Callable[[str], None] = print,
+                stopped: Callable[[], bool] = lambda: False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(photos, rotations, centres) in the GPS frame of a ``group`` in which some photos have no
+    GPS (NaN): all placed from the tracks, then moved as one onto the GPS of those that have it.
+    What the tracks do not place stands at its GPS, or is placed from the points the others see.
+    Where the tracks and the GPS do not agree, the photos with GPS stand at it and the others
+    are placed from the points those see."""
+    from engine.survey import align
+    known = np.isfinite(gps).all(1)
+    photos, turned, centres = place(sv, group, R, edges, kept, say, stopped)
+    fit = None
+    if known[photos].sum() >= 3:
+        whole = sv.cubes[sv.cameras[photos]]
+        fit = align.fit(centres, np.where(whole[:, None, None], cube.looking_down(turned), turned), gps[photos])
+    if fit is not None and fit.trusted:
+        R = R @ fit.rotation.T
+        R[photos] = turned @ fit.rotation.T
+        pos = {int(p): c for p, c in zip(photos, fit.apply(centres))}
+    else:
+        both = kept & np.array([known[e.i] and known[e.j] for e in edges])
+        if both.sum() < 3:
+            say(f"too few of these {len(group):,} photos have GPS to say where they are")
+            return np.zeros(0, int), np.zeros((0, 3, 3)), np.zeros((0, 3))
+        R, pos = align_to_gps(R, edges, both, gps), {}
+    for p in group[known[group]]:
+        pos.setdefault(int(p), gps[p])
+    if len(pos) < len(group):
+        core = np.array(sorted(pos))
+        photos, centres = place_rest(sv, group, core, np.array([pos[p] for p in core]), R,
+                                     pose_tracks(sv, edges, kept), GPS_ANGLE)
+        pos = {int(p): c for p, c in zip(photos, centres)}
+    photos = np.array(sorted(pos))
+    say(f"{int((~known[photos]).sum()):,} of {int((~known[group]).sum()):,} photos without GPS "
+        "placed among those with it")
+    return photos, R[photos], np.array([pos[p] for p in photos])
+
+
 def start(sv, gps: np.ndarray | None = None, say: Callable[[str], None] = print,
           stopped: Callable[[], bool] = lambda: False, gpu=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(rotations, centres, registered) of every photo of ``sv``; the centres are the GPS ones
-    when given, else in an arbitrary frame and scale."""
+    when given, else in an arbitrary frame and scale. Photos whose GPS is NaN are placed among
+    the others (:func:`place_among`)."""
     n = len(sv.names)
     rot, pos, registered = np.tile(np.eye(3), (n, 1, 1)), np.zeros((n, 3)), np.zeros(n, bool)
     for photos in sv.groups:
@@ -610,7 +653,12 @@ def start(sv, gps: np.ndarray | None = None, say: Callable[[str], None] = print,
         if len(group) < 3:
             continue
         say(f"rotations of {len(group):,} photos from {int(kept.sum()):,} pairs")
-        if gps is not None:
+        if gps is not None and not np.isfinite(gps[group]).all():
+            group, turned, centres = place_among(sv, group, R, edges, kept, gps, say, stopped)
+            if not len(group):
+                continue
+            rot[group], pos[group] = turned, centres
+        elif gps is not None:
             rot[group] = align_to_gps(R, edges, kept, gps)[group]
             pos[group] = gps[group]
         else:

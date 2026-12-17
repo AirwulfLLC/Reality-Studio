@@ -33,6 +33,8 @@ is `src/engine/survey`.
 - Pairs come from the photos' GPS look points (and video neighbours), not from all pairs.
 - Without GPS: pairs along the sequence and of photos that look alike; groups of photos the matches
   still leave apart are then matched against each other.
+- When only some have GPS: those pair as ever, and the photos without it pair as above with all of
+  them.
 - Any number of photos: at most 2 GiB of descriptors stay on the GPU; the rest is reloaded from
   the database when a pair needs it. The database grows: photos and pairs already done are kept.
 
@@ -43,6 +45,10 @@ them, or if that start fails, `mapper.py` finds one from the matches: relative p
 rotations averaged over the pair graph (spanning tree, then reweighted least squares), centres from
 GPS, or without GPS from the tracks (LiGT). The rounds only use pixel and angle thresholds, so a
 rough start converges.
+
+When only some photos have GPS, `place_among` places all from the tracks, then moves the result as one
+onto the GPS there is. Photos that also know their gimbal angles still start from those, and only the
+others take their start from the matches. At the end the model is fitted to the GPS of those that have it.
 
 Relative poses need the focal length. Where EXIF lacks it (video frames), it is the length at which
 most pairs' fundamental matrices make valid essential matrices; when they do not single one out

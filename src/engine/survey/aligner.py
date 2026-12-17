@@ -67,7 +67,7 @@ class Aligner:
 
     def start_from_matches(self, names: list[str], gps: dict[str, np.ndarray] | None = None):
         """(names, rotations, centres) of the photos a global start reaches from the matches
-        alone (:mod:`engine.sfm.mapper`); centres from ``gps`` when given."""
+        alone (:mod:`engine.sfm.mapper`); centres from ``gps`` when given (NaN for a photo without)."""
         from engine.sfm import mapper
         from engine.sfm import survey as S
         out = self.work / "start"

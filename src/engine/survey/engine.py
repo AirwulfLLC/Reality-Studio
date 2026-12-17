@@ -40,7 +40,7 @@ from engine.survey import aligner as K
 from engine.survey.frame import SiteFrame
 from engine.survey.pairs import ALL_PAIRS_UP_TO, PhotoSet
 from engine.survey.photos import labelled, list_photos, read_photo
-from engine.survey.retrieval import pairs_between, similar_pairs
+from engine.survey.retrieval import matched_with, pairs_between, similar_pairs
 
 Log = Callable[[str], None]
 
@@ -211,9 +211,10 @@ class SurveyEngine(threading.Thread):
             self.log(f"{len(missing):,} of {len(names):,} photos gave no features "
                      f"({', '.join(missing[:3])}...)")
         pairs = self.photos.pairs()
-        if self.frame.local and len(names) > ALL_PAIRS_UP_TO:
+        unlocated = self._unlocated(names)
+        if unlocated and len(names) > ALL_PAIRS_UP_TO:
             # Sequence neighbours only: also the photos most alike, so that separate clips join.
-            alike = similar_pairs(self.database, names) - set(pairs)
+            alike = {p for p in similar_pairs(self.database, names) if not unlocated.isdisjoint(p)} - set(pairs)
             pairs = sorted(set(pairs) | alike)
             self.log(f"{len(alike):,} more pairs of photos that look alike")
         self.pair_count = len(pairs)
@@ -242,14 +243,25 @@ class SurveyEngine(threading.Thread):
 
     def _match(self, found: Correspondences, names: list[str], pairs: list[tuple[str, str]]) -> None:
         found.match(pairs)
-        if not self.frame.local:
+        unlocated = self._unlocated(names)
+        if not unlocated:
             return
-        groups, more = pairs_between(self.database, names)
+        groups, more = pairs_between(self.database, names, set(names) - unlocated)
         more -= set(pairs)
         if more:
-            self.log(f"the matches leave the photos in {groups:,} groups: {len(more):,} more pairs between them")
+            self.log((f"the matches leave the photos in {groups:,} groups: " if self.frame.local else
+                      f"the matches leave {groups:,} groups of photos without GPS apart: ")
+                     + f"{len(more):,} more pairs between them")
             self.pair_count += len(more)
             found.match(sorted(more))
+
+    def _unlocated(self, names: list[str]) -> set[str]:
+        """Those of ``names`` whose GPS is not known or, in a frame of their own, not used."""
+        return {n for n in names if self.frame.local or not self.photos.photos[n].located}
+
+    def _gps(self, names: list[str]) -> np.ndarray:
+        """Their GPS in the site frame; NaN for those without."""
+        return np.array([self.photos.photos[n].xyz or (np.nan,) * 3 for n in names], float)
 
     def _read(self) -> None:
         jobs = [(p, root, label) for root, label in labelled(self.roots)
@@ -268,21 +280,22 @@ class SurveyEngine(threading.Thread):
         if len(good) < MIN_LOCATED:
             # Too few photos know where they were: align them all from the matches, in a frame of
             # their own (level, but in no coordinate system).
-            good = photos
             self.frame = SiteFrame.unplaced()
-            for p in good:
+            for p in photos:
                 p.xyz = (0.0, 0.0, 0.0)
         else:
             first = min(good, key=lambda p: (p.stream, p.order))
             self.frame = SiteFrame.around(first.lat, first.lon, first.alt)
             for p in good:
                 p.xyz = self.frame.to_site(p.lat, p.lon, p.alt)
-        self.photo_count, self.unusable = len(jobs), len(jobs) - len(good)
-        self.photos.add(good)
+        self.photo_count, self.unusable = len(jobs), len(jobs) - len(photos)
+        self.photos.add(photos)
+        without = 0 if self.frame.local else len(self._unlocated(self.photos.kept))
         self.log(f"{len(jobs):,} photos" + (f" in {len(self.roots)} folders" if len(self.roots) > 1 else "")
                  + f", {len(self.photos.kept):,} used"
                  + (f" ({self.photos.skipped:,} video frames thinned)" if self.photos.skipped else "")
-                 + (f", {self.unusable} without GPS or unreadable" if self.unusable else "")
+                 + (f", {self.unusable} not usable" if self.unusable else "")
+                 + (f"; {without:,} without GPS, to be placed by their matches with the others" if without else "")
                  + (f"; {whole:,} of them 360° panoramas"
                     if (whole := sum(self.photos.photos[n].panorama for n in self.photos.kept)) else "")
                  + ("; no GPS: aligned from the matches alone, in no coordinate system" if self.frame.local
@@ -315,14 +328,20 @@ class SurveyEngine(threading.Thread):
 
     def _align_gps(self, names: list[str], sparse: Path):
         """The placed models from the photos' poses; None to start from the matches instead."""
-        photos = [self.photos.photos[n] for n in names]
+        unlocated = self._unlocated(names)
+        photos = [self.photos.photos[n] for n in names if n not in unlocated]
         if not K.can_start(photos):
             self.log("some photos do not record where the camera looked: starting from the matches")
             return None
+
+        def poses():
+            rots, centres = K.start_poses(photos, self.frame.zone)
+            return self._with_unlocated(names, unlocated, rots, centres) if unlocated else (names, rots, centres)
+
         try:
-            rots, centres = self._step("mapping", lambda: K.start_poses(photos, self.frame.zone))
-            looks = np.array([self.photos.look[n] for n in names])
-            self._step("refining", lambda: self.adjuster.refine(names, rots, centres, looks, sparse))
+            got, rots, centres = self._step("mapping", poses)
+            looks = self._looks(got, centres)
+            self._step("refining", lambda: self.adjuster.refine(got, rots, centres, looks, sparse))
             return self._step("placing", lambda: self._place(sparse))
         except (RuntimeError, OSError, ValueError, KeyError) as error:
             if self._cancel.is_set():
@@ -335,12 +354,42 @@ class SurveyEngine(threading.Thread):
             shutil.rmtree(sparse, ignore_errors=True)
             return None
 
+    def _looks(self, names: list[str], centres: np.ndarray) -> np.ndarray:
+        """Where they look on the ground; below the camera for those without GPS."""
+        return np.array([self.photos.look.get(n, c[:2]) for n, c in zip(names, centres)])
+
+    def _with_unlocated(self, names: list[str], unlocated: set[str], rots, centres):
+        """(names, rotations, centres) of the photos that know their pose and, after them, of the
+        ``unlocated``, placed by their matches: first among the photos they match only (a few
+        in a large survey), then among all if that does not place every one."""
+        known = [n for n in names if n not in unlocated]
+        poses: dict[str, tuple] = {}
+        near = matched_with(self.database, names, sorted(unlocated))
+        for some in [near] if len(near) == len(names) else [near, names]:
+            try:
+                got = self.adjuster.start_from_matches(some, dict(zip(some, self._gps(some))))
+            except K.AlignError as error:
+                self.log(f"photos without GPS: {error}")
+                continue
+            for n, r, c in zip(*got):
+                if n in unlocated:
+                    poses.setdefault(n, (r, c))
+            if len(poses) == len(unlocated):
+                break
+        left = len(unlocated) - len(poses)
+        if left:
+            self.log(f"{left:,} of {len(unlocated):,} photos without GPS share too little with the others to be placed")
+        if not poses:
+            return known, rots, centres
+        return (known + list(poses), np.concatenate([rots, [r for r, _ in poses.values()]]),
+                np.concatenate([centres, [c for _, c in poses.values()]]))
+
     def _align_global(self, names: list[str], sparse: Path):
         """The placed models from poses found from the matches alone: rotations averaged over the
         pairs and turned into the GPS frame, positions from GPS, then the refinement rounds."""
-        gps = {n: self.photos.photos[n].xyz for n in names}
+        gps = dict(zip(names, self._gps(names)))
         got, rots, centres = self._step("mapping", lambda: self.adjuster.start_from_matches(names, gps))
-        looks = np.array([self.photos.look[n] for n in got])
+        looks = self._looks(got, centres)
         self._step("refining", lambda: self.adjuster.refine(got, rots, centres, looks, sparse))
         return self._step("placing", lambda: self._place(sparse))
 
@@ -374,7 +423,11 @@ class SurveyEngine(threading.Thread):
                 placed.append((d, fit))
                 self._add_placed(model, fit)
                 continue
-            gps = np.array([self.photos.photos[n].xyz for n in model.names])
+            gps = self._gps(model.names)
+            if np.isfinite(gps).all(axis=1).sum() < 3:
+                self.log(f"{len(model.names)} photos aligned together, but not with the others, and fewer than "
+                         "3 of them have GPS: their place is not known; left out")
+                continue
             fit = A.fit(model.centres, self._views(model.names, model.rotations), gps)
             label = f"site {len(self.sites) + 1}"
             if not fit.trusted:
@@ -395,10 +448,13 @@ class SurveyEngine(threading.Thread):
         self.site_of = np.r_[self.site_of, np.full(len(moved.names), len(self.sites) - 1)]
         self.eyes = np.vstack([self.eyes, moved.centres])
         self.placed_names += moved.names
-        if self.frame.local:
+        unlocated = self._unlocated(moved.names)
+        if unlocated:
             ground = float(np.median(moved.points[:, 2])) if len(moved.points) else 0.0
             for name, eye, look in zip(moved.names, moved.centres,
                                        self._views(moved.names, moved.rotations)[:, 2, :]):
+                if name not in unlocated:
+                    continue
                 down = min(look[2], -0.2)  # where the optical axis meets the ground; near-level looks are capped
                 self.photos.look[name] = eye[:2] + look[:2] * (ground - eye[2]) / down
         self.on_change()
