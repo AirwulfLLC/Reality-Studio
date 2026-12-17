@@ -78,7 +78,7 @@ Windows has `install.bat`, a C# installer and updates from inside the program. L
 - **A second start** does not bring the open window to the front.
 - **Open and save windows** need `zenity` or `kdialog`; an installer check or our own dialog.
 - **Feedback reports** do not name the processor and the graphics driver.
-- **Wayland:** to be tried; Studio may run through XWayland.
+- **Wayland:** to be tried; Studio may run through XWayland. On a virtual X11 screen its first page opens.
 - **360° panoramas:** faces are cut on Vulkan, because Direct3D 12 does not exist here. On Windows reading back
   over Vulkan was slow, so measure it.
 
