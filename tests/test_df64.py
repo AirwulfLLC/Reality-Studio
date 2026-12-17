@@ -210,3 +210,31 @@ def test_match_eigenvector_without_doubles(gpu_device, mode, tolerance) -> None:
     expected = np.linalg.eigh(matrices)[1][:, :, 0]
     expected *= np.sign((got * expected).sum(1, keepdims=True))
     assert np.abs(got - expected).max() < tolerance
+
+
+def test_a_small_step_moves_a_far_point(gpu_device) -> None:
+    """Points are float pairs: fast maths drops the second half, and steps below a float's resolution are lost.
+    Only where doubles are emulated: elsewhere the compiler may still drop it, up to 0.05 mm at 900 m."""
+    device = gpu_device
+    rng = np.random.default_rng(4)
+    n = 512
+    points = rng.uniform(-900.0, 900.0, (n, 3))
+    step = rng.uniform(-2e-5, 2e-5, (n, 3)).astype(np.float32)
+    hi = points.astype(np.float32)
+    lo = (points - hi.astype(np.float64)).astype(np.float32)
+    start = hi.astype(np.float64) + lo.astype(np.float64)
+
+    usage = spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access
+
+    def buffer(data):
+        made = device.create_buffer(size=data.nbytes, struct_size=4, usage=usage, memory_type=spy.MemoryType.device_local)
+        made.copy_from_numpy(data)
+        return made
+    out = buffer(np.zeros(n * 6, np.float32))
+    session = create_slang_session(device, {"SFM_DF64": "1"})
+    kernel = device.create_compute_kernel(session.load_program("sfm/bundle.slang", ["applyPoints"]))
+    kernel.dispatch(thread_count=[n, 1, 1], points=buffer(np.hstack([hi, lo]).reshape(-1)),
+                    delta_x=buffer(step.reshape(-1)), candidate=out, count=n)
+    device.wait_for_idle()
+    got = out.to_numpy().view(np.float32).reshape(n, 6).astype(np.float64)
+    assert np.abs(got[:, :3] + got[:, 3:] - (start + step)).max() < 1e-9

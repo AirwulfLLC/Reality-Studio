@@ -143,6 +143,9 @@ void linearize(
 
     float3 x_lo;
     float3 x_hi = loadPair(points, point * POINT_STRIDE, x_lo);
+#if defined(SFM_DF64)
+    x_hi.x = df64_exact(x_hi.x);  // Precise maths for this whole kernel on Metal: X - C is a difference of float pairs.
+#endif
     float3 lever = mul(ob.rotation, x_hi - pivot);
     float2x3 dp = ob.projection.dp * weight;
     float2x3 dpoint = mul(dp, ob.rotation);
@@ -1176,9 +1179,13 @@ void pointBack(
 
 float2 twoSum(float a, float b)
 {
+#if defined(SFM_DF64)
+    return df64_two_sum(a, b);  // Keeps Metal's fast maths from dropping the second half.
+#else
     float s = a + b;
     float bb = s - a;
     return float2(s, (a - (s - bb)) + (b - bb));
+#endif
 }
 
 // Candidate points: (hi, lo) + delta_x, kept as a normalized float pair.
@@ -1198,9 +1205,15 @@ void applyPoints(
     {
         float2 s = twoSum(points[6 * p + k], delta_x[3 * p + k]);
         float lo = points[6 * p + 3 + k] + s.y;
+#if defined(SFM_DF64)
+        float2 sum = df64_two_sum(s.x, lo);
+        candidate[6 * p + k] = sum.x;
+        candidate[6 * p + 3 + k] = sum.y;
+#else
         float hi = s.x + lo;
         candidate[6 * p + k] = hi;
         candidate[6 * p + 3 + k] = lo - (hi - s.x);
+#endif
     }
 }
 
