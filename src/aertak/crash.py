@@ -14,6 +14,7 @@ from aertak import APP_NAME, config
 
 GROUND, PANEL, RAISED, TEXT, DIM = "#17191d", "#202329", "#2a2e36", "#e6e8ec", "#9aa2ae"
 BLUE, RED = "#4c8dff", "#ff8a8a"
+BUTTON_TEXT = "systemButtonText" if sys.platform == "darwin" else "#ffffff"  # Mac buttons keep their own colour.
 GPU_ADVICE = ("This usually comes from the graphics driver. Update it from the GPU maker's site "
               "(NVIDIA, AMD or Intel), or start Studio on the other graphics API with the button below.")
 # Windows exit codes: what each means, and whether it points at the GPU.
@@ -189,7 +190,7 @@ class Window:
         top.focus_force()
 
     def _button(self, parent, text, colour, act):
-        return tk.Button(parent, text=text, command=act, font=("Segoe UI Semibold", 10), bg=colour, fg="#ffffff",
+        return tk.Button(parent, text=text, command=act, font=("Segoe UI Semibold", 10), bg=colour, fg=BUTTON_TEXT,
                          activebackground=colour, activeforeground="#ffffff", relief="flat", bd=0, padx=12,
                          pady=6, cursor="hand2")
 

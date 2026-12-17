@@ -210,12 +210,12 @@ class Window:
         import tkinter as tk
         from tkinter import ttk
 
-        from aertak.start import BLUE, DIM, GROUND, PANEL, RAISED, TEXT
-        from aertak.tray import icon
+        from aertak.start import BLUE, BUTTON_TEXT, DIM, GROUND, PANEL, RAISED, TEXT
+        from aertak.tray import put_icon
         self.tk, self.threading = tk, threading
         self.root = root = tk.Tk()
         root.title(f"{APP_NAME}: updates")
-        root.iconbitmap(default=str(icon()))
+        put_icon(root)
         root.configure(bg=GROUND, padx=28, pady=22)
         root.resizable(False, False)
         self.title = tk.Label(root, text="Updates", font=("Segoe UI Semibold", 15), bg=GROUND, fg=TEXT)
@@ -232,6 +232,7 @@ class Window:
         self.row = tk.Frame(root, bg=GROUND)
         self.row.pack(anchor="w")
         self.blue, self.raised, self.text, self.faint = BLUE, RAISED, TEXT, DIM
+        self.button_text = BUTTON_TEXT
         self.known = found
         self.found: dict | None = None
         self.state: tuple | None = None
@@ -239,7 +240,7 @@ class Window:
         root.after(100, self._tick)
 
     def _button(self, text, colour, act):
-        b = self.tk.Button(self.row, text=text, command=act, font=("Segoe UI Semibold", 10), bg=colour, fg="#ffffff",
+        b = self.tk.Button(self.row, text=text, command=act, font=("Segoe UI Semibold", 10), bg=colour, fg=self.button_text,
                            activebackground=colour, activeforeground="#ffffff", relief="flat", bd=0, padx=14,
                            pady=7, cursor="hand2")
         b.pack(side="left", padx=(0, 8))

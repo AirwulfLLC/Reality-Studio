@@ -1,0 +1,14 @@
+diff --git a/src/sgl/device/shader.cpp b/src/sgl/device/shader.cpp
+index 599fdb1..41277c5 100644
+--- a/src/sgl/device/shader.cpp
++++ b/src/sgl/device/shader.cpp
+@@ -716,7 +716,8 @@ void SlangSession::create_session(SlangSessionBuild& build)
+         target_define = "__TARGET_VULKAN__";
+         break;
+     case DeviceType::metal:
+-        target_desc.format = SLANG_METAL_LIB;
++        // Source, not a library: Metal compiles it at run time, so Xcode is not needed.
++        target_desc.format = SLANG_METAL;
+         target_define = "__TARGET_METAL__";
+         break;
+     case DeviceType::wgpu:
