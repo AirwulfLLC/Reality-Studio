@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from types import SimpleNamespace
 
 import cv2
@@ -205,3 +206,47 @@ def test_videos_dropped_on_studio_open_the_dialog(tmp_path):
     assert not StudioLink.dropped(link, [str(tmp_path)])
     assert StudioLink.dropped(link, [one]) and link.page == EXPLORER
     assert asked == [("new", [one]), ("add", [one, two]), ("new", [one])]
+
+
+def test_a_folder_without_photos_does_not_lose_the_others(lib, tmp_path):
+    (tmp_path / "empty").mkdir()
+    chunk = add(lib, lib.create("House"), [tmp_path / "empty", clip(tmp_path / "a.mp4", 1.0)])
+    assert [p["folder"] for p in chunk["photos"]] == ["photos/a"] and "empty" in chunk["problem"]
+
+
+def test_adding_is_work_that_is_not_lost_or_left_half_done(lib, tmp_path, monkeypatch):
+    import threading
+
+    from aertak import library
+    started = threading.Event()
+
+    def slow(_project, _video, _rate, progress):
+        started.set()
+        while True:
+            progress(1, 2)
+            time.sleep(0.01)
+    monkeypatch.setattr(library, "add_video", slow)
+    project = lib.create("House")
+    assert not lib.busy
+    lib.add_folders(project, "chunk-1", [str(clip(tmp_path / "a.mp4", 0.5))])
+    assert started.wait(10) and lib.busy and not lib.queue.busy
+    with pytest.raises(ValueError, match="until its photos are added"):
+        lib.remove(project, files=True)
+    project.add_chunk()
+    with pytest.raises(ValueError, match="until its photos are added"):
+        lib.remove_chunk(project, "chunk-1")
+    assert "adding" in Project.open(project.file).chunk("chunk-1")      # the next start knows, also after a crash
+    lib.close()
+    chunk = Project.open(project.file).chunk("chunk-1")
+    assert not lib.busy and "adding" not in chunk and chunk["problem"] == library.INTERRUPTED
+
+
+def test_4k_is_read_by_fewer_processes_on_a_small_computer(monkeypatch):
+    from engine.backend.memory import budget
+    from engine.survey import video
+    monkeypatch.setattr(video.os, "cpu_count", lambda: 32)
+    found = {}
+    for gb in (8, 16, 64):
+        monkeypatch.setattr(budget, "host_memory_bytes", lambda gb=gb: gb * 2**30)
+        found[gb] = [video._workers(video.Video(60, 30, w, h)) for w, h in ((3840, 2160), (1920, 1080))]
+    assert found == {8: [1, 6], 16: [3, 8], 64: [8, 8]}

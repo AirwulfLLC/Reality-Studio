@@ -97,12 +97,12 @@ class Service:
         self.set_web(bool(config.settings()["web"]))
         tray = MenuBar(self) if sys.platform == "darwin" else Tray(self)
         while not self.closing.wait(1.0):
-            if self.library.queue.busy or self.web is not None:
+            if self.library.busy or self.web is not None:
                 self.touched = max(self.touched, time.time() - IDLE_S + 60)
             if time.time() - self.touched > IDLE_S:
                 break
         tray.close()
-        self.library.queue.close()
+        self.library.close()
         if (config.read_json(INFO) or {}).get("pid") == os.getpid():
             try:
                 INFO.unlink(missing_ok=True)

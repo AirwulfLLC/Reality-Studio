@@ -144,8 +144,8 @@ def main() -> None:
             if watch.busy:
                 app.activateIgnoringOtherApps_(True)
                 alert = AppKit.NSAlert.alloc().init()
-                alert.setMessageText_("A project is being processed. Stop it too?")
-                alert.setInformativeText_("It continues the next time Aertak starts.")
+                alert.setMessageText_("Aertak is working on a project. Stop it too?")
+                alert.setInformativeText_("Processing continues the next time Aertak starts. Photos that are being added have to be added again.")
                 alert.addButtonWithTitle_("Stop")
                 alert.addButtonWithTitle_("Cancel")
                 if alert.runModal() != AppKit.NSAlertFirstButtonReturn:

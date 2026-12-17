@@ -321,15 +321,19 @@ def add_photos(project: Project, chunk_id: str, folder: Path, keep: bool = False
         need = sum(f.stat().st_size for f in files)
         if need > shutil.disk_usage(project.folder).free * 0.95:
             raise ValueError(f"not enough space on {project.folder.drive}: {need / 1e9:.1f} GB needed")
-    for k, src in enumerate(files):
-        dst = target / (src.resolve().relative_to(folder) if only is None else src.name)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            os.link(src, dst)
-        except OSError:
-            shutil.copy2(src, dst)
-        if progress:
-            progress(k + 1, len(files))
+    try:
+        for k, src in enumerate(files):
+            dst = target / (src.resolve().relative_to(folder) if only is None else src.name)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(src, dst)
+            except OSError:
+                shutil.copy2(src, dst)
+            if progress:
+                progress(k + 1, len(files))
+    except BaseException:
+        shutil.rmtree(target, ignore_errors=True)  # Only the project's own copies.
+        raise
     return {"folder": target.relative_to(project.folder).as_posix(), "from": str(folder),
             "kept": False, "count": len(files)}
 

@@ -37,6 +37,7 @@ MIN_RATE, MAX_RATE = 0.1, 30.0
 LOOK_PX = 1600  # Sharpness is judged at the size the model trains on.
 JPEG_QUALITY = 95
 BYTES_PER_PIXEL = 0.6  # Of such a JPEG, on the safe side.
+PROCESS_BYTES_PER_PIXEL = 150  # Of a frame, for each process: about 1.2 GB at 4K.
 STEADY, LOOKS, SKIP = 0.02, 3, 3  # So many looks in a row within this part of each other: pass over so many frames.
 
 
@@ -178,9 +179,13 @@ def _part(job: tuple[str, str, float, float, int, int | None, int]) -> list[tupl
 
 
 def _workers(video: Video) -> int:
-    """Processes to read it with. More do not help: 4K frames then wait for the memory."""
-    most = 8 if video.width * video.height <= 4096 * 2304 else 4
-    return max(1, min(most, (os.cpu_count() or 4) // 2))
+    """Processes to read it with. More do not help: 4K frames then wait for the memory. Together they may take a
+    quarter of the computer's memory."""
+    from engine.backend.memory.budget import host_memory_bytes
+    pixels = max(1, video.width * video.height)
+    most = 8 if pixels <= 4096 * 2304 else 4
+    room = (host_memory_bytes() or 8 * 2**30) // 4 // (pixels * PROCESS_BYTES_PER_PIXEL)
+    return max(1, min(most, (os.cpu_count() or 4) // 2, room))
 
 
 def moved(before, after) -> float:

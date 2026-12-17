@@ -271,7 +271,7 @@ def make_app(service, local: bool) -> FastAPI:
     @api.get("/ping")
     def ping():
         return {"app": APP_NAME, "version": __version__, "stamp": service.stamp, "pid": os.getpid(),
-                "busy": lib.queue.busy}
+                "busy": lib.busy}
 
     @api.get("/state")
     def state(project: str = "", run: str = "", item: str = "", after: int = 0, watch: str = ""):
