@@ -13,27 +13,33 @@ missing 64-bit numbers.
 
 ## What I tried
 
-Version 0.3.0 in a clean Ubuntu 24.04 Docker container, Python 3.11, the pinned packages (only
-`onnxruntime-directml` replaced by `onnxruntime`). No code was changed. Vulkan came from Mesa's *software* driver
-(llvmpipe), which runs shaders on the processor: it shows whether things work, not how fast.
+Version 0.3.0 in Docker containers on Windows, Python 3.11, the pinned packages (only `onnxruntime-directml`
+replaced by `onnxruntime`), no code changed. Two Vulkan drivers, both from Mesa:
 
-| | Result |
-|---|---|
-| Pinned packages | all have Linux builds |
-| Tests without a graphics card | 931 passed, 21 skipped, none failed |
-| Command line, background service | start and work (a project made and listed) |
-| Alignment of the [baseline survey](baseline.md) | 88 of 88 photos, 2.8 cm median from the Windows reference, 8.6 cm the worst |
-| Tests of the shaders | 334 passed, 8 skipped, 86 failed |
-| Graphics check (`aertak.gpucheck`), so training and the 3D view | crashes on the software driver |
+- **Software** (llvmpipe, Ubuntu 24.04): runs the shaders on the processor. Shows whether things work, not how fast.
+- **A real RTX 4090** (Dozen, Fedora 43): Docker and WSL have no NVIDIA driver for Vulkan, but Dozen translates
+  Vulkan to the Direct3D 12 of Windows. It is meant for testing only, and opened our engine only with a small
+  Vulkan layer of mine that makes up for two extensions it lacks.
 
-**The 86 failures.** 62 are crashes of the software driver. The one I traced is a call to address zero inside code
-the driver had generated. The smallest tests that crash are those of the radix sort, which drawing and training
-depend on. Most of the other 24 are wrong results in the same area (drawing, densification); two are alignment
-tests that miss a tight tolerance by a little. The same tests pass on Windows on an RTX 4090. Whether the cause is
-the driver, or something in our shaders that only shows there, **is not known yet**. A real card decides it.
+| | Software driver | RTX 4090 through Dozen |
+|---|---|---|
+| Tests without a graphics card | 931 passed, 21 skipped, none failed | – |
+| Tests with a graphics card | 334 passed, 86 failed, 8 skipped | 342 passed, 80 failed, 6 skipped |
+| Alignment of the [baseline survey](baseline.md) | 88 of 88 photos, 2.8 cm median from the Windows reference, 8.6 cm the worst | 88 of 88 photos **in 19 s**, 3.6 cm median, 11.5 cm the worst |
+| Drawing, so training and the 3D view | crashes in the driver | one shader does not build |
 
-**Not tried:** any real graphics card on Linux, training, the Studio window on a real desktop, speed, and
-distributions other than Ubuntu 24.04. Docker and WSL on Windows cannot do it: NVIDIA has no Vulkan driver there.
+The command line and the background service start and work too (a project made and listed).
+
+**The failures.**
+
+- On the RTX 4090, 78 of the 80 have one cause: Dozen cannot build the shader that draws the splats. Why is not known.
+- On the software driver 62 are crashes of the driver, many in the radix sort. The radix sort passes on the RTX 4090,
+  so those point to the driver, not to our shaders.
+- Two alignment tests fail on both. One is a **real bug of ours**, see the fixes below. The other misses its
+  tolerance by a tenth (2.2 instead of 2 millionths of a radian).
+
+**Not tried:** NVIDIA's own Linux driver, AMD and Intel cards, training, the Studio window on a real desktop, and real
+speed.
 
 ## What has to change
 
@@ -44,6 +50,7 @@ distributions other than Ubuntu 24.04. Docker and WSL on Windows cannot do it: N
 | **Delete** | Studio says "goes to the Recycle Bin", but the files are **deleted for good**. On Mac too. Use the desktop's trash (`gio trash`, or the freedesktop.org folders), and say so when there is none | `projects.py`, `recycle` |
 | **Stop** | Ends only the step's main process; the processes it started may go on using the card. On Mac too. Start each step in its own process group and end the group | `queue.py`, `survey/engine.py` |
 | Graphics memory in the alignment | Always taken as 8 GB: a 24 GB card is used as an 8 GB one, and a 4 GB card may run out. The code that reads the real value is there, but this step does not ask it | `compute/memory.py`, `free_bytes` |
+| Points between two alignment steps | Mesa's compiler drops the second half of each coordinate, so points keep 32 bits instead of 64. AMD and Intel cards use Mesa too. The baseline survey came out the same with and without. Cutting the bits of the number, instead of converting it to a float and back, fixes the test on both drivers | `shaders/sfm/tracks.slang`, `exportPoints` |
 | Memory of Intel cards | Not read (NVIDIA and AMD are) | `platform/linux.py` |
 
 ### 2. Installing and updating
@@ -82,13 +89,14 @@ first; builds of the packages for ARM exist too.
 | Where | What for |
 |---|---|
 | **Docker** | Installing, the program's logic, the alignment, other distributions. Repeatable, and cleaned up by deleting it |
+| **Docker with Dozen** | Most shaders on the real card of a Windows PC, without installing Linux. Not drawing, not speed |
 | **GitHub's Linux machines** | The tests without a graphics card on every change, so that Linux does not break unnoticed |
 | **A real PC with Linux** | Training, the 3D view, the window, drivers and speed. Ubuntu on a separate SSD is enough |
 
 Cards to cover: NVIDIA with its own driver, AMD and Intel with Mesa. The results have to match the Windows
 references of the baseline dataset within the usual limits.
 
-The container of the trial:
+The container of the trial with the software driver:
 
 ```dockerfile
 FROM ubuntu:24.04
@@ -108,7 +116,7 @@ RUN sed 's/^onnxruntime-directml.*/onnxruntime/' installer/requirements.lock > /
 
 ## Order of work
 
-1. The four fixes of section 1, each with a test. They help the Mac version too.
+1. The fixes of section 1, each with a test. They help the Mac version too.
 2. The tests without a graphics card on GitHub's Linux machines.
 3. `install.sh`, the Linux lock file and `start-studio.sh`.
 4. **Ubuntu on a real PC:** the graphics check, all tests, the baseline alignment and training. This decides how
