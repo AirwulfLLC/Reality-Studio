@@ -10,10 +10,11 @@ import uuid
 from pathlib import Path
 
 from aertak import config, presets, region
-from aertak.projects import (ALIGNMENT, BUSY, DONE, FAILED, MODEL, RUNNING, Project, add_photos,
-                             inside, photo_files, read_report, recycle, safe_name)
+from aertak.projects import (ALIGNMENT, BUSY, DONE, FAILED, MODEL, RUNNING, Project, add_photos, add_video,
+                             inside, photo_files, read_report, recycle, safe_name, sources)
 from aertak.queue import Queue, thumbnail
 from aertak.tools import ALIGN, STEPS, TRAIN
+from engine.survey.video import AUTO, check_rate, is_video
 
 HIDDEN = {"temp", "cache", "_survey", "levels", "web"}
 
@@ -108,9 +109,13 @@ class Library:
             self._paths = [p for p in self._paths if p != str(project.file)]
             self._remember()
 
-    def add_folders(self, project: Project, chunk_id: str, folders: list[str], keep: bool = False) -> None:
-        """Bring photo folders into a chunk, in the background."""
+    def add_folders(self, project: Project, chunk_id: str, folders: list[str], keep: bool = False,
+                    videos: bool | None = None, video_rate: float = AUTO) -> None:
+        """Bring photo folders and videos into a chunk, in the background. ``videos``: whether to use
+        those in a folder too (see :func:`sources`); ``video_rate``: photos per second of video,
+        0 to follow the camera."""
         chunk = project.chunk(chunk_id)
+        check_rate(video_rate)
         with self.lock:
             if chunk.get("adding"):
                 raise ValueError("photos are already being added")
@@ -118,21 +123,30 @@ class Library:
                 raise ValueError("wait for the alignment to finish, then add photos")
             paths = [Path(f) for f in folders]
             for p in paths:
-                if not p.is_dir():
-                    raise ValueError(f"{p} is not a folder")
+                if not p.is_dir() and not is_video(p):
+                    raise ValueError(f"{p} is not a folder or a video")
             chunk["adding"] = {"done": 0, "total": 0, "folder": paths[0].name if paths else ""}
             chunk.pop("problem", None)
 
         def work() -> None:
+            problems = []
             try:
-                for path in paths:
+                for path in [source for p in paths for source in sources(p, videos)]:
                     def progress(done: int, total: int, name: str = path.name) -> None:
                         chunk["adding"] = {"done": done, "total": total, "folder": name}
-                    entry = add_photos(project, chunk["id"], path, keep, progress)
-                    chunk["photos"].append(entry)
+                    progress(0, 0)
+                    if path.is_dir():
+                        chunk["photos"].append(add_photos(project, chunk["id"], path, keep, progress))
+                        continue
+                    try:
+                        chunk["photos"].append(add_video(project, path, video_rate, progress))
+                    except (OSError, ValueError) as error:  # The other videos can still be used.
+                        problems.append(str(error))
             except (OSError, ValueError) as error:
-                chunk["problem"] = str(error)
+                problems.append(str(error))
             finally:
+                if problems:
+                    chunk["problem"] = "; ".join(problems)
                 chunk.pop("adding", None)
                 project.save()
                 self._changed(project, chunk["id"])

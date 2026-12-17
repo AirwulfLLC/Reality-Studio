@@ -1,0 +1,290 @@
+"""Photos from a video: the sharpest frame of every short stretch of it.
+
+How long a stretch is follows the camera (``AUTO``): someone walking through a room turns so fast that two
+photos a second no longer overlap enough to be aligned, while for a drone more would only cost time. So
+``MOST`` photos a second are taken first, and of those the sharpest each time the picture has moved on by
+``SHIFT``, at least ``LEAST`` a second. A rate given by the user is kept to evenly.
+
+Run as ``python -m engine.survey.video VIDEO FOLDER RATE``: its own process, and in it one process per
+part of the video, as decoding is what takes the time. While the sharpness changes (a video from the
+hand) every frame is looked at; while it does not (a steady drone) most are passed over, as every look at
+a 4K frame costs as much as decoding it. The stretches are measured on the video's own clock, so the parts
+make the same photos as one pass would.
+
+The photos are called ``frame_<n>.jpg``, not ``<clip>_frame_<n>.jpg``: those the alignment thins out
+(``video_stride``), and these are chosen already. A video's GPS track is not read."""
+from __future__ import annotations
+
+import math
+import os
+import shutil
+import subprocess
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from engine.processes import kill_tree
+
+VIDEO_SUFFIXES = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts", ".3gp", ".wmv")
+AUTO = 0.0  # The rate that follows the camera.
+LEAST, MOST = 1.5, 8.0  # Photos per second it stays between; a steady video gives about 2.
+SHIFT = 0.1  # Of the picture's longest side, from one photo to the next. At 0.15 a walk through a room came apart.
+SMALL_PX = 320  # The size the movement is measured at.
+MIN_RATE, MAX_RATE = 0.1, 30.0
+LOOK_PX = 1600  # Sharpness is judged at the size the model trains on.
+JPEG_QUALITY = 95
+BYTES_PER_PIXEL = 0.6  # Of such a JPEG, on the safe side.
+STEADY, LOOKS, SKIP = 0.02, 3, 3  # So many looks in a row within this part of each other: pass over so many frames.
+
+
+@dataclass(frozen=True)
+class Video:
+    seconds: float  # 0 when the file does not say.
+    fps: float
+    width: int
+    height: int
+
+    def photos(self, rate: float) -> int:
+        """About how many photos it gives at so many per second."""
+        return max(1, math.ceil(self.seconds * rate - 1e-6))
+
+
+def check_rate(rate: float) -> None:
+    if rate != AUTO and not MIN_RATE <= rate <= MAX_RATE:
+        raise ValueError(f"photos per second of video: from {MIN_RATE:g} to {MAX_RATE:g}, or 0 to follow the camera")
+
+
+def is_video(path: Path) -> bool:
+    return Path(path).suffix.lower() in VIDEO_SUFFIXES and Path(path).is_file()
+
+
+def list_videos(root: Path) -> list[Path]:
+    """Every video below ``root``, or ``root`` itself."""
+    root = Path(root)
+    if is_video(root):
+        return [root]
+    out = []
+    for folder, folders, names in os.walk(root):
+        folders[:] = [f for f in folders if f != "_survey"]
+        out += [Path(folder, n) for n in names if Path(n).suffix.lower() in VIDEO_SUFFIXES
+                and not n.startswith("._")]
+    return sorted(out)
+
+
+def _open(path: Path, threads: int = 0):
+    import cv2
+    return cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, threads] if threads else [])
+
+
+def probe(path: Path) -> Video:
+    """ValueError when it is not a video that can be read."""
+    import cv2
+    video = _open(path)
+    try:
+        if not video.isOpened() or not video.grab():
+            raise ValueError(f"{Path(path).name} cannot be read as a video")
+        fps, frames = video.get(cv2.CAP_PROP_FPS), video.get(cv2.CAP_PROP_FRAME_COUNT)
+        fps = fps if math.isfinite(fps) and 0 < fps <= 1000 else 30.0
+        return Video(max(0.0, frames / fps) if math.isfinite(frames) else 0.0, fps,
+                     int(video.get(cv2.CAP_PROP_FRAME_WIDTH)), int(video.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+    finally:
+        video.release()
+
+
+def sharpness(grey) -> float:
+    """How much fine detail a picture shows; only to compare pictures of the same thing."""
+    import cv2
+    scale = LOOK_PX / max(grey.shape)
+    if scale < 1.0:
+        grey = cv2.resize(grey, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return float(cv2.Laplacian(grey, cv2.CV_32F).var())
+
+
+def _frames(path: Path, start: float, threads: int):
+    """The open video and the time of each frame from ``start`` on; the caller retrieves what it wants."""
+    import cv2
+    video = _open(path, threads)
+    try:
+        if start > 0:
+            video.set(cv2.CAP_PROP_POS_MSEC, max(0.0, start * 1000 - 1000))
+        found = video.grab()
+        if start > 0 and (not found or video.get(cv2.CAP_PROP_POS_MSEC) / 1000 > start):
+            video.release()  # It cannot jump there: read up to it.
+            video = _open(path, threads)
+            found = video.grab()
+        while found:
+            at = video.get(cv2.CAP_PROP_POS_MSEC) / 1000
+            if at >= start:
+                yield video, at
+            found = video.grab()
+    finally:
+        video.release()
+
+
+def _small(picture):
+    import cv2
+    scale = SMALL_PX / max(picture.shape[:2])
+    return cv2.cvtColor(cv2.resize(picture, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA),
+                        cv2.COLOR_BGR2GRAY)
+
+
+def _part(job: tuple[str, str, float, float, int, int | None, int]) -> list[tuple]:
+    """Save the sharpest frame of each stretch from ``first`` up to ``last`` (None: to the end); the file,
+    time, sharpness and a small copy of each."""
+    import cv2
+    path, folder, rate, fps, first, last, threads = job
+    cv2.setNumThreads(1)
+    now, best, picture, when, saved = first, -1.0, None, 0.0, []
+    before, same, skip = 0.0, 1, 0
+
+    def save() -> None:
+        if picture is None:
+            return
+        done, data = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+        if not done:
+            raise OSError("a frame could not be saved")
+        target = Path(folder) / f"frame_{round(when * fps):06d}.jpg"
+        part = target.with_suffix(".part")
+        part.write_bytes(data)
+        part.replace(target)
+        saved.append((target.name, when, best, _small(picture)))
+
+    for video, at in _frames(Path(path), first / rate, threads):
+        stretch = int(at * rate + 1e-6)
+        if last is not None and stretch >= last:
+            break
+        if stretch != now:
+            save()
+            now, best, picture = stretch, -1.0, None
+            before, same, skip = 0.0, 1, 0
+        if skip:
+            skip -= 1
+            continue
+        found, seen = video.retrieve()
+        if not found:
+            continue
+        score = sharpness(cv2.cvtColor(seen, cv2.COLOR_BGR2GRAY))
+        same = same + 1 if abs(score - before) < STEADY * before else 1
+        if same >= LOOKS:
+            skip = SKIP
+        before = score
+        if score > best:
+            best, picture, when = score, seen, at
+    save()
+    return saved
+
+
+def _workers(video: Video) -> int:
+    """Processes to read it with. More do not help: 4K frames then wait for the memory."""
+    most = 8 if video.width * video.height <= 4096 * 2304 else 4
+    return max(1, min(most, (os.cpu_count() or 4) // 2))
+
+
+def moved(before, after) -> float:
+    """How far the picture moved between two small copies, as a part of its longest side; infinite when
+    they show too little in common to tell."""
+    import cv2
+    import numpy as np
+    points = cv2.goodFeaturesToTrack(before, 200, 0.01, 8)
+    if points is None or len(points) < 12:
+        return math.inf
+    there, found, _ = cv2.calcOpticalFlowPyrLK(before, after, points, None, winSize=(21, 21), maxLevel=4)
+    back, again, _ = cv2.calcOpticalFlowPyrLK(after, before, there, None, winSize=(21, 21), maxLevel=4)
+    good = (found.ravel() == 1) & (again.ravel() == 1) & (np.linalg.norm(back - points, axis=-1).ravel() < 1.0)
+    if good.sum() < 12:
+        return math.inf
+    return float(np.median(np.linalg.norm(there - points, axis=-1).ravel()[good])) / max(before.shape)
+
+
+def choose(times: list[float], scores: list[float], moves: list[float]) -> list[int]:
+    """Which photos to keep: from each kept one the sharpest of the later half of those still within
+    ``SHIFT`` and ``1 / LEAST`` seconds of it, or the next one when none is. ``moves[k]``: from k to k+1."""
+    kept, last = [0], len(times) - 1
+    while kept[-1] < last:
+        here, way, near = kept[-1], 0.0, []
+        for k in range(here + 1, last + 1):
+            way += moves[k - 1]
+            part = max(way / SHIFT, (times[k] - times[here]) * LEAST)
+            if part > 1.0 + 1e-6:
+                break
+            near.append((k, part))
+        far = [k for k, part in near if part >= 0.5 * near[-1][1]]
+        kept.append(max(far, key=lambda k: scores[k]) if far else here + 1)
+    return kept
+
+
+def extract(path: Path, folder: Path, rate: float = AUTO) -> int:
+    """Write the photos of the video at ``path`` into ``folder``; returns how many."""
+    video, auto = probe(path), rate == AUTO
+    rate = rate or MOST
+    folder.mkdir(parents=True, exist_ok=True)
+    count = video.photos(rate)
+    workers = min(_workers(video), max(1, int(video.seconds // 4)))
+    threads = max(1, (os.cpu_count() or 4) // workers) if workers > 1 else 0
+    cuts = [count * k // workers for k in range(workers)] + [None]
+    jobs = [(str(path), str(folder), rate, video.fps, a, b, min(threads, 16)) for a, b in zip(cuts, cuts[1:])]
+    if workers == 1:
+        photos = _part(jobs[0])
+    else:
+        with ProcessPoolExecutor(workers) as pool:
+            photos = [photo for part in pool.map(_part, jobs) for photo in part]
+    if not auto or not photos:
+        return len(photos)
+    files, times, scores, small = zip(*photos)
+    kept = {files[k] for k in choose(times, scores, [moved(a, b) for a, b in zip(small, small[1:])])}
+    for name in set(files) - kept:
+        (folder / name).unlink()
+    return len(kept)
+
+
+def extract_apart(path: Path, folder: Path, rate: float = AUTO,
+                  progress: Callable[[int, int], None] | None = None) -> int:
+    """:func:`extract` in a process of its own. ``folder`` must be new: it is removed when this fails."""
+    path, folder = Path(path), Path(folder)
+    check_rate(rate)
+    video = probe(path)
+    total = video.photos(rate or MOST)
+    folder.mkdir(parents=True)
+    log = folder / "log.part"
+    try:
+        need = total * video.width * video.height * BYTES_PER_PIXEL
+        if need > shutil.disk_usage(folder).free * 0.95:
+            raise ValueError(f"not enough space on {folder.drive or folder}: {need / 1e9:.1f} GB needed")
+        with log.open("wb") as out:
+            run = subprocess.Popen([sys.executable, "-m", "engine.survey.video", str(path), str(folder), str(rate)],
+                                   stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            try:
+                while run.poll() is None:
+                    if progress:
+                        progress(min(total, _count(folder)), total)
+                    time.sleep(0.2)
+            finally:
+                kill_tree(run)
+                run.wait()
+        if run.returncode:
+            said = log.read_text(encoding="utf-8", errors="replace").strip()
+            raise ValueError(f"{path.name}: {said.splitlines()[-1][-300:] if said else 'reading it failed'}")
+        count = _count(folder)
+        if not count:
+            raise ValueError(f"no pictures in {path.name}")
+        log.unlink()
+        return count
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+
+def _count(folder: Path) -> int:
+    return sum(name.endswith(".jpg") for name in os.listdir(folder))
+
+
+def main() -> None:
+    extract(Path(sys.argv[1]), Path(sys.argv[2]), float(sys.argv[3]))
+
+
+if __name__ == "__main__":
+    main()

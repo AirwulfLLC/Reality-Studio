@@ -54,6 +54,7 @@ from engine.frontend.viewer.workspace import Workspace
 from engine.frontend.viewer.ui import InputMap, Panel, Rect
 from engine.frontend.viewer.ui import studio
 from engine.frontend.viewer.ui.scale import display_scale
+from engine.survey.video import is_video
 from engine.frontend.viewer.ui.sections import (
     Actions,
     CameraControls,
@@ -1649,7 +1650,7 @@ class Viewer:
                 self._rig.nav.add(mouse["mode"], dx, dy)
 
         def on_drop(paths) -> None:
-            folders = [str(p) for p in paths or [] if Path(p).is_dir()]
+            folders = [str(p) for p in paths or [] if Path(p).is_dir() or is_video(p)]
             if len(folders) > 1:
                 self.state.request("survey_add_paths:" + "|".join(folders))
             elif paths:

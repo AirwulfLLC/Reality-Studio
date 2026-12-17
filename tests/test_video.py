@@ -1,0 +1,207 @@
+"""Photos from videos: which frames are taken, and how videos come into a project."""
+from __future__ import annotations
+
+import threading
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+from aertak import config
+from aertak.library import Library
+from aertak.projects import Project, add_photos, sources
+from engine.survey import video
+from engine.survey.pairs import PhotoSet
+from engine.survey.photos import read_photo
+
+FPS = 20
+
+
+def clip(path, seconds=2.0, sharp=(), size=(320, 240)):
+    """A moving pattern, more blurred the further a frame is from those in ``sharp``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    noise = np.random.default_rng(1).integers(0, 255, (size[1] // 8, size[0] // 8 + 40, 3), np.uint8)
+    wide = cv2.resize(noise, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST)
+    kind = "MJPG" if path.suffix == ".avi" else "mp4v"
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*kind), FPS, size)
+    assert out.isOpened()
+    for n in range(round(seconds * FPS)):
+        frame = wide[:, n:n + size[0]]
+        blur = min((abs(n - s) for s in sharp), default=0)
+        out.write(cv2.GaussianBlur(frame, (0, 0), 0.5 * blur) if blur else frame)
+    out.release()
+    return path
+
+
+def names(folder):
+    return sorted(p.name for p in folder.iterdir())
+
+
+@pytest.fixture
+def lib(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "HOME", tmp_path / "home")
+    config.change(projects=str(tmp_path / "projects"))
+    return Library()
+
+
+def add(lib, project, paths, video_rate=2, **how):
+    lib.add_folders(project, "chunk-1", [str(p) for p in paths], video_rate=video_rate, **how)
+    for thread in threading.enumerate():
+        if thread.name == "aertak-photos":
+            thread.join(60)
+    return project.chunk("chunk-1")
+
+
+@pytest.mark.parametrize("ending", [".mp4", ".avi"])
+def test_the_sharpest_frame_of_each_stretch_is_taken(tmp_path, ending):
+    path = clip(tmp_path / f"walk{ending}", sharp=(3, 17, 25, 38))
+    assert video.extract(path, tmp_path / "out", rate=2) == 4
+    assert names(tmp_path / "out") == [f"frame_{n:06d}.jpg" for n in (3, 17, 25, 38)]
+
+
+def test_parts_make_the_same_photos_as_one_pass(tmp_path, monkeypatch):
+    path = clip(tmp_path / "long.mp4", seconds=13, sharp=range(4, 260, 7))
+    made = []
+    for workers in (1, 3):
+        monkeypatch.setattr(video, "_workers", lambda _video, n=workers: n)
+        folder = tmp_path / f"by {workers}"
+        assert video.extract(path, folder, rate=2) == 26
+        made.append({p.name: p.read_bytes() for p in folder.iterdir()})
+    assert made[0] == made[1]
+
+
+def test_more_photos_are_taken_where_the_camera_moves(tmp_path):
+    """Two seconds standing still, then two of turning."""
+    noise = np.random.default_rng(1).integers(0, 255, (60, 400, 3), np.uint8)
+    wide = cv2.GaussianBlur(cv2.resize(noise, None, fx=8, fy=8, interpolation=cv2.INTER_CUBIC), (0, 0), 2)
+    path = tmp_path / "turn.mp4"
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (640, 480))
+    for n in range(4 * FPS):
+        x = max(0, n - 2 * FPS) * 16  # Half the picture's width a second.
+        out.write(wide[:, x:x + 640])
+    out.release()
+    count = video.extract(path, tmp_path / "out")
+    taken = [int(n[6:12]) for n in names(tmp_path / "out")]
+    still, turning = sum(n < 2 * FPS for n in taken), sum(n >= 2 * FPS for n in taken)
+    assert count == len(taken) and still <= 5 and turning >= 9
+
+
+def test_the_photos_kept_overlap_and_are_the_sharpest():
+    times = [k / 8 for k in range(17)]
+    still = video.choose(times, [1.0] * 17, [0.0] * 16)
+    assert still[0] == 0 and still[-1] == 16 and max(np.diff(still)) <= 8 / video.LEAST
+    assert video.choose(times, [1.0] * 17, [9.0] * 16) == list(range(17))  # Nothing to spare.
+    assert video.choose(times, [1.0] * 17, [float("inf")] * 16) == list(range(17))  # Not known: kept.
+    scores = [1.0] * 17
+    scores[4] = 5.0
+    assert video.choose(times, scores, [0.0] * 16)[1] == 4
+    assert video.choose([0.0], [1.0], []) == [0]
+
+
+def test_a_video_that_cannot_jump_is_read_up_to_the_part(tmp_path, monkeypatch):
+    path = clip(tmp_path / "a.mp4", seconds=4)
+    real = video._open
+
+    class Stuck:
+        """A jump lands at the end."""
+
+        def __init__(self, inner):
+            self.inner = inner
+
+        def set(self, key, _value):
+            return self.inner.set(key, 3900)
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+    monkeypatch.setattr(video, "_open", lambda *a: Stuck(real(*a)))
+    times = [at for _video, at in video._frames(path, 2.0, 1)]
+    assert times[0] == pytest.approx(2.0, abs=0.01) and len(times) == 2 * FPS
+
+
+def test_a_failed_video_leaves_nothing(tmp_path):
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"not a video" * 1000)
+    with pytest.raises(ValueError, match="broken.mp4"):
+        video.extract_apart(broken, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_alignment_uses_every_photo_of_a_video(tmp_path):
+    video.extract(clip(tmp_path / "video_20261217_163018.mp4"), tmp_path / "out", rate=5)
+    photos = [read_photo(p, tmp_path / "out", need_gps=False) for p in (tmp_path / "out").iterdir()]
+    assert len(PhotoSet(video_stride=2).add(photos)) == 10
+
+
+def test_what_a_path_adds(tmp_path):
+    both, only = tmp_path / "flight", tmp_path / "clips"
+    a, b = clip(both / "a.mp4", 0.5), clip(only / "day" / "B.MP4", 0.5)
+    cv2.imwrite(str(both / "p.jpg"), np.zeros((24, 32, 3), np.uint8))
+    assert sources(a) == [a]
+    assert sources(only) == [b]
+    assert sources(both) == [both]  # Adding a photo folder stays what it was.
+    assert sources(both, videos=True) == [both, a]
+    (tmp_path / "empty").mkdir()
+    for wrong in (both / "p.jpg", tmp_path / "empty"):
+        with pytest.raises(ValueError):
+            sources(wrong)
+
+
+def test_videos_come_into_a_project(lib, tmp_path):
+    folder = tmp_path / "clips"
+    clip(folder / "one.mp4"), clip(folder / "two.mp4", 1.0)
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    project = lib.create("House")
+    chunk = add(lib, project, [folder], keep=True)  # Nothing of it may land beside the videos.
+    assert "problem" not in chunk and "adding" not in chunk
+    assert [(p["folder"], p["count"], p["kept"]) for p in chunk["photos"]] == [
+        ("photos/one", 4, False), ("photos/two", 2, False)]
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+    assert len(lib.photos(project, "chunk-1")) == 6
+    chunk = add(lib, project, [folder / "one.mp4"], video_rate=5)
+    assert chunk["photos"][-1]["folder"] == "photos/one 2" and chunk["photos"][-1]["count"] == 10
+    assert Project.open(project.file).photo_count("chunk-1") == 16
+
+
+def test_one_unreadable_video_does_not_lose_the_others(lib, tmp_path):
+    folder = tmp_path / "clips"
+    clip(folder / "b.mp4", 1.0)
+    (folder / "a.mp4").write_bytes(b"cut short")
+    chunk = add(lib, lib.create("House"), [folder])
+    assert [p["folder"] for p in chunk["photos"]] == ["photos/b"]
+    assert "a.mp4" in chunk["problem"]
+
+
+def test_wrong_requests_are_refused_at_once(lib, tmp_path):
+    project = lib.create("House")
+    text = tmp_path / "notes.txt"
+    text.write_text("hello")
+    with pytest.raises(ValueError):
+        lib.add_folders(project, "chunk-1", [str(text)])
+    with pytest.raises(ValueError):
+        lib.add_folders(project, "chunk-1", [str(clip(tmp_path / "a.mp4", 0.5))], video_rate=-1)
+    assert "adding" not in project.chunk("chunk-1")
+
+
+def test_a_photo_folder_is_added_as_before(tmp_path):
+    folder = tmp_path / "shots"
+    folder.mkdir()
+    cv2.imwrite(str(folder / "p.jpg"), np.zeros((24, 32, 3), np.uint8))
+    project = Project.create("House", tmp_path / "projects")
+    assert add_photos(project, "chunk-1", folder)["folder"] == "photos/shots"
+    assert add_photos(project, "chunk-1", folder)["folder"] == "photos/shots 2"
+
+
+def test_videos_dropped_on_studio_open_the_dialog(tmp_path):
+    from aertak.studio.link import CLASSIC, EXPLORER, PROJECT, StudioLink
+    one, two = str(clip(tmp_path / "a.mp4", 0.5)), str(clip(tmp_path / "b.mp4", 0.5))
+    asked = []
+    link = SimpleNamespace(page=EXPLORER, ui=SimpleNamespace(ask_new=lambda p: asked.append(("new", p)),
+                                                             ask_add=lambda p: asked.append(("add", p))))
+    assert StudioLink.dropped(link, [one])
+    link.page = PROJECT
+    assert StudioLink.dropped(link, [one, two])
+    link.page = CLASSIC
+    assert not StudioLink.dropped(link, [str(tmp_path)])
+    assert StudioLink.dropped(link, [one]) and link.page == EXPLORER
+    assert asked == [("new", [one]), ("add", [one, two]), ("new", [one])]

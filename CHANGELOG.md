@@ -5,6 +5,7 @@ Each release's section here is the top of its release page on GitHub.
 ## Unreleased
 
 **New**
+- Start from a video: drop one on Studio, or a folder of them, and the photos are taken from it by themselves, the sharpest frame of each moment: more where the camera moves fast, fewer where it is slow. Or choose how many per second. `aertak add` takes videos too.
 - A first Mac app, for Apple chips and macOS 26 or later: alignment, training and Studio, without Xcode or Python. It is not signed by Apple, so allow it once under System Settings > Privacy & Security > Open Anyway.
 
 **Fixed**

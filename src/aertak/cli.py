@@ -10,6 +10,7 @@ from pathlib import Path
 from aertak import APP_NAME
 from aertak.client import Client, ServiceError
 from aertak.projects import MODEL
+from engine.survey.video import AUTO
 
 
 def seconds(value: float) -> str:
@@ -31,11 +32,14 @@ def build() -> argparse.ArgumentParser:
     c.add_argument("--in", dest="folder", default="", help="folder to make it in")
     c = command("open", "Add an existing project, or an older survey folder, to the list.")
     c.add_argument("path")
-    c = command("add", "Add photo folders to a project.")
+    c = command("add", "Add photo folders or videos to a project.")
     c.add_argument("project")
-    c.add_argument("folders", nargs="+")
+    c.add_argument("folders", nargs="+", metavar="folder-or-video")
     c.add_argument("--chunk", default="")
     c.add_argument("--keep", action="store_true", help="leave the photos where they are")
+    c.add_argument("--videos", action="store_true", help="also use the videos in folders that have photos")
+    c.add_argument("--video-rate", type=float, default=AUTO, metavar="N",
+                   help="photos to take per second of video (default: more where the camera moves fast)")
     c = command("run", "Process one or more projects.")
     c.add_argument("projects", nargs="+", metavar="project")
     c.add_argument("--preset", default="", help="see 'aertak presets'")
@@ -148,7 +152,8 @@ def act(a: argparse.Namespace) -> int:
         p = client.get(f"/projects/{_q(a.project)}")
         chunk = _chunk(p, a.chunk)
         client.post(f"/projects/{p['id']}/chunks/{chunk['id']}/folders",
-                    folders=[str(Path(f).resolve()) for f in a.folders], keep=a.keep)
+                    folders=[str(Path(f).resolve()) for f in a.folders], keep=a.keep,
+                    videos=a.videos or None, video_rate=a.video_rate)
         while True:
             p = client.get(f"/projects/{p['id']}")
             chunk = _chunk(p, chunk["id"])

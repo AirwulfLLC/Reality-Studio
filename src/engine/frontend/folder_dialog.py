@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""A native folder picker that returns several folders (Ctrl/Shift-click) on Windows, through
+"""A native picker that returns several folders or files (Ctrl/Shift-click) on Windows, through
 the shell's IFileOpenDialog with plain ctypes. Elsewhere it returns None and callers fall back
 to the single-folder dialog."""
 from __future__ import annotations
@@ -40,8 +40,9 @@ def _release(obj: c_void_p) -> None:
 
 
 def choose_folders(title: str = "Choose photo folders", start: str = "",
-                   several: bool = True) -> list[Path] | None:
-    """The folders picked (empty when cancelled); None when this platform has no such dialog."""
+                   several: bool = True, files: tuple[str, str] | None = None) -> list[Path] | None:
+    """The folders picked (empty when cancelled); None when this platform has no such dialog.
+    With ``files``, a name and its patterns (``"Videos", "*.mp4;*.mov"``), files of that kind instead."""
     if sys.platform != "win32":
         return None
     ole32 = ctypes.oledll.ole32
@@ -58,8 +59,11 @@ def choose_folders(title: str = "Choose photo folders", start: str = "",
                                byref(dialog))
         options = c_uint()
         _method(dialog, 10, POINTER(c_uint))(dialog, byref(options))
-        _method(dialog, 9, c_uint)(dialog, options.value | _FOS_PICKFOLDERS | _FOS_FORCEFILESYSTEM
+        _method(dialog, 9, c_uint)(dialog, options.value | (0 if files else _FOS_PICKFOLDERS) | _FOS_FORCEFILESYSTEM
                                    | (_FOS_ALLOWMULTISELECT if several else 0) | _FOS_PATHMUSTEXIST)
+        if files:
+            kinds = (c_wchar_p * 2)(*files)  # One COMDLG_FILTERSPEC: a name and its patterns.
+            _method(dialog, 4, c_uint, c_void_p)(dialog, 1, ctypes.cast(kinds, c_void_p))
         if start and Path(start).is_dir():
             place = c_void_p()
             ctypes.oledll.shell32.SHCreateItemFromParsingName(

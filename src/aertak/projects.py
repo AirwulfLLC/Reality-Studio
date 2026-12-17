@@ -266,6 +266,45 @@ def photo_files(folder: Path) -> list[Path]:
     return list_photos(folder)
 
 
+def sources(path: Path, videos: bool | None = None) -> list[Path]:
+    """What to add for a dropped or chosen ``path``: a folder of photos, and each video by itself.
+    Photo folders often hold a few clips too: those are only taken when ``videos`` says so; None takes
+    them when the folder has no photos."""
+    from engine.survey.video import is_video, list_videos
+    path = Path(path)
+    if path.is_file():
+        if not is_video(path):
+            raise ValueError(f"{path.name} is not a video; photos are added as a folder")
+        return [path]
+    out = [path] if photo_files(path) else []
+    if videos or (videos is None and not out):
+        out += list_videos(path)
+    if not out:
+        raise ValueError(f"no photos or videos in {path}" if videos is not False else f"no photos in {path}")
+    return out
+
+
+def _new_folder(project: Project, name: str) -> Path:
+    """A place in the project's photos that is not there yet."""
+    name, n = safe_name(name) or "photos", 1
+    target = project.folder / "photos" / name
+    while target.exists():
+        n += 1
+        target = project.folder / "photos" / f"{name} {n}"
+    return target
+
+
+def add_video(project: Project, video: Path, rate: float, progress=None) -> dict:
+    """The entry for the photos taken from a video, ``rate`` per second (0 follows the camera). They are always in the
+    project; the video is only read."""
+    from engine.survey.video import extract_apart
+    video = Path(video).resolve()
+    target = _new_folder(project, video.stem)
+    count = extract_apart(video, target, rate, progress)
+    return {"folder": target.relative_to(project.folder).as_posix(), "from": str(video),
+            "kept": False, "count": count}
+
+
 def add_photos(project: Project, chunk_id: str, folder: Path, keep: bool = False,
                progress=None) -> dict:
     """The entry for a folder's photos, hard-linked or copied into the project, or left in place
@@ -276,11 +315,7 @@ def add_photos(project: Project, chunk_id: str, folder: Path, keep: bool = False
         raise ValueError(f"no photos in {folder}")
     if keep:
         return {"folder": str(folder), "kept": True, "count": len(files)}
-    name, n = safe_name(folder.name) or "photos", 1
-    target = project.folder / "photos" / name
-    while target.exists():
-        n += 1
-        target = project.folder / "photos" / f"{name} {n}"
+    target = _new_folder(project, folder.name)
     if folder.drive != project.folder.resolve().drive:
         need = sum(f.stat().st_size for f in files)
         if need > shutil.disk_usage(project.folder).free * 0.95:

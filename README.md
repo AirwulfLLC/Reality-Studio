@@ -37,7 +37,7 @@
 
 </div>
 
-Aertak Reality Studio takes a folder of photos and does the rest: it finds where each one was taken, trains
+Aertak Reality Studio takes a folder of photos, or a video, and does the rest: it finds where each one was taken, trains
 a 3D model you can fly through, and makes the maps. Every one of those steps runs on the graphics card, with
 no CUDA. Use it in a window, from the command line or from a browser on your network; all three share the
 same projects and queue.
@@ -157,7 +157,7 @@ How the alignment works is in [docs/alignment.md](docs/alignment.md).
 1. Download **Aertak-Reality-Studio-Setup-&lt;version&gt;.exe** from the
    [latest release](https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/latest) and run it.
 2. Choose where to keep your projects.
-3. Press **New project**, add a folder of photos, choose a preset and press **Start**.
+3. Press **New project**, add a folder of photos or a video, choose a preset and press **Start**.
 
 > [!NOTE]
 > The installer is not signed yet, so Windows may warn about an unknown publisher: choose

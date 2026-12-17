@@ -203,11 +203,11 @@ class StudioLink:
 
     def empty_text(self) -> tuple[str, str]:
         if self.page != PROJECT:
-            return "Drop drone photo folders here", ""
+            return "Drop photo folders or videos here", ""
         project = self.project
         if project and any(c["count"] for c in project["chunks"]):
             return "Nothing to show yet", "Press Start on the left to process the photos."
-        return "Drop drone photo folders here", "Or use Add photos on the left."
+        return "Drop photo folders or videos here", "Or use Add photos on the left."
 
     # this module's thread
 
@@ -481,22 +481,39 @@ class StudioLink:
                 then([str(p) for p in found])
         self.ask(ask)
 
-    def add_photos(self, folders: list[str], chunk: str = "", keep: bool = False) -> None:
+    def pick_videos(self, then) -> None:
+        """Ask for videos, then call ``then(paths)`` on this module's thread."""
+        def ask(_client):
+            from engine.frontend.folder_dialog import choose_folders
+            from engine.frontend.project_hub import _dialog
+            from engine.survey.video import VIDEO_SUFFIXES
+            kinds = ("Videos", ";".join(f"*{s}" for s in VIDEO_SUFFIXES))
+            viewer = self.hub.app._viewer
+            found = viewer.call_on_main_thread(lambda: choose_folders("Choose videos", files=kinds))
+            if found is None:
+                one = viewer.call_on_main_thread(lambda: _dialog("open", [kinds]))
+                found = [Path(one)] if one else []
+            if found:
+                then([str(p) for p in found])
+        self.ask(ask)
+
+    def add_photos(self, folders: list[str], chunk: str = "", keep: bool = False, **video) -> None:
+        """``video``: ``videos`` and ``video_rate``, as the service takes them."""
         project = self.project_id
 
         def add(client):
             chunks = client.get(f"/projects/{project}")["chunks"]
             target = chunk or chunks[0]["id"]
-            client.post(f"/projects/{project}/chunks/{target}/folders", folders=folders, keep=keep)
+            client.post(f"/projects/{project}/chunks/{target}/folders", folders=folders, keep=keep, **video)
         self.ask(add)
 
-    def create(self, name: str, folder: str, photos: list[str], keep: bool = False) -> None:
+    def create(self, name: str, folder: str, photos: list[str], keep: bool = False, **video) -> None:
         def new(client):
             project = client.post("/projects", name=name, folder=folder)
             self.settings = client.get("/settings")
             if photos:
                 client.post(f"/projects/{project['id']}/chunks/{project['chunks'][0]['id']}/folders",
-                            folders=photos, keep=keep)
+                            folders=photos, keep=keep, **video)
             self.open_project(project["id"])
         self.ask(new)
 
@@ -565,9 +582,12 @@ class StudioLink:
 
     def dropped(self, paths: list[str]) -> bool:
         """Take files dropped on the window; False leaves them to the viewer."""
+        from engine.survey.video import is_video
         if self.page == CLASSIC:
-            return False
-        if len(paths) == 1:
+            if not any(map(is_video, paths)):
+                return False
+            self.page = EXPLORER  # The viewer by itself cannot use a video: make a project of it.
+        if len(paths) == 1 and not is_video(paths[0]):
             target = Path(paths[0])
             known = target.is_file() or any(target.glob("*.aertak")) or (
                 (target / "survey.json").is_file() and (target / "_survey").is_dir())
@@ -577,7 +597,7 @@ class StudioLink:
             if (target / "sparse").is_dir():
                 self.page = CLASSIC
                 return False
-        folders = [p for p in paths if Path(p).is_dir()]
+        folders = [p for p in paths if Path(p).is_dir() or is_video(p)]
         if not folders:
             return True
         if self.page == PROJECT:
@@ -588,9 +608,9 @@ class StudioLink:
 
     def serve(self, command: str | None) -> str | None:
         """Show what was asked for; gives back the command for the hub unless it was taken."""
-        if command and command.startswith("survey_add_paths:") and self.page != CLASSIC:
-            self.dropped([p for p in command.split(":", 1)[1].split("|") if p])
-            command = None
+        if command and command.startswith("survey_add_paths:"):
+            if self.dropped([p for p in command.split(":", 1)[1].split("|") if p]):
+                command = None
         elif command and (command == "open_project" or command.startswith("open_recent:")):
             self.page = CLASSIC
         todo: dict = {}

@@ -18,7 +18,9 @@ The top bar also shows the current run status and frame rate. The viewer's inspe
 
 ### Projects page
 
-The explorer is the starting page. **New project** asks for a project name, folder, and photos. **Open...** opens an Aertak project, older `.perfgs` survey, or supported 3D model. The page lists projects and their activity; use the project menu for open, process, show in folder, remove from the list, or delete actions. Dragging a photo folder into Studio is another way to start.
+The explorer is the starting page. **New project** asks for a project name, folder, and photos or videos: **Choose folders...** or **Choose videos...**. **Open...** opens an Aertak project, older `.perfgs` survey, or supported 3D model. The page lists projects and their activity; use the project menu for open, process, show in folder, remove from the list, or delete actions. Dragging a photo folder, a video, or a folder of videos into Studio is another way to start.
+
+When videos are chosen, photos are taken from them, each the sharpest frame of its moment. **Follow the camera** (on by default) takes more where the camera moves fast, about 2 to 8 a second. Off, **Photos per second of video** (0.5–10) sets an even number, and the line below says how many photos that gives. **Also use the videos in the photo folder** appears when a folder holds both; it is off by default.
 
 The side panel shows the **Queue** and **Local network** sections. Queue lists running and waiting work, lets you change the order of queued runs or stop them, and offers a resume action for stopped or failed runs. Local network controls whether browser pages are available, displays the address, sets the admin password, and makes access keys for programs. It also contains the network projects folder, GPU API and GPU selection, and the **Free noise pattern only** licensing option.
 
@@ -26,7 +28,7 @@ The side panel shows the **Queue** and **Local network** sections. Queue lists r
 
 The left panel has **Process** and **Objects** tabs. Process is the workbench for the selected project and chunk:
 
-- Select a chunk if the project has more than one, add photos, and choose a preset.
+- Select a chunk if the project has more than one, add photos or videos, and choose a preset.
 - Each processing step has a checkbox to include it in the batch, an expandable row for its tool and settings, and a **Run** button to run that step alone.
 - Tool settings are supplied by the selected tool. Advanced settings appear below the basic settings. A custom combination can be saved as a preset.
 - **Start the ticked steps** queues the selected steps. While a run is active, its progress and log are shown here; use **Stop** to stop the run. Copy the log when reporting a problem.
