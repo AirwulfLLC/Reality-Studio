@@ -16,8 +16,8 @@ concurrency:
 
 env:
   # Our SlangPy, from its page under Releases (made by slangpy-macos.yml).
-  SLANGPY_URL: https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/download/slangpy-macos-aertak.2/slangpy-0.44.0.dev0+aertak.2-cp311-cp311-macosx_26_0_arm64.whl
-  SLANGPY_SHA256: "a37c3849e8111c4d46c795c3bd7065920fc043ad9cb1c2e3515abaaebc40a777"
+  SLANGPY_URL: https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/download/slangpy-macos-aertak.3/slangpy-0.44.0.dev0+aertak.3-cp311-cp311-macosx_26_0_arm64.whl
+  SLANGPY_SHA256: "87cbb2892ef8b8c46ea61c7b169ae13d37cec21a934decb19bd0ed6a641fcbcd"
 
 jobs:
   app:

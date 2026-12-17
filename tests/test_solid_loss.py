@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from _pipeline_testkit import TestPipeline
+from engine.backend.compute.fixed_point import FIXED_POINT_FP32, fixed_point_format
 from engine.config.config import AdamLRs, LossConfig
 from engine.data import sky
 from engine.data.dataset import simple_camera
@@ -53,5 +54,7 @@ def test_a_surface_becomes_solid_whatever_its_colour(gpu_device, shade):
     gpu_device.wait_for_idle()
     pipe.render(camera)
     out = pipe.read_output_image()[8:-8, 8:-8]
-    assert out[..., 3].min() > 0.95
+    # Float atomics add in any order, so runs differ: 0.949 to 0.954 here. Without the solid loss it is 0.68.
+    floats = fixed_point_format(gpu_device) is FIXED_POINT_FP32
+    assert out[..., 3].min() > (0.94 if floats else 0.95)
     assert abs(out[..., :3].mean() - shade / 255.0) < 0.03

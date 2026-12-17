@@ -22,8 +22,9 @@ Metal Shading Language by the Slang compiler. No CUDA, no Rosetta, no MoltenVK.
 
 ## What does not work yet
 
-- **No installer/package yet**: macOS users run from source (below). Packaging is planned —
-  see issue #20.
+- **The app is new**: a disk image made by the "Build the Mac app" action (`installer/build_mac.py`), with
+  everything inside and no Xcode needed. It is not signed by Apple: after the first try to open it, allow it
+  under System Settings > Privacy & Security > Open Anyway. It needs macOS 26 or later.
 - Auto-update is Windows-only; timestamp query pools are unavailable in slang-rhi's Metal
   backend (a profiler test fails, training is unaffected); the viewer's shader hot-reload
   is inert on every backend until slangpy fixes its file watcher.
@@ -45,7 +46,7 @@ python3.13 -m venv .venv
 Then install our SlangPy over it. Alignment on Metal needs Slang 2026.24 or later for precise
 floating-point compilation, and no SlangPy release has it yet; with an older one the alignment stops
 and says so. Download the file for your Python (`cp311` or `cp313`) from
-[SlangPy for macOS](https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/tag/slangpy-macos-aertak.2):
+[SlangPy for macOS](https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/tag/slangpy-macos-aertak.3):
 
 ```bash
 .venv/bin/pip install --force-reinstall --no-deps ~/Downloads/slangpy-*.whl
@@ -115,7 +116,8 @@ cd /tmp/slangpy-src
 git submodule update --init --recursive   # ESSENTIAL: the `data` submodule
 git lfs install && git lfs pull           # holds the fonts via Git LFS!
 cd data && git lfs pull && cd ..
-git apply /path/to/patches/slangpy-metal-imgui-fixes.patch
+git apply /path/to/patches/slangpy-metal-imgui-fixes.patch /path/to/patches/slangpy-metal-runtime-compile.patch
+git -C external/slang-rhi apply /path/to/patches/slang-rhi-metal-runtime-compile.patch
 cmake --preset macos-arm64-clang
 cmake --build --preset macos-arm64-clang-release
 cp build/macos-arm64-clang/Release/libsgl.dylib .venv/lib/python3.13/site-packages/slangpy/
