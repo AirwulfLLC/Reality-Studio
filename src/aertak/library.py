@@ -10,17 +10,36 @@ import uuid
 from pathlib import Path
 
 from aertak import config, presets, region
-from aertak.projects import (ALIGNMENT, BUSY, DONE, FAILED, MODEL, RUNNING, Project, add_photos,
-                             inside, photo_files, read_report, recycle, safe_name)
+from aertak.projects import (ALIGNMENT, BUSY, DONE, FAILED, MODEL, RUNNING, Project, add_photos, add_video,
+                             inside, photo_files, read_report, recycle, safe_name, sources)
 from aertak.queue import Queue, thumbnail
 from aertak.tools import ALIGN, STEPS, TRAIN
+from engine.survey.photos import is_photo
+from engine.survey.video import AUTO, check_rate, is_video
 
 HIDDEN = {"temp", "cache", "_survey", "levels", "web"}
+
+
+INTERRUPTED = "Aertak was stopped while photos were being added: add the ones that are missing"
+
+
+class _Closing(BaseException):
+    """The service ends: stop adding photos, and leave nothing half done."""
+
+
+def _try(save, *what) -> None:
+    """One project that cannot be written must not keep the others away."""
+    try:
+        save(*what)
+    except OSError as error:
+        print(f"[projects] not saved: {error}", flush=True)
 
 
 class Library:
     def __init__(self) -> None:
         self.lock = threading.RLock()
+        self.closing = threading.Event()
+        self._adding: set[threading.Thread] = set()
         self._file = config.HOME / "projects.json"
         self._projects: dict[str, Project] = {}
         self._paths: list[str] = config.read_json(self._file) or []
@@ -29,13 +48,31 @@ class Library:
                 self._keep(Project.open(Path(path)))
             except (OSError, ValueError) as error:
                 print(f"[projects] {path} is not available: {error}", flush=True)
+        self._photos: dict[tuple, tuple] = {}
+        self.queue = Queue(self.find, self._changed)
         for project in self._projects.values():
             for chunk in project.chunks:
                 if chunk.pop("adding", None) is not None:
-                    project.save()
-        self._photos: dict[tuple, tuple] = {}
-        self.queue = Queue(self.find, self._changed)
+                    chunk["problem"] = INTERRUPTED
+                    self.queue.photos_missing(project.id, chunk["id"], INTERRUPTED)
+                    _try(project.save)
         self._recover()
+
+    @property
+    def busy(self) -> bool:
+        """Whether something is processed, or photos are being added."""
+        return self.queue.busy or bool(self._adding)
+
+    def close(self) -> None:
+        self.closing.set()
+        self.queue.close()
+        for thread in list(self._adding):
+            thread.join(10.0)
+
+    @staticmethod
+    def _not_adding(*chunks: dict) -> None:
+        if any(c.get("adding") for c in chunks):
+            raise ValueError("wait until its photos are added")
 
     def _recover(self) -> None:
         """Nothing is being made by a run that is gone (the queue was lost)."""
@@ -44,7 +81,7 @@ class Library:
                 if item["state"] in BUSY and not self.queue.using(project.id, item["chunk"], item["id"]):
                     item["state"] = DONE if (item["kind"] == MODEL and project.model_file(item).is_file()
                                              ) else FAILED
-                    project.save_item(item)
+                    _try(project.save_item, item)
 
     def _keep(self, project: Project) -> Project:
         for other in self._projects.values():
@@ -75,6 +112,11 @@ class Library:
 
     def create(self, name: str, parent: str = "", source: str = "studio") -> Project:
         with self.lock:
+            place = Path(parent or config.settings()["projects"]).resolve()
+            for other in self._projects.values():  # Deleting that one would take this one with it.
+                if other.file.is_file() and place.is_relative_to(other.folder.resolve()):
+                    raise ValueError(f"{place} is the folder of the project {other.name}: save the new one "
+                                     "somewhere else")
             project = self._keep(Project.create(name, Path(parent or config.settings()["projects"]), source))
             self._remember()
         if parent:
@@ -99,44 +141,97 @@ class Library:
         """Take a project off the list; with ``files``, its folder goes to the Recycle Bin."""
         if self.queue.using(project.id):
             raise ValueError("stop what is running in this project first")
+        self._not_adding(*project.chunks)
         if files:
             if project.data.get("source") == "import":
                 raise ValueError("this project's files were made before Aertak; remove them yourself")
+            here = project.folder.resolve()
+            for other in here.rglob("*.aertak"):
+                if other.parent != here:
+                    raise ValueError(f"the project {other.stem} is saved inside this one's folder and would go too: "
+                                     f"move {other.parent} somewhere else first")
             recycle(project.folder)
         with self.lock:
             self._projects.pop(project.id, None)
             self._paths = [p for p in self._paths if p != str(project.file)]
             self._remember()
 
-    def add_folders(self, project: Project, chunk_id: str, folders: list[str], keep: bool = False) -> None:
-        """Bring photo folders into a chunk, in the background."""
+    def add_folders(self, project: Project, chunk_id: str, folders: list[str], keep: bool = False,
+                    videos: bool | None = None, video_rate: float = AUTO) -> None:
+        """Bring photo folders, photos and videos into a chunk, in the background. ``videos``: whether to use
+        those in a folder too (see :func:`sources`); ``video_rate``: photos per second of video,
+        0 to follow the camera."""
         chunk = project.chunk(chunk_id)
+        check_rate(video_rate)
         with self.lock:
             if chunk.get("adding"):
                 raise ValueError("photos are already being added")
             if self._aligning(project, chunk["id"]):
                 raise ValueError("wait for the alignment to finish, then add photos")
-            paths = [Path(f) for f in folders]
+            paths = list(dict.fromkeys(Path(f) for f in folders))
             for p in paths:
-                if not p.is_dir():
-                    raise ValueError(f"{p} is not a folder")
-            chunk["adding"] = {"done": 0, "total": 0, "folder": paths[0].name if paths else ""}
+                if not p.is_dir() and not is_video(p) and not is_photo(p):
+                    raise ValueError(f"{p} is not a folder, a photo or a video")
+            picked: dict[Path, list[Path]] = {}  # Photos chosen one by one, by their folder.
+            for p in paths:
+                if is_photo(p):
+                    picked.setdefault(p.parent, []).append(p)
+            paths = [p for p in paths if not is_photo(p)]
+            chunk["adding"] = {"done": 0, "total": 0, "folder": next((p.name for p in [*picked, *paths]), "")}
             chunk.pop("problem", None)
+            try:
+                project.save()  # So that the next start knows, should this one end midway.
+            except OSError:
+                chunk.pop("adding")
+                raise
+
+        def told(name: str):
+            def progress(done: int, total: int) -> None:
+                if self.closing.is_set():
+                    raise _Closing
+                chunk["adding"] = {"done": done, "total": total, "folder": name}
+            progress(0, 0)
+            return progress
+
+        def add(path: Path, photos: list[Path] | None = None) -> None:
+            if photos or path.is_dir():
+                entry = add_photos(project, chunk["id"], path, keep, told(path.name), photos)
+            else:
+                entry = add_video(project, path, video_rate, told(path.name))
+            chunk["photos"].append(entry)
 
         def work() -> None:
+            problems = []
+
+            def attempt(what, *args):  # The others can still be used.
+                try:
+                    return what(*args)
+                except (OSError, ValueError) as error:
+                    problems.append(str(error))
             try:
+                for folder, photos in picked.items():
+                    attempt(add, folder, photos)
                 for path in paths:
-                    def progress(done: int, total: int, name: str = path.name) -> None:
-                        chunk["adding"] = {"done": done, "total": total, "folder": name}
-                    entry = add_photos(project, chunk["id"], path, keep, progress)
-                    chunk["photos"].append(entry)
-            except (OSError, ValueError) as error:
-                chunk["problem"] = str(error)
+                    for source in attempt(sources, path, videos) or ():
+                        attempt(add, source)
+            except _Closing:
+                problems.append(INTERRUPTED)
             finally:
-                chunk.pop("adding", None)
-                project.save()
+                try:
+                    if problems:
+                        chunk["problem"] = "; ".join(problems)
+                    if INTERRUPTED not in problems:  # Else the next start has to know.
+                        chunk.pop("adding", None)
+                    project.save()
+                except OSError as error:
+                    chunk["problem"] = f"the project could not be saved: {error}"
+                finally:
+                    self._adding.discard(threading.current_thread())
+            if not self.closing.is_set():
                 self._changed(project, chunk["id"])
-        threading.Thread(target=work, daemon=True, name="aertak-photos").start()
+        thread = threading.Thread(target=work, daemon=True, name="aertak-photos")
+        self._adding.add(thread)
+        thread.start()
 
     def _aligning(self, project: Project, chunk_id: str) -> bool:
         return any(r["project"] == project.id and r["chunk"] == chunk_id
@@ -172,6 +267,7 @@ class Library:
         chunk = project.chunk(chunk_id)
         if self.queue.using(project.id, chunk["id"]):
             raise ValueError("stop what is running in this chunk first")
+        self._not_adding(chunk)
         if len(project.chunks) == 1:
             raise ValueError("a project keeps at least one chunk")
         recycle(project.chunk_folder(chunk["id"]))

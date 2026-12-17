@@ -176,3 +176,28 @@ def test_the_installer_leaves_out_the_documentation_site(monkeypatch):
     shipped = build.app_files()
     assert "docs/studio.md" in shipped
     assert not {"mkdocs.yml", "docs/CNAME", "docs/index.md"} & set(shipped)
+
+
+def test_the_dialog_says_how_many_photos_a_video_gives(context, monkeypatch, tmp_path):
+    from engine.survey.video import Video
+    window = Window(monkeypatch)
+    said = []
+    real = window.st._dim
+    window.st._dim = lambda text, **how: (said.append(text), real(text, **how))[1]
+    flight, clip = str(tmp_path / "flight"), str(tmp_path / "walk.mp4")
+    window.ui._look_in = lambda found, path: found.__setitem__(path, {
+        "photos": 40 if path == flight else 0, "videos": [Video(30.0, 30.0, 1920, 1080)], "problem": ""})
+    window.link.project = None
+    window.ui.ask_add([flight, clip])
+    dialog = window.ui._dialog
+    window.frames()
+    assert any(text.startswith("Photos are taken from 1 video, about") for text in said)
+    assert window.ui._video_settings(dialog) == {"videos": None, "video_rate": 0}
+    dialog["auto"], dialog["rate"] = False, 2.0
+    window.frames()
+    assert any(text.startswith("About 60 photos from 1 video.") for text in said)
+    dialog["videos"], dialog["rate"] = True, 3.0
+    said.clear()
+    window.frames()
+    assert any(text.startswith("About 180 photos from 2 videos.") for text in said)
+    assert window.ui._video_settings(dialog) == {"videos": True, "video_rate": 3.0}

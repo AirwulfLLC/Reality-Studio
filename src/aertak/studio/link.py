@@ -8,6 +8,7 @@ import json
 import math
 import queue
 import shutil
+import sys
 import threading
 import time
 import traceback
@@ -203,11 +204,11 @@ class StudioLink:
 
     def empty_text(self) -> tuple[str, str]:
         if self.page != PROJECT:
-            return "Drop drone photo folders here", ""
+            return "Drop photo folders or videos here", ""
         project = self.project
         if project and any(c["count"] for c in project["chunks"]):
             return "Nothing to show yet", "Press Start on the left to process the photos."
-        return "Drop drone photo folders here", "Or use Add photos on the left."
+        return "Drop photo folders or videos here", "Or use Add photos on the left."
 
     # this module's thread
 
@@ -495,22 +496,42 @@ class StudioLink:
                 then([str(p) for p in found])
         self.ask(ask)
 
-    def add_photos(self, folders: list[str], chunk: str = "", keep: bool = False) -> None:
+    def pick_photos(self, then) -> None:
+        """Ask for photos and videos, on a Mac folders too, then call ``then(paths)`` on this module's thread."""
+        def ask(_client):
+            from engine.frontend.folder_dialog import choose_folders
+            from engine.frontend.project_hub import _dialog
+            from engine.survey.photos import PHOTO_SUFFIXES
+            from engine.survey.video import VIDEO_SUFFIXES
+            kinds = ("Photos and videos", ";".join(f"*{s}" for s in (*PHOTO_SUFFIXES, *VIDEO_SUFFIXES)))
+            title = ("Choose photos or videos, or whole folders of them" if sys.platform == "darwin"
+                     else "Choose photos or videos: several with Ctrl or Shift, all with Ctrl+A")
+            viewer = self.hub.app._viewer
+            found = viewer.call_on_main_thread(lambda: choose_folders(title, files=kinds))
+            if found is None:
+                one = viewer.call_on_main_thread(lambda: _dialog("open", [kinds]))
+                found = [Path(one)] if one else []
+            if found:
+                then([str(p) for p in found])
+        self.ask(ask)
+
+    def add_photos(self, folders: list[str], chunk: str = "", keep: bool = False, **video) -> None:
+        """``video``: ``videos`` and ``video_rate``, as the service takes them."""
         project = self.project_id
 
         def add(client):
             chunks = client.get(f"/projects/{project}")["chunks"]
             target = chunk or chunks[0]["id"]
-            client.post(f"/projects/{project}/chunks/{target}/folders", folders=folders, keep=keep)
+            client.post(f"/projects/{project}/chunks/{target}/folders", folders=folders, keep=keep, **video)
         self.ask(add)
 
-    def create(self, name: str, folder: str, photos: list[str], keep: bool = False) -> None:
+    def create(self, name: str, folder: str, photos: list[str], keep: bool = False, **video) -> None:
         def new(client):
             project = client.post("/projects", name=name, folder=folder)
             self.settings = client.get("/settings")
             if photos:
                 client.post(f"/projects/{project['id']}/chunks/{project['chunks'][0]['id']}/folders",
-                            folders=photos, keep=keep)
+                            folders=photos, keep=keep, **video)
             self.open_project(project["id"])
         self.ask(new)
 
@@ -579,9 +600,16 @@ class StudioLink:
 
     def dropped(self, paths: list[str]) -> bool:
         """Take files dropped on the window; False leaves them to the viewer."""
+        from engine.survey.photos import is_photo
+        from engine.survey.video import is_video
+
+        def is_picture(path: str) -> bool:
+            return is_photo(path) or is_video(path)
         if self.page == CLASSIC:
-            return False
-        if len(paths) == 1:
+            if not any(map(is_picture, paths)):
+                return False
+            self.page = EXPLORER  # The viewer by itself cannot use them: make a project of them.
+        if len(paths) == 1 and not is_picture(paths[0]):
             target = Path(paths[0])
             known = target.is_file() or any(target.glob("*.aertak")) or (
                 (target / "survey.json").is_file() and (target / "_survey").is_dir())
@@ -591,7 +619,7 @@ class StudioLink:
             if (target / "sparse").is_dir():
                 self.page = CLASSIC
                 return False
-        folders = [p for p in paths if Path(p).is_dir()]
+        folders = [p for p in paths if Path(p).is_dir() or is_picture(p)]
         if not folders:
             return True
         if self.page == PROJECT:
@@ -602,9 +630,9 @@ class StudioLink:
 
     def serve(self, command: str | None) -> str | None:
         """Show what was asked for; gives back the command for the hub unless it was taken."""
-        if command and command.startswith("survey_add_paths:") and self.page != CLASSIC:
-            self.dropped([p for p in command.split(":", 1)[1].split("|") if p])
-            command = None
+        if command and command.startswith("survey_add_paths:"):
+            if self.dropped([p for p in command.split(":", 1)[1].split("|") if p]):
+                command = None
         elif command and (command == "open_project" or command.startswith("open_recent:")):
             self.page = CLASSIC
         todo: dict = {}

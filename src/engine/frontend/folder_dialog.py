@@ -1,11 +1,13 @@
 # Copyright (c) 2026 Electronic Arts Inc. All rights reserved.
 
-"""A native folder picker that returns several folders (Ctrl/Shift-click) on Windows, through
-the shell's IFileOpenDialog with plain ctypes. Elsewhere it returns None and callers fall back
-to the single-folder dialog."""
+"""A native picker that returns several folders or files (Ctrl/Shift-click): on Windows through the
+shell's IFileOpenDialog with plain ctypes, on a Mac through NSOpenPanel, on Linux through zenity or kdialog.
+Where none is there it returns None and callers fall back to the single-folder dialog."""
 from __future__ import annotations
 
 import ctypes
+import shutil
+import subprocess
 import sys
 from ctypes import POINTER, byref, c_uint, c_void_p, c_wchar_p
 from pathlib import Path
@@ -39,11 +41,54 @@ def _release(obj: c_void_p) -> None:
         ctypes.WINFUNCTYPE(ctypes.c_ulong, c_void_p)(vtable[2])(obj)
 
 
-def choose_folders(title: str = "Choose photo folders", start: str = "",
-                   several: bool = True) -> list[Path] | None:
-    """The folders picked (empty when cancelled); None when this platform has no such dialog."""
-    if sys.platform != "win32":
+def _mac(title: str, start: str, several: bool, files: tuple[str, str] | None) -> list[Path] | None:
+    try:
+        import AppKit
+        from Foundation import NSURL
+    except ImportError:
         return None
+    panel = AppKit.NSOpenPanel.openPanel()
+    panel.setMessage_(title)  # It shows no title.
+    panel.setCanChooseDirectories_(True)
+    panel.setCanCreateDirectories_(files is None)
+    panel.setCanChooseFiles_(files is not None)
+    panel.setAllowsMultipleSelection_(several)
+    if files:
+        kinds = [pattern.removeprefix("*.") for pattern in files[1].split(";")]
+        panel.setAllowedFileTypes_([k for kind in kinds for k in (kind, kind.upper())])
+    if start and Path(start).is_dir():
+        panel.setDirectoryURL_(NSURL.fileURLWithPath_(str(start)))
+    if panel.runModal() != AppKit.NSModalResponseOK:
+        return []
+    return [Path(str(url.path())) for url in panel.URLs()]
+
+
+def _linux(title: str, start: str, several: bool, files: tuple[str, str] | None) -> list[Path] | None:
+    place = start if start and Path(start).is_dir() else str(Path.home())
+    if program := shutil.which("zenity"):
+        patterns = " ".join(p for kind in files[1].split(";") for p in (kind, kind.upper())) if files else ""
+        command = [program, "--file-selection", f"--title={title}", f"--filename={place}/", "--separator=\n",
+                   *(["--multiple"] if several else []),
+                   *([f"--file-filter={files[0]} | {patterns}"] if files else ["--directory"])]
+    elif (program := shutil.which("kdialog")) and files:
+        patterns = " ".join(p for kind in files[1].split(";") for p in (kind, kind.upper()))
+        command = [program, "--title", title, *(["--multiple", "--separate-output"] if several else []),
+                   "--getopenfilename", place, f"{patterns} | {files[0]}"]
+    else:
+        return None
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    return [Path(line) for line in done.stdout.splitlines() if line] if done.returncode == 0 else []
+
+
+def choose_folders(title: str = "Choose photo folders", start: str = "",
+                   several: bool = True, files: tuple[str, str] | None = None) -> list[Path] | None:
+    """The folders picked (empty when cancelled); None when this platform has no such dialog.
+    With ``files``, a name and its patterns (``"Videos", "*.mp4;*.mov"``), files of that kind instead;
+    on a Mac whole folders too, as its window can offer both."""
+    if sys.platform == "darwin":
+        return _mac(title, start, several, files)
+    if sys.platform != "win32":
+        return _linux(title, start, several, files)
     ole32 = ctypes.oledll.ole32
     try:
         ole32.CoInitializeEx(None, 2)
@@ -58,8 +103,11 @@ def choose_folders(title: str = "Choose photo folders", start: str = "",
                                byref(dialog))
         options = c_uint()
         _method(dialog, 10, POINTER(c_uint))(dialog, byref(options))
-        _method(dialog, 9, c_uint)(dialog, options.value | _FOS_PICKFOLDERS | _FOS_FORCEFILESYSTEM
+        _method(dialog, 9, c_uint)(dialog, options.value | (0 if files else _FOS_PICKFOLDERS) | _FOS_FORCEFILESYSTEM
                                    | (_FOS_ALLOWMULTISELECT if several else 0) | _FOS_PATHMUSTEXIST)
+        if files:
+            kinds = (c_wchar_p * 2)(*files)  # One COMDLG_FILTERSPEC: a name and its patterns.
+            _method(dialog, 4, c_uint, c_void_p)(dialog, 1, ctypes.cast(kinds, c_void_p))
         if start and Path(start).is_dir():
             place = c_void_p()
             ctypes.oledll.shell32.SHCreateItemFromParsingName(

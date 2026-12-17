@@ -1782,7 +1782,7 @@ class StudioUI:
         cx, cy = vp.x + vp.w * 0.5, vp.y + vp.h * 0.5
         busy = view.activity.active
         title = view.activity.label if busy else (
-            "Drop drone photo folders here" if self._hub else "Waiting for the first snapshot")
+            "Drop photo folders or videos here" if self._hub else "Waiting for the first snapshot")
         if self.extension is not None and not busy:
             title, sub_text = self.extension.empty_text()
         else:

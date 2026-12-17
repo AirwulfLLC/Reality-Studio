@@ -292,8 +292,9 @@ class Window:
 
         def then(working):
             if working and not messagebox.askyesno(
-                    APP_NAME, "A project is being processed. Stop it too?\n\n"
-                              "It continues the next time Aertak starts."):
+                    APP_NAME, "Aertak is working on a project. Stop it too?\n\n"
+                              "Processing continues the next time Aertak starts. Photos that are being added "
+                              "have to be added again."):
                 return
             self.say("Stopping")
             self.ask(halt, lambda _x: (self.show({}), self.say("Stopped.")))

@@ -24,6 +24,7 @@ from aertak import APP_NAME, __version__, basemap, config, feedback, presets
 from aertak.projects import MODEL, safe_name
 from engine import computer
 from engine.survey.photos import PHOTO_SUFFIXES
+from engine.survey.video import AUTO
 from aertak.tools import all_tools
 from aertak.users import ADMIN, PERMISSIONS
 
@@ -86,8 +87,10 @@ class Name(BaseModel):
 
 
 class Folders(BaseModel):
-    folders: list[str]
+    folders: list[str]  # Or photos, or videos.
     keep: bool = False
+    videos: bool | None = None  # Use the videos in the folders: None, only in those without photos.
+    video_rate: float = AUTO  # Photos per second of video; 0 follows the camera.
 
 
 class ItemChange(BaseModel):
@@ -268,7 +271,7 @@ def make_app(service, local: bool) -> FastAPI:
     @api.get("/ping")
     def ping():
         return {"app": APP_NAME, "version": __version__, "stamp": service.stamp, "pid": os.getpid(),
-                "busy": lib.queue.busy}
+                "busy": lib.busy}
 
     @api.get("/state")
     def state(project: str = "", run: str = "", item: str = "", after: int = 0, watch: str = ""):
@@ -373,7 +376,7 @@ def make_app(service, local: bool) -> FastAPI:
     @api.post("/projects/{project}/chunks/{chunk}/folders")
     def add_folders(project: str, chunk: str, new: Folders):
         this_pc()
-        lib.add_folders(lib.find(project), chunk, new.folders, new.keep)
+        lib.add_folders(lib.find(project), chunk, new.folders, new.keep, new.videos, new.video_rate)
         return {}
 
     @api.post("/projects/{project}/chunks/{chunk}/photos")

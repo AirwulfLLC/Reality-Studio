@@ -7,9 +7,11 @@ import time
 from pathlib import Path
 
 from aertak import APP_NAME, __version__, gpucheck, tray
-from aertak.projects import MODEL
+from aertak.projects import MODEL, photo_files
 from aertak.tools import STEP_TITLES, STEPS
 from aertak.trash import BIN
+from engine.survey.photos import PHOTO_SUFFIXES, is_photo
+from engine.survey.video import AUTO, is_video, list_videos, probe
 from engine.frontend.viewer.session import format_count
 from engine.frontend.viewer.ui.studio import (
     ACCENT,
@@ -39,6 +41,17 @@ def clock(seconds: float) -> str:
         return f"{s:.1f}s" if s < 10 else f"{s:.0f}s"
     m, s = divmod(int(s), 60)
     return f"{m}m {s:02d}s" if m < 60 else f"{m // 60}h {m % 60:02d}m"
+
+
+def chosen(paths: list[str]) -> list[tuple[str, list[str]]]:
+    """The chosen folders and videos as (path, []), and photos chosen one by one as (their folder, the photos)."""
+    out: dict[tuple[str, bool], list[str]] = {}
+    for path in paths:
+        if Path(path).suffix.lower() in PHOTO_SUFFIXES:
+            out.setdefault((str(Path(path).parent), True), []).append(path)
+        else:
+            out[path, False] = []
+    return [(path, single) for (path, _), single in out.items()]
 
 
 def seconds_of(step: dict) -> float:
@@ -187,7 +200,7 @@ class StudioPanels:
             ("Welcome to Studio",
              "This tour introduces the main areas of Aertak Reality Studio. Use Next to move through it, or Skip to close it. You can start it again at any time from Help."),
             ("Projects and photos",
-             "The Projects page lists your projects. Choose New project to pick a name, save location, and photo folders. Open... can open an existing Aertak project, an older survey, or a 3D model."),
+             "The Projects page lists your projects. Choose New project to pick a name, save location, and photo folders or videos. Open... can open an existing Aertak project, an older survey, or a 3D model."),
             ("Process",
              "Inside a project, Process is where you choose a preset, select the steps to run, and change each tool's settings. Start the ticked steps as a batch, or run one step by itself. Progress and logs appear below."),
             ("Objects",
@@ -329,7 +342,7 @@ class StudioPanels:
                 st._dim("No project has that name.")
             else:
                 self._text(st, "No projects yet", 1.3, bold=True)
-                st._dim("Press New project, or drop a folder of drone photos here.")
+                st._dim("Press New project, or drop a folder of photos or a video here.")
             return
         avail = imgui.get_content_region_avail().x - 14 * sc
         columns = max(1, int((avail + gap) // (270 * sc + gap)))
@@ -605,12 +618,41 @@ class StudioPanels:
 
     def ask_new(self, photos: list[str]) -> None:
         s = self.link.settings
-        name = Path(photos[0]).name if photos else ""
-        self._dialog = {"kind": "new", "name": name, "photos": list(photos), "keep": False,
+        first = Path(photos[0]) if photos else Path()
+        name = first.stem if is_video(first) else first.parent.name if is_photo(first) else first.name
+        self._dialog = {"kind": "new", "name": name, "photos": list(photos), "keep": False, **self._video_choices(),
                         "folder": s.get("last_folder") or s.get("projects", "")}
 
     def ask_add(self, photos: list[str], chunk: str = "") -> None:
-        self._dialog = {"kind": "add", "photos": list(photos), "chunk": chunk or self.chunk, "keep": False}
+        self._dialog = {"kind": "add", "photos": list(photos), "chunk": chunk or self.chunk, "keep": False,
+                        **self._video_choices()}
+
+    @staticmethod
+    def _video_choices() -> dict:
+        """``found``: what is in each chosen folder or video, None while it is being looked at."""
+        return {"found": {}, "videos": False, "auto": True, "rate": 4.0}
+
+    @staticmethod
+    def _look_in(found: dict, path: str) -> None:
+        """Count the photos and videos of ``path`` into ``found``, beside the window."""
+        def look() -> None:
+            here = {"photos": 0, "videos": [], "problem": ""}
+            try:
+                here["photos"] = len(photo_files(Path(path))) if Path(path).is_dir() else 0
+                for video in list_videos(Path(path)):
+                    try:
+                        here["videos"].append(probe(video))
+                    except ValueError as error:
+                        here["problem"] = str(error)
+            except OSError as error:
+                here["problem"] = str(error)
+            found[path] = here
+        found[path] = None
+        threading.Thread(target=look, daemon=True, name="aertak-look").start()
+
+    @staticmethod
+    def _video_settings(d: dict) -> dict:
+        return {"videos": d["videos"] or None, "video_rate": AUTO if d["auto"] else round(d["rate"], 1)}
 
     def _dialogs(self, st) -> None:
         from imgui_bundle import imgui
@@ -675,20 +717,70 @@ class StudioPanels:
 
     def _photo_list(self, st, d: dict) -> None:
         from imgui_bundle import imgui
-        for n, folder in enumerate(list(d["photos"])):
+        if d.get("grouped") != d["photos"]:  # There may be thousands.
+            d["grouped"], d["groups"] = list(d["photos"]), chosen(d["photos"])
+        groups = d["groups"]
+        for n, (folder, single) in enumerate(groups):
             imgui.push_id(n)
-            if self._icon_button("XMARK", "remove", "Not this one"):
-                d["photos"].remove(folder)
+            if self._icon_button("XMARK", "remove", "Not these" if single else "Not this one"):
+                gone = set(single) or {folder}
+                d["photos"][:] = [p for p in d["photos"] if p not in gone]
             imgui.same_line()
-            imgui.text_unformatted(_elide_end(Path(folder).name, 400 * st.scale))
+            many = f": {len(single):,} photo{'s' if len(single) > 1 else ''}" if single else ""
+            imgui.text_unformatted(_elide_end(Path(folder).name, (400 - 100 * bool(single)) * st.scale) + many)
             self._tip(folder)
             imgui.pop_id()
-        if st._button(_label(ICON.FOLDER_PLUS, "Choose photo folders...")):
-            self.link.pick_folders("Choose photo folders", lambda p: d["photos"].extend(
-                f for f in p if f not in d["photos"]))
+            if single:
+                continue
+            if folder not in d["found"]:
+                self._look_in(d["found"], folder)
+            here = d["found"][folder]
+            if here and here["problem"]:
+                st._colored(RED, here["problem"])
+
+        def add(paths: list[str]) -> None:
+            there = set(d["photos"])
+            d["photos"].extend(f for f in paths if f not in there)
+        half = (imgui.get_content_region_avail().x - imgui.get_style().item_spacing.x) / 2
+        if st._button(_label(ICON.FOLDER_PLUS, "Choose folders..."), width=half):
+            self.link.pick_folders("Choose folders of photos or videos", add)
+        self._tip("Folders of photos, or of videos")
+        imgui.same_line()
+        if st._button(_label(ICON.IMAGES, "Choose photos or videos..."), width=half):
+            self.link.pick_photos(add)
+        self._tip("A group of photos, or videos. Photos are taken from a video by themselves: the sharpest frame of "
+                  "each moment")
+        self._video_part(st, d)
         _, d["keep"] = imgui.checkbox("Leave the photos where they are", d["keep"])
         self._tip("Off: the project gets its own copy. On the same drive that takes no extra space. "
                   "The original photos are never changed.")
+        if d["keep"] and any(single for _, single in groups):
+            st._dim("Only whole folders can stay where they are: the project gets its own copy of single photos.")
+
+    def _video_part(self, st, d: dict) -> None:
+        """How many photos to take from the chosen videos; nothing when there are none."""
+        from imgui_bundle import imgui
+        found = [here for f in d["photos"] if (here := d["found"].get(f))]
+        beside = sum(len(here["videos"]) for here in found if here["photos"])
+        if beside:
+            _, d["videos"] = imgui.checkbox(f"Also use the {beside:,} video{'s' if beside > 1 else ''} in the photo "
+                                            f"folder{'s' if len(d['photos']) > 1 else ''}", d["videos"])
+        videos = [v for here in found if d["videos"] or not here["photos"] for v in here["videos"]]
+        if not videos:
+            return
+        imgui.spacing()
+        some = f"{len(videos):,} video{'s' if len(videos) > 1 else ''}"
+        _, d["auto"] = imgui.checkbox("Follow the camera", d["auto"])
+        self._tip("Takes more photos where the camera moves or turns fast, so that they still overlap, and fewer "
+                  "where it is slow. Each is the sharpest frame of its moment.")
+        if d["auto"]:
+            st._dim(f"Photos are taken from {some}, about 2 to 8 a second. They are saved in the project.")
+            return
+        imgui.text_unformatted("Photos per second of video")
+        imgui.set_next_item_width(-1)
+        _, d["rate"] = imgui.slider_float("##rate", d["rate"], 0.5, 10.0, "%.1f", imgui.SliderFlags_.always_clamp.value)
+        st._dim(f"About {sum(v.photos(d['rate']) for v in videos):,} photos from {some}. "
+                "They are saved in the project.")
 
     def _dialog_new(self, st, d: dict) -> bool:
         from imgui_bundle import imgui
@@ -702,16 +794,17 @@ class StudioPanels:
         if st._button(_label(ICON.FOLDER_OPEN, "Choose the folder...")):
             self.link.pick_folders("Where to save the project",
                                    lambda p: d.__setitem__("folder", p[0]), False, d["folder"])
-        st._dim("Photos (you can add them later)")
+        st._dim("Photos or videos (you can add them later)")
         self._photo_list(st, d)
         if d["name"].strip() and d["folder"]:
             st._dim(f"Makes the folder {Path(d['folder']) / d['name'].strip()}")
         return self._yes_no(st, "Make the project", bool(d["name"].strip() and d["folder"]),
-                            lambda: self.link.create(d["name"].strip(), d["folder"], list(d["photos"]), d["keep"]))
+                            lambda: self.link.create(d["name"].strip(), d["folder"], list(d["photos"]), d["keep"],
+                                                     **self._video_settings(d)))
 
     def _dialog_add(self, st, d: dict) -> bool:
         from imgui_bundle import imgui
-        self._text(st, "Add photos", 1.3, bold=True)
+        self._text(st, "Add photos or videos", 1.3, bold=True)
         imgui.spacing()
         chunks = (self.link.project or {}).get("chunks", [])
         if len(chunks) > 1:
@@ -719,7 +812,8 @@ class StudioPanels:
             d["chunk"] = picked or d["chunk"]
         self._photo_list(st, d)
         return self._yes_no(st, "Add", bool(d["photos"]),
-                            lambda: self.link.add_photos(list(d["photos"]), d["chunk"], d["keep"]))
+                            lambda: self.link.add_photos(list(d["photos"]), d["chunk"], d["keep"],
+                                                         **self._video_settings(d)))
 
     def _dialog_confirm(self, st, d: dict) -> bool:
         from imgui_bundle import imgui

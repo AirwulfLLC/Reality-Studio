@@ -186,6 +186,10 @@ def labelled(roots: list[Path]) -> list[tuple[Path, str]]:
     return out
 
 
+def is_photo(path: Path) -> bool:
+    return Path(path).suffix.lower() in PHOTO_SUFFIXES and Path(path).is_file()
+
+
 def list_photos(root: Path, exclude: tuple[str, ...] = ()) -> list[Path]:
     """Every photo below ``root``, skipping the survey's own output folders and any folder whose
     name matches one of ``exclude`` (case-insensitive glob patterns)."""

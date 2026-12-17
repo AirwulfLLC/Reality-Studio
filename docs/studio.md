@@ -19,7 +19,8 @@ at the right of the menu bar.
 
 Only one Aertak window opens: starting it again brings the open one to the front.
 
-In Studio, **New project** asks where to save it and for the photo folders.
+In Studio, **New project** asks where to save it and for the photos: whole folders, a group of photos, or videos. Dropping
+either on the window does the same.
 Choose a preset and press **Start**. Work goes on if you close the window; open it again to see it.
 
 | Preset | Makes |
@@ -46,6 +47,22 @@ The buttons above the view choose what is shown, in Studio and in the browser:
 **Big splats** (viewer tools) hides splats much larger than the model's typical one: haze, blobs and
 floaters. The slider sets how much larger, from 3 to 100 times; the default, 20, hides about one splat
 in 1,700 on a typical model, and works for small and large models alike. Only the view changes.
+
+## From a video
+
+Film slowly, walk around rather than turning on the spot, and drop the video on Studio. It is cut into short
+stretches, and the sharpest frame of each becomes a photo.
+
+- **Follow the camera** takes about 2 photos a second where the camera is slow, up to 8 where it moves or turns
+  fast, so that each still shows much of what the one before did. Turn it off to set **Photos per second of video**
+  yourself; the dialog then says how many photos that gives.
+- If parts of a walk are left out of the alignment, film it again more slowly, or take more photos per second.
+- The photos are saved in the project, also with **Leave the photos where they are**. The video is only read.
+- A folder of videos adds them all, each with a lens of its own. In a folder that also holds photos the videos are
+  left out, unless you tick **Also use the videos**.
+- MP4, MOV, M4V, MKV, WebM, AVI, MTS, M2TS, 3GP and WMV are taken, if the video inside is of a common kind.
+- GPS stored with a video is not read, so the model has no scale or place until you measure a known distance.
+- Videos are added in Studio or with the command line, not yet through the web pages.
 
 ## Camera path
 
@@ -130,6 +147,7 @@ result: without it, splats in the region would imitate the walls behind a person
 ```
 .\aertak new "Golf"
 .\aertak add "Golf" "E:\photos\golf"
+.\aertak add "Golf" "E:\videos\golf.mp4" --video-rate 3
 .\aertak run "Golf" --preset balanced --wait
 .\aertak run "Golf" --step perfgs:quality=quality --step ortho --step dsm
 .\aertak queue | list | show "Golf" | logs "Golf" -f | stop "Golf" | resume "Golf"

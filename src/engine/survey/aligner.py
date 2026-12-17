@@ -85,7 +85,8 @@ class Aligner:
         rot, pos, ok = mapper.start(sv, where, self.log, self._stop.is_set, self.gpu)
         shutil.rmtree(out, ignore_errors=True)
         if ok.sum() < 3:
-            raise AlignError("the matches do not join enough photos")
+            raise AlignError("the photos do not overlap enough, or were all taken from the same place: "
+                             "their matches do not join enough of them")
         return [name for name, k in zip(sv.names, ok) if k], rot[ok], pos[ok]
 
     def refine(self, names: list[str], rotations, centres, looks, sparse: Path) -> None:

@@ -120,6 +120,27 @@ jobs:
           cat "$AERTAK_HOME/service.log"
           grep "\[menubar\] shown at" "$AERTAK_HOME/service.log"
           if grep -q Traceback "$AERTAK_HOME/service.log"; then exit 1; fi
+      - name: Photos from a video
+        run: |
+          cat > apart/clip.py <<'END'
+          import shutil
+          from pathlib import Path
+          import cv2, numpy as np
+          from engine.survey.video import extract_apart
+
+          if __name__ == "__main__":
+              ground = cv2.resize(np.random.default_rng(0).integers(0, 255, (90, 320, 3), np.uint8), (2560, 720))
+              clip = cv2.VideoWriter("clip.mp4", cv2.VideoWriter_fourcc(*"mp4v"), 30, (1280, 720))
+              for k in range(360):
+                  clip.write(ground[:, 3 * k:3 * k + 1280].copy())
+              clip.release()
+              for rate in (0.0, 2.0):
+                  count = extract_apart(Path("clip.mp4"), Path("clip-photos"), rate)
+                  print(rate, count)
+                  assert 15 <= count <= 96 and len(list(Path("clip-photos").glob("*.jpg"))) == count
+                  shutil.rmtree("clip-photos")
+          END
+          ./py -B apart/clip.py
       - name: Baseline photos
         run: |
           curl -fL --retry 3 -o charlie.zip https://studio.aertak.com/datasets/charlie-88-v1.zip

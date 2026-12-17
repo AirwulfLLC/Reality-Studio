@@ -259,8 +259,9 @@ class Tray:
             self._stop()
 
     def _stop(self) -> None:
-        if self.service.library.queue.busy and self._user.MessageBoxW(
-                self.window, "A project is being processed. Stop it too?\n\nIt continues the next time Aertak starts.",
+        if self.service.library.busy and self._user.MessageBoxW(
+                self.window, "Aertak is working on a project. Stop it too?\n\nProcessing continues the next time Aertak "
+                "starts. Photos that are being added have to be added again.",
                 APP_NAME, 0x4 | 0x20 | 0x10000) != 6:
             return
         config.change(web=False)
