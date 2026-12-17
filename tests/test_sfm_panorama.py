@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 
@@ -325,6 +326,44 @@ def test_the_gpu_and_the_processor_find_the_same_pose_from_rays(gpu_device):
             assert fits.mean() > 0.9, (name, k)
         assert np.degrees(np.linalg.norm(mapper._log((gR @ cR.T)[None]))) < 0.02, k
         assert (gfits != cfits).mean() < 0.02, k
+
+
+def soft_panorama(width: int) -> np.ndarray:
+    noise = np.random.default_rng(3).integers(0, 256, (width // 32, width // 16, 3), np.uint8)
+    noise = np.concatenate([noise, noise[:, :1]], 1)
+    return cv2.resize(noise, (width, width // 2), interpolation=cv2.INTER_CUBIC)
+
+
+@pytest.mark.parametrize("width, size", [(1024, 400), (2048, 300)])
+def test_the_gpu_cuts_the_faces_the_processor_cuts(gpu_device, width, size):
+    """At the panorama's own sharpness, and reduced first."""
+    from types import SimpleNamespace
+
+    from engine.backend.compute.gpu import CommandRecorder, GpuRuntime
+    from engine.backend.compute.kernels import KernelLibrary
+    from engine.sfm.cutting import GpuCutter
+
+    panorama = soft_panorama(width)
+    gpu = SimpleNamespace(commands=CommandRecorder(GpuRuntime(gpu_device)), kernels=KernelLibrary(gpu_device))
+    for k, (a, b) in enumerate(zip(GpuCutter(gpu).cut(panorama, size, size / 2), cube.cut(panorama, size, size / 2))):
+        off = np.abs(a.astype(int) - b.astype(int))  # OpenCV samples at whole 32nds of a pixel.
+        assert off.mean() < 0.6 and np.percentile(off, 99.9) <= 4, (cube.FACES[k], off.mean(), off.max())
+
+
+def test_panoramas_are_cut_in_processes_without_a_gpu(tmp_path):
+    from engine.sfm.cutting import Cut, cut_all
+
+    panorama, done = soft_panorama(512), []
+    cv2.imwrite(str(tmp_path / "p.png"), panorama)
+    tile, focal = cube.sheet_tile(512)
+    jobs = [Cut(tmp_path / "p.png", tile, focal, (tmp_path / "sheet.jpg",)),
+            Cut(tmp_path / "p.png", 160, 80.0, tuple(tmp_path / "faces" / f"{f}.jpg" for f in cube.FACES))]
+    cut_all(jobs, None, done.append)
+    assert done == [1, 2]
+    assert cv2.imread(str(tmp_path / "sheet.jpg")).shape == (2 * tile, 3 * tile, 3)
+    for name, face in zip(cube.FACES, cube.cut(panorama, 160, 80.0)):
+        got = cv2.imread(str(tmp_path / "faces" / f"{name}.jpg")).astype(int)
+        assert np.abs(got - face).mean() < 4, name
 
 
 class FakeSurvey:

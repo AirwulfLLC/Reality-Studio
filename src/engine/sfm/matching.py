@@ -11,8 +11,8 @@ CPU (numpy); all three give the same matches."""
 from __future__ import annotations
 
 import time
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from itertools import repeat
 
 import numpy as np
 import slangpy as spy
@@ -24,6 +24,7 @@ from engine.backend.compute.passes import ComputePass
 from engine.sfm import cube
 from engine.sfm.features import Features
 from engine.sfm.state import _Buffer
+from engine.sfm.workers import count, processes
 
 _SHADER = "sfm/match.slang"
 ROWS = 64
@@ -34,7 +35,7 @@ DEGENERATE, UNCALIBRATED, PLANAR_OR_PANORAMIC = 1, 3, 6
 NONE = 0xFFFFFFFF
 DIST_NORM = np.float32(1.0 / (512.0 * 512.0))  # As the shader: descriptors have norm 512.
 CPU_ROWS = 4096  # Rows of the score matrix at once on the CPU.
-CPU_PAIRS = 2  # Pairs matched at once on the CPU.
+CPU_WORKERS = 8  # Processes that match on the CPU: more only wait for the memory.
 DP4A, BYTES, CPU = "dp4a", "bytes", "cpu"
 _ROUTE: dict[tuple, str] = {}  # (adapter, backend) -> where the nearest neighbours are fastest
 
@@ -136,7 +137,7 @@ class Matcher:
         defines = {} if device.has_feature(spy.Feature.double) else {"SFM_NO_DOUBLE": "1"}
         library = KernelLibrary(device, create_slang_session(device, defines)) if defines else kernels
         self.k = MatchKernels(commands, library)._k
-        self._defines, self._verify_rays = defines, None
+        self._defines, self._verify_rays, self._workers = defines, None, None
         key = (device.info.adapter_name, str(device.info.type))
         if _ROUTE.get(key) != DP4A:
             by_hand = KernelLibrary(device, create_slang_session(device, {**defines, "SFM_BYTE_DOT": "1"}))
@@ -263,12 +264,20 @@ class Matcher:
         o = self.options
         host = {i: features[i].read_descriptors() for i in np.unique(pairs)}
 
-        def both(pair):
-            a, b = host[pair[0]], host[pair[1]]
-            return np.concatenate([nearest_cpu(a, b, o.max_ratio, o.max_distance),
-                                   nearest_cpu(b, a, o.max_ratio, o.max_distance)])
-        with ThreadPoolExecutor(CPU_PAIRS) as pool:
-            return np.concatenate([np.zeros(0, np.uint32), *pool.map(both, pairs)])
+        ways = [way for i, j in pairs for way in ((i, j), (j, i))]
+        if len(ways) < 4 * CPU_WORKERS and self._workers is None:  # Not worth starting them.
+            run = map
+        else:
+            self._workers = self._workers or processes(count(CPU_WORKERS))
+            run = self._workers.map
+        return np.concatenate([np.zeros(0, np.uint32), *run(
+            nearest_cpu, [host[i] for i, _ in ways], [host[j] for _, j in ways],
+            repeat(o.max_ratio), repeat(o.max_distance))])
+
+    def close(self) -> None:
+        if self._workers is not None:
+            self._workers.shutdown()
+            self._workers = None
 
     def _cross(self, P: int, mode: int) -> None:
         b = self.b

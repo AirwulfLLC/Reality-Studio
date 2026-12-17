@@ -348,6 +348,7 @@ def refine(job: Job) -> None:
     from engine.survey import colmap_io as io
     from engine.survey import sharp
     from engine.survey import tiles as T
+    from aertak import config
     from engine.survey.engine import folders_of
     out = job.folder("alignment")
     result = json.loads((out / "survey.json").read_text(encoding="utf-8"))
@@ -364,7 +365,7 @@ def refine(job: Job) -> None:
         if job.stop.is_set():
             raise Stopped("stopped")
 
-    photos = sharp.SharpPhotos(out, size, folders, preparing)
+    photos = sharp.SharpPhotos(out, size, folders, preparing, config.gpu_api())
     try:
         photos.prepare()
     except RuntimeError:

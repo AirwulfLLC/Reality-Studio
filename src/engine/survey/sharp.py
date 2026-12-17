@@ -89,7 +89,10 @@ class SharpPhotos:
     """The survey in ``out`` with its photos at ``size``, in ``_survey/sharp``."""
 
     def __init__(self, out: Path, size: int, folders: list[str],
-                 on_progress: Callable[[str, float | None], None] = lambda what, part: None) -> None:
+                 on_progress: Callable[[str, float | None], None] = lambda what, part: None,
+                 backend: str = "vulkan") -> None:
+        """``backend``: the graphics API that cuts panoramas into faces."""
+        self.backend = backend
         self.work = Path(out) / "_survey"
         self.root = self.work / "sharp"
         self.scene = self.root / "scene"
@@ -166,9 +169,14 @@ class SharpPhotos:
                     sizes[cid] = im.size
         (lens / "cameras.bin").write_bytes(
             io.write_cameras(scaled_cameras(io.read_cameras(model.cameras_bin), sizes)))
-        undistort_model(lens, self.root / "photos", flat, self.size,
-                        lambda k, n: self.on_progress("Undistorting sharper photos", k / max(1, n)),
-                        lambda: self.stopped(), self.panoramas)
+        gpu = self._gpu() if self.panoramas else None
+        try:
+            undistort_model(lens, self.root / "photos", flat, self.size,
+                            lambda k, n: self.on_progress("Undistorting sharper photos", k / max(1, n)),
+                            lambda: self.stopped(), self.panoramas, gpu)
+        finally:
+            if gpu is not None:
+                gpu.close()
         model = io.read_model(flat / "sparse")
         records = {c[0]: c for c in io.read_cameras(model.cameras_bin)}
         out = {}
@@ -181,6 +189,13 @@ class SharpPhotos:
         shutil.rmtree(lens, ignore_errors=True)
         shutil.rmtree(flat, ignore_errors=True)
         return out
+
+    def _gpu(self):
+        from engine.sfm.gpu import Gpu
+        try:
+            return Gpu.create(self.backend)
+        except RuntimeError:
+            return None  # The processor cuts them.
 
     def part(self, key: str, names: set[str], points_from: str) -> str:
         """A scene of only ``names``, with the points of the scene at ``points_from``."""

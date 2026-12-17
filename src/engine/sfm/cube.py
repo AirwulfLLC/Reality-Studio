@@ -152,6 +152,12 @@ def looking_down(rotations: np.ndarray) -> np.ndarray:
     return np.stack([r[..., 0, :], -r[..., 2, :], r[..., 1, :]], axis=-2)
 
 
+def width_of(path: Path) -> int:
+    from PIL import Image
+    with Image.open(path) as im:
+        return im.size[0]
+
+
 def read(path: Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarray:
     flags |= cv2.IMREAD_IGNORE_ORIENTATION
     image = cv2.imdecode(np.fromfile(path, np.uint8), flags)
@@ -160,13 +166,20 @@ def read(path: Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarray:
     return image
 
 
+def reduced(width: int, height: int, focal: float) -> tuple[int, int]:
+    """The size at which a panorama is as sharp as faces of this focal length; its own when that is
+    hardly smaller."""
+    wide = min(round(2 * math.pi * focal), MAX_SIDE - 2 * PAD)
+    return (wide, max(2, round(wide * height / width))) if wide < 0.98 * width else (width, height)
+
+
 def prepared(panorama: np.ndarray, focal: float) -> np.ndarray:
     """``panorama`` reduced to the sharpness of faces of this focal length, then continued past its
     left and right edge, which are the same place."""
     height, width = panorama.shape[:2]
-    wide = min(round(2 * math.pi * focal), MAX_SIDE - 2 * PAD)
-    if wide < 0.98 * width:
-        panorama = cv2.resize(panorama, (wide, max(2, round(wide * height / width))), interpolation=cv2.INTER_AREA)
+    size = reduced(width, height, focal)
+    if size != (width, height):
+        panorama = cv2.resize(panorama, size, interpolation=cv2.INTER_AREA)
     return cv2.copyMakeBorder(panorama, 0, 0, PAD, PAD, cv2.BORDER_WRAP)
 
 
@@ -200,16 +213,9 @@ def cut(panorama: np.ndarray, size: int, focal: float, maps: dict | None = None)
     return [cv2.remap(source, u, v, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE) for u, v in tables]
 
 
-def write_sheet(source: Path, target: Path, quality: int = 94, maps: dict | None = None) -> None:
-    """The sheet of the panorama in ``source``, as the features and the points' colours read it."""
-    panorama = read(source)
-    tile, focal = sheet_tile(panorama.shape[1])
-    faces = cut(panorama, tile, focal, maps)
-    sheet = np.concatenate([np.concatenate(faces[r * COLUMNS:(r + 1) * COLUMNS], 1) for r in range(ROWS)])
-    ok, data = cv2.imencode(".jpg", sheet, [cv2.IMWRITE_JPEG_QUALITY, quality])
-    if not ok:
-        raise OSError(f"cannot write {target}")
-    data.tofile(target)
+def sheet(faces: list[np.ndarray]) -> np.ndarray:
+    """The faces, with their margins, as one picture."""
+    return np.concatenate([np.concatenate(faces[r * COLUMNS:(r + 1) * COLUMNS], 1) for r in range(ROWS)])
 
 
 def wraps(image: np.ndarray) -> bool:

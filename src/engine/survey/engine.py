@@ -32,6 +32,7 @@ import numpy as np
 from engine.sfm import cube
 from engine.sfm.correspondences import FEATURE_SIZE, Correspondences
 from engine.sfm.gpu import Gpu
+from engine.sfm.cutting import Cut, cut_all
 from engine.sfm.undistort import undistort_model
 from engine.survey import align as A
 from engine.survey import colmap_io as io
@@ -167,7 +168,7 @@ class SurveyEngine(threading.Thread):
         names = self.photos.kept
         if len(names) < 3:
             raise RuntimeError(f"only {len(names)} usable photos")
-        self._step("preparing photos", lambda: self._shrink(names))
+        self._step("preparing photos", lambda: self._shrink(names, gpu))
         finder, seen = None, []
         if self.opts.sky:
             from engine.data.sky import SkyFinder
@@ -230,7 +231,7 @@ class SurveyEngine(threading.Thread):
         if models is None:
             self.aligner = "global"
             models = self._align_global(names, sparse)
-        self._step("undistorting", lambda: self._undistort(models))
+        self._step("undistorting", lambda: self._undistort(models, gpu))
         tiles, info = self._step("tiling", self._tile)
         self.result = self._describe()
         self.result["tiles"] = [t.to_json() for t in tiles]
@@ -287,19 +288,30 @@ class SurveyEngine(threading.Thread):
                  + ("; no GPS: aligned from the matches alone, in no coordinate system" if self.frame.local
                     else f"; site frame {self.frame.crs}, origin {self.frame.origin}"))
 
-    def _shrink(self, names: list[str]) -> None:
+    def _shrink(self, names: list[str], gpu: Gpu) -> None:
         """Working copies at the feature size (see :mod:`engine.survey.shrink`); features and
-        undistortion then never decode the full-size originals."""
+        undistortion then never decode the full-size originals. Of a panorama, the sheet of its faces."""
+        whole = {n for n in names if self.photos.photos[n].panorama}
+        ordinary = [n for n in names if n not in whole]
         size = max(FEATURE_SIZE, self.opts.image_size)
         listing = self.work / "shrink.txt"
-        listing.write_text("".join(f"{self.photos.photos[n].path}\t{self.images / n}"
-                                   + ("\t360\n" if self.photos.photos[n].panorama else "\n")
-                                   for n in names), encoding="utf-8")
+        listing.write_text("".join(f"{self.photos.photos[n].path}\t{self.images / n}\n"
+                                   for n in ordinary), encoding="utf-8")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        done = subprocess.run([sys.executable, "-m", "engine.survey.shrink", str(size), str(listing)],
-                              capture_output=True, text=True, creationflags=flags)
-        if done.returncode != 0:
-            raise RuntimeError(f"preparing the photos failed: {done.stderr.strip()[-400:]}")
+        ordinary = subprocess.Popen([sys.executable, "-m", "engine.survey.shrink", str(size), str(listing)],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                                    creationflags=flags) if ordinary else None
+        try:
+            jobs = []
+            for name in sorted(whole):
+                if not (self.images / name).is_file():
+                    source = self.photos.photos[name].path
+                    jobs.append(Cut(source, *cube.sheet_tile(cube.width_of(source)), (self.images / name,)))
+            cut_all(jobs, gpu, lambda done: self._counted(done, len(jobs)), self._cancel.is_set, self.log)
+        finally:
+            error = ordinary.communicate()[1] if ordinary else ""
+        if ordinary and ordinary.returncode != 0:
+            raise RuntimeError(f"preparing the photos failed: {error.strip()[-400:]}")
 
     def _align_gps(self, names: list[str], sparse: Path):
         """The placed models from the photos' poses; None to start from the matches instead."""
@@ -392,7 +404,7 @@ class SurveyEngine(threading.Thread):
         self.on_change()
         self.log(f"{self.sites[-1]['label']}: {int(fit.inliers.sum())} photos placed; {fit.summary()}")
 
-    def _undistort(self, models: list[tuple[Path, A.Fit]]) -> None:
+    def _undistort(self, models: list[tuple[Path, A.Fit]], gpu: Gpu) -> None:
         """One undistorted scene from all placed sub-models, in the site frame."""
         shutil.rmtree(self.scene, ignore_errors=True)
         (self.scene / "images").mkdir(parents=True)
@@ -402,7 +414,7 @@ class SurveyEngine(threading.Thread):
             out = self.work / f"undist_{k}"
             shutil.rmtree(out, ignore_errors=True)
             undistort_model(d, self.images, out, self.opts.image_size, self._counted, self._cancel.is_set,
-                            originals)
+                            originals, gpu, self.log)
             model = io.read_model(out / "sparse")
             inliers = {n for n, ok in zip(io.read_model(d).names, fit.inliers) if ok}
             keep = np.array([cube.split_name(n)[0] in inliers for n in model.names])

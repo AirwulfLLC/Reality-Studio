@@ -78,6 +78,7 @@ class Correspondences:
     def close(self) -> None:
         """Frees the descriptors kept on the GPU."""
         self.features.clear()
+        self.matcher.close()
 
     def missing(self, names: list[str]) -> list[str]:
         with Database(self.database) as db:

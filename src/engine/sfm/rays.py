@@ -6,14 +6,12 @@ may lie all around as a panorama's do. :class:`PairPoses` finds it for many pair
 GPU cannot."""
 from __future__ import annotations
 
-import os
-from concurrent.futures import ProcessPoolExecutor
-
 import numpy as np
 
 from engine.backend.compute.passes import ComputePass
 from engine.sfm import reference as ref
 from engine.sfm.state import _Buffer
+from engine.sfm.workers import count, processes
 
 _SHADER = "sfm/pose.slang"
 GROUP = 64
@@ -118,10 +116,10 @@ def _job(job):
 def poses_on_the_processor(jobs: list, workers: int | None = None) -> list:
     """:func:`pose_from_rays` of each (a, b, px, scale), on all cores. In processes: the arrays are
     small, so threads would mostly wait for each other's turn in Python."""
-    workers = min(workers or os.cpu_count() or 1, 60, 1 + len(jobs) // 100)  # Starting one takes a second.
+    workers = count(1 + len(jobs) // 100, workers)  # Starting one takes a second.
     if workers == 1:
         return [_job(job) for job in jobs]
-    with ProcessPoolExecutor(workers) as pool:
+    with processes(workers) as pool:
         return list(pool.map(_job, jobs, chunksize=max(1, len(jobs) // (8 * workers))))
 
 

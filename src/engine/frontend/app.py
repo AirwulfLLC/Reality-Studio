@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -22,7 +21,7 @@ import slangpy as spy
 
 from engine.backend.densify.morton import morton_bounds
 from engine.backend.densify.structure_tensor import StructureTensor
-from engine.backend.memory.budget import GIB, allocated_bytes, available_bytes, fit_capacity
+from engine.backend.memory.budget import GIB, allocated_bytes, available_bytes, fit_capacity, host_memory_bytes
 from engine.backend.platform import query_video_memory
 from engine.backend.render.pipeline import (
     TrainingPipeline,
@@ -1407,28 +1406,6 @@ class TrainingLoop:
             stage_timing=stage_timing,
             stop_reason=self.stop_reason,
         )
-
-
-def host_memory_bytes() -> int | None:
-    """Physical RAM in bytes, or None when the platform does not say."""
-    try:
-        if sys.platform == "win32":
-            import ctypes
-
-            class _Status(ctypes.Structure):
-                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong),
-                            ("total", ctypes.c_ulonglong), ("avail", ctypes.c_ulonglong),
-                            ("page_total", ctypes.c_ulonglong), ("page_avail", ctypes.c_ulonglong),
-                            ("virtual_total", ctypes.c_ulonglong), ("virtual_avail", ctypes.c_ulonglong),
-                            ("extended", ctypes.c_ulonglong)]
-            status = _Status()
-            status.length = ctypes.sizeof(_Status)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                return int(status.total)
-            return None
-        return int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
-    except (AttributeError, OSError, ValueError):
-        return None
 
 
 def main() -> None:

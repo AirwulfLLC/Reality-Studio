@@ -19,6 +19,7 @@ import numpy as np
 
 from engine.sfm import cube
 from engine.sfm import reference as ref
+from engine.sfm.cutting import Cut, cut_all
 from engine.survey import colmap_io as io
 
 MODEL_NAMES = {0: "SIMPLE_PINHOLE", 1: "PINHOLE", 2: "SIMPLE_RADIAL", 3: "RADIAL", 4: "OPENCV",
@@ -90,12 +91,6 @@ def remap_table(model: str, params, target: Pinhole) -> tuple[np.ndarray, np.nda
     return (f[0] * x + c[0] - 0.5).astype(np.float32), (f[1] * y + c[1] - 0.5).astype(np.float32)
 
 
-def _width(path: Path) -> int:
-    from PIL import Image
-    with Image.open(path) as im:
-        return im.size[0]
-
-
 def _into_faces(model: io.Model, cameras: set[int]) -> io.Model:
     """``model`` with every photo of these cameras replaced by its six faces."""
     rows = [(i, k) for i, c in enumerate(model.camera_ids)
@@ -111,14 +106,16 @@ def _into_faces(model: io.Model, cameras: set[int]) -> io.Model:
 def undistort_model(model_dir: Path, images: Path, out: Path, max_size: int,
                     progress: Callable[[int, int], None] = lambda done, total: None,
                     stopped: Callable[[], bool] = lambda: False,
-                    originals: dict[str, Path] | None = None) -> io.Model:
+                    originals: dict[str, Path] | None = None, gpu=None,
+                    say: Callable[[str], None] = print) -> io.Model:
     """``out/images`` and ``out/sparse`` from the model in ``model_dir`` and its photos.
-    ``originals``: the panoramas' own files, by name."""
+    ``originals``: the panoramas' own files, by name, cut on ``gpu`` when there is one
+    (:func:`engine.sfm.cutting.cut_all`)."""
     model = io.read_model(model_dir)
     cameras, tables, faces = [], {}, {}
     for cid, mid, w, h, params in io.read_cameras(model.cameras_bin):
         if mid == cube.CUBE:
-            width = _width(originals[model.names[model.camera_ids.index(cid)]])
+            width = cube.width_of(originals[model.names[model.camera_ids.index(cid)]])
             faces[cid] = size = cube.face_size(width, max_size if max_size > 0 else width)
             cameras.append((cid, PINHOLE, size, size, (size / 2, size / 2, size / 2, size / 2)))
             continue
@@ -136,17 +133,10 @@ def undistort_model(model_dir: Path, images: Path, out: Path, max_size: int,
         if not cv2.imwrite(str(path), picture, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
             raise OSError(f"cannot write {path}")
 
-    maps: dict = {}
-
     def warp(item: tuple[str, int]) -> None:
         name, cid = item
         if stopped():
             raise RuntimeError("stopped")
-        if cid in faces:
-            size = faces[cid]
-            for k, picture in enumerate(cube.cut(cube.read(originals[name]), size, size / 2, maps)):
-                write(cube.face_name(name, k), picture)
-            return
         map_x, map_y = tables[cid]
         photo = cv2.imread(str(images / name), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
         if photo is None:
@@ -154,9 +144,17 @@ def undistort_model(model_dir: Path, images: Path, out: Path, max_size: int,
         warped = cv2.remap(photo, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
         write(name, warped)
 
+    total = len(model.names)
+    ordinary = [item for item in zip(model.names, model.camera_ids) if item[1] not in faces]
     with ThreadPoolExecutor(THREADS) as pool:
-        for k, _ in enumerate(pool.map(warp, zip(model.names, model.camera_ids))):
-            progress(k + 1, len(model.names))
+        for k, _ in enumerate(pool.map(warp, ordinary)):
+            progress(k + 1, total)
+    jobs = [Cut(originals[name], faces[cid], faces[cid] / 2,
+                tuple(out / "images" / cube.face_name(name, k) for k in range(len(cube.FACES))))
+            for name, cid in zip(model.names, model.camera_ids) if cid in faces]
+    cut_all(jobs, gpu, lambda done: progress(len(ordinary) + done, total), stopped, say)
+    if stopped():
+        raise RuntimeError("stopped")
     model.cameras_bin = io.write_cameras(cameras)
     if faces:
         model = _into_faces(model, set(faces))

@@ -473,7 +473,7 @@ class SurveyController:
         folders = folders_of(result)
         size = sharp.size_for(opts.resolution, max(t.photos for t in tiles),
                               sharp.largest_photo(folders), host_memory_bytes())
-        photos = sharp.SharpPhotos(out, size, folders)
+        photos = sharp.SharpPhotos(out, size, folders, backend=self.app.args.backend)
         photos.on_progress = lambda what, part: self._sharp_progress(photos, what, part)
         status.detail = f"preparing sharper photos ({size:,} px)"
         self.state.begin_activity("Preparing sharper photos")
