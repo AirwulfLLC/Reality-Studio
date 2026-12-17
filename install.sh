@@ -5,6 +5,7 @@
 #   ./install.sh [--dev]      --dev adds the test tools
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
+export PYTHONNOUSERSITE=1       # Or pip would replace the user's own packages in ~/.local.
 
 # https://github.com/astral-sh/python-build-standalone: a full CPython that runs from any folder.
 python_version=3.11.18

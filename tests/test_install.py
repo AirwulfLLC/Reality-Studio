@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -29,6 +30,14 @@ def test_the_scripts_run_on_linux(name):
     assert script.read_bytes().startswith(b"#!/usr/bin/env bash\n") and b"\r" not in script.read_bytes()
     if os.name != "nt":
         assert os.access(script, os.X_OK)
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_the_users_own_packages_are_left_alone(name):
+    # Without it pip uninstalls packages from ~/.local, and Aertak loads those it finds there.
+    script = (ROOT / name).read_text(encoding="utf-8")
+    start = script.index('"$python" -m')
+    assert re.search(r"^export .*\bPYTHONNOUSERSITE=1\b", script[:start], re.M)
 
 
 @pytest.mark.skipif(sys.platform.startswith("linux") and not os.environ.get("DISPLAY"), reason="no screen")
