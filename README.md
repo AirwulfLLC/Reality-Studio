@@ -1,13 +1,6 @@
 <div align="center">
 
-<a href="https://studio.aertak.com">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
-    <img src="docs/images/logo-light.svg" alt="Aertak Reality Studio logo" width="88">
-  </picture>
-</a>
-
-<h1>Aertak Reality Studio</h1>
+<h1>Reality Studio</h1>
 
 <h3>Ultra-Fast Processing, Digital twins from any camera.</h3>
 
@@ -249,12 +242,6 @@ to you, a star helps others find it.
 | `installer` | the Windows installer: `build.py`, the setup program and the launcher (C#) |
 | `site` | the website |
 | `tests` | the tests: `.\runtime\python\python.exe -m pytest -q` |
-
-## Licence
-
-The licence is in [LICENSE](LICENSE). Parts come from other projects under their own terms, some of them for
-non-commercial use only: read [NOTICE.md](NOTICE.md) before commercial work. The Ultrafast quality uses an NVIDIA noise file
-for non-commercial use; tick **Free noise pattern only** on Studio's first page to do without it.
 
 ## Acknowledgements
 
