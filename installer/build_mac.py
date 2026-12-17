@@ -1,6 +1,6 @@
 """Build the Mac app in dist/: Aertak-Reality-Studio-<version>-macos-arm64.dmg
 
-    python3 installer/build_mac.py --slangpy slangpy-...-cp311-cp311-macosx_14_0_arm64.whl
+    python3 installer/build_mac.py --slangpy slangpy-...-cp311-cp311-macosx_26_0_arm64.whl
 
 Runs on an Apple Silicon Mac with Apple's command line tools (clang, codesign, hdiutil). The app holds a Python
 of its own, the packages of requirements-macos.lock, our SlangPy and the committed files that the app runs from.
@@ -25,7 +25,7 @@ from build import DIST, HERE, ROOT, app_files, version  # noqa: E402
 
 NAME = "Aertak Reality Studio"
 LOCK = HERE / "requirements-macos.lock"
-MACOS = "14.0"  # what SlangPy is built for
+MACOS = "26.0"  # what the Slang compiler in SlangPy is built for
 PYTHON, PYTHON_RELEASE = "3.11.18", "20261215"  # https://github.com/astral-sh/python-build-standalone
 PYTHON_SHA256 = "4532afc17efb9c01267f8ff8e691b5cbd7479e5dfa77c8987043c8d6124af2c8"
 PYTHON_LEFT_OUT = ("include", "share", "lib/pkgconfig", "lib/python3.11/test", "lib/python3.11/idlelib",

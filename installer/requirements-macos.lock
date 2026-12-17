@@ -1,4 +1,4 @@
-# The Mac app's packages, pinned (Apple Silicon, macOS 14 or later). SlangPy is our own build: installer/build_mac.py
+# The Mac app's packages, pinned (Apple Silicon, macOS 26 or later). SlangPy is our own build: installer/build_mac.py
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
@@ -10,8 +10,7 @@ idna==3.22
 imgui-bundle==1.93.101
 numpy==2.4.6
 onnxruntime==1.32.0
-# 5.1.0.95 needs macOS 15
-opencv-python-headless==5.0.0.93
+opencv-python-headless==5.1.0.95
 opentelemetry-api==1.46.1
 packaging==26.4
 pillow==13.0.0

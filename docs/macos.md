@@ -30,13 +30,8 @@ Metal Shading Language by the Slang compiler. No CUDA, no Rosetta, no MoltenVK.
 
 ## Running on macOS from source
 
-Requirements: macOS on Apple Silicon, Python 3.11 or 3.13, Xcode with the **Metal
-Toolchain** component (Slang compiles shaders through Apple's `metal` compiler — without
-it every pipeline creation fails with `pass-through compiler not found`):
-
-```
-xcodebuild -downloadComponent MetalToolchain
-```
+Requirements: an Apple Silicon Mac with macOS 26 or later, and Python 3.11 or 3.13. Xcode is not
+needed: macOS compiles the shaders itself.
 
 Install Aertak first, which pulls the released SlangPy:
 
@@ -47,14 +42,10 @@ python3.13 -m venv .venv
 .venv/bin/pip install -e .
 ```
 
-Then install our SlangPy wheel over it. Alignment on Metal needs Slang 2026.24 or later
-for precise floating-point compilation, and no SlangPy release has it yet — so the
-**Build SlangPy for macOS** action builds SlangPy for Apple Silicon from a fixed commit
-of its main branch, with the Studio UI patches already in. Download the artifact for
-your Python (`slangpy-macos-arm64-py3.11` or `slangpy-macos-arm64-py3.13`) from the
-latest run at
-https://github.com/MiroRavaProj/Aertak-Reality-Studio/actions/workflows/slangpy-macos.yml
-(a GitHub login is needed for artifact downloads), unzip it and install the wheel:
+Then install our SlangPy over it. Alignment on Metal needs Slang 2026.24 or later for precise
+floating-point compilation, and no SlangPy release has it yet; with an older one the alignment stops
+and says so. Download the file for your Python (`cp311` or `cp313`) from
+[SlangPy for macOS](https://github.com/MiroRavaProj/Aertak-Reality-Studio/releases/tag/slangpy-macos-aertak.2):
 
 ```bash
 .venv/bin/pip install --force-reinstall --no-deps ~/Downloads/slangpy-*.whl
