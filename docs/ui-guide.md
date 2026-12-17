@@ -81,7 +81,7 @@ The **Viewer tools** section below the project panel contains sections that appe
 
 - **Measure** adds points or notes, distances, polylines, areas, height differences, cut/fill volumes, and cross-sections. Measurements use metres when the model is georeferenced or calibrated; otherwise they use scene units. Export them with **Export...** in this section, or **File > Export measurements...**
 - **Photos** lets you click the model to find source photos that see that spot, inspect those photos, compare the model against its source images, and check model quality across photos.
-- **Export & compare** exports orthophotos and optional elevation models, records a video fly-through from saved views, compares two models or before and after refinement, and adjusts display detail for large models.
+- **Export & compare** exports orthophotos and optional elevation models, records a video fly-through from saved views, compares two models or before and after refinement, and adjusts display detail for large models. **Hide floaters**, off by default, hides lone splats, see-through haze and strays below the ground; it changes the view only.
 - **Saved views** saves camera positions and plays a fly-through between them. Use **B** in the viewport to bookmark a view.
 - **Camera path** edits a detailed camera animation and can record its playback.
 - **Region** controls the turned box used to crop processing, display, and exports. Handles, exact coordinates, height, and rotation are available; **Hide everything outside** only affects display.
