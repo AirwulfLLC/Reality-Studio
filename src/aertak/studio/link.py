@@ -465,6 +465,20 @@ class StudioLink:
             self.settings = client.patch("/settings", **values)
         self.ask(change)
 
+    def run_in_background(self, password: str = "") -> None:
+        """Turn the web pages on and close Studio; it stays open when they do not start."""
+        def change(client):
+            if password:
+                client.post("/users", name="admin", password=password)
+            self.settings = client.get("/settings")
+            if not self.settings["web_on"]:  # Turning them on again would cut off who is using them.
+                self.settings = client.patch("/settings", web=True)
+            if not self.settings["web_on"]:
+                raise ServiceError(f"The web pages could not start. {self.settings['web_error']}")
+            webbrowser.open(f"http://127.0.0.1:{self.settings['address'].rsplit(':', 1)[-1]}")
+            self.hub.app._viewer.stop()
+        self.ask(change)
+
     def pick_folders(self, title: str, then, several: bool = True, start: str = "") -> None:
         """Ask for folders, then call ``then(paths)`` on this module's thread."""
         def ask(_client):

@@ -1,4 +1,4 @@
-# Builds the Windows installers and publishes them as a GitHub release.
+# Builds the Windows installers and the Mac app, and publishes them as a GitHub release.
 # Push a tag v<version> matching src/aertak/__init__.py; "Run workflow" builds without publishing.
 name: Release
 
@@ -11,7 +11,11 @@ permissions:
   contents: write
 
 jobs:
+  mac:
+    uses: ./.github/workflows/macos-app.yml
+
   windows:
+    needs: mac
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -53,6 +57,11 @@ jobs:
           path: dist/Aertak-Reality-Studio-*.exe
           retention-days: 14
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aertak-Reality-Studio-macos-arm64
+          path: dist
+
       - name: Release
         if: github.ref_type == 'tag'
         shell: pwsh
@@ -67,9 +76,11 @@ jobs:
           $notes = @"
           $changes
 
-          **New install:** download ``Aertak-Reality-Studio-Setup-${{ steps.version.outputs.version }}.exe`` and run it. It asks for admin rights and installs for all users. Windows may warn about an unknown publisher: choose **More info > Run anyway**.
+          **New install:** on Windows, download ``Aertak-Reality-Studio-Setup-${{ steps.version.outputs.version }}.exe`` and run it. It asks for admin rights and installs for all users. Windows may warn about an unknown publisher: choose **More info > Run anyway**.
 
-          **Already installed:** the program offers the update itself. When only the program's code changed, it downloads the small ``Update`` file instead of the full installer.
+          On a Mac (Apple chip, macOS 26 or later), download ``Aertak-Reality-Studio-${{ steps.version.outputs.version }}-macos-arm64.dmg``, drag the app to Applications and open it. It is not signed by Apple, so macOS stops it the first time: allow it under **System Settings > Privacy & Security > Open Anyway**.
+
+          **Already installed:** the program offers the update itself. When only the program's code changed, it downloads the small ``Update`` file instead of the full installer. On a Mac it opens the download page.
           "@
-          gh release create "${{ github.ref_name }}" (Get-ChildItem dist\Aertak-Reality-Studio-*.exe).FullName `
+          gh release create "${{ github.ref_name }}" (Get-ChildItem dist\Aertak-Reality-Studio-*.exe, dist\Aertak-Reality-Studio-*.dmg).FullName `
             --title "Aertak Reality Studio ${{ steps.version.outputs.version }}" --notes $notes --generate-notes --verify-tag

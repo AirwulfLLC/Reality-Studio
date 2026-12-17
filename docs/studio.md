@@ -14,6 +14,9 @@ Double-click `start-aertak.bat` and choose:
   network. An icon by the clock shows that it runs: click it for the web page, right-click it to open
   Studio or to stop.
 
+In Studio, **File > Run in the background** does the same. On a Mac, where the app opens Studio directly, the icon is
+at the right of the menu bar.
+
 Only one Aertak window opens: starting it again brings the open one to the front.
 
 In Studio, **New project** asks where to save it and for the photo folders.
