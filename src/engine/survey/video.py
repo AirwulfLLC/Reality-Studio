@@ -247,12 +247,14 @@ def extract(path: Path, folder: Path, rate: float = AUTO) -> int:
 
 def extract_apart(path: Path, folder: Path, rate: float = AUTO,
                   progress: Callable[[int, int], None] | None = None) -> int:
-    """:func:`extract` in a process of its own. ``folder`` must be new: it is removed when this fails."""
+    """:func:`extract` in a process of its own. ``folder`` must be new or empty: it is removed when this fails."""
     path, folder = Path(path), Path(folder)
     check_rate(rate)
     video = probe(path)
     total = video.photos(rate or MOST)
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    if any(folder.iterdir()):
+        raise ValueError(f"{folder} is not empty")
     log = folder / "log.part"
     try:
         need = total * video.width * video.height * BYTES_PER_PIXEL

@@ -20,7 +20,7 @@ from engine.survey.video import AUTO, check_rate, is_video
 HIDDEN = {"temp", "cache", "_survey", "levels", "web"}
 
 
-INTERRUPTED = "Aertak was stopped while photos were being added: add them again"
+INTERRUPTED = "Aertak was stopped while photos were being added: add the ones that are missing"
 
 
 class _Closing(BaseException):
@@ -40,13 +40,14 @@ class Library:
                 self._keep(Project.open(Path(path)))
             except (OSError, ValueError) as error:
                 print(f"[projects] {path} is not available: {error}", flush=True)
+        self._photos: dict[tuple, tuple] = {}
+        self.queue = Queue(self.find, self._changed)
         for project in self._projects.values():
             for chunk in project.chunks:
                 if chunk.pop("adding", None) is not None:
                     chunk["problem"] = INTERRUPTED
+                    self.queue.photos_missing(project.id, chunk["id"], INTERRUPTED)
                     project.save()
-        self._photos: dict[tuple, tuple] = {}
-        self.queue = Queue(self.find, self._changed)
         self._recover()
 
     @property
@@ -159,7 +160,7 @@ class Library:
                 raise ValueError("photos are already being added")
             if self._aligning(project, chunk["id"]):
                 raise ValueError("wait for the alignment to finish, then add photos")
-            paths = [Path(f) for f in folders]
+            paths = list(dict.fromkeys(Path(f) for f in folders))
             for p in paths:
                 if not p.is_dir() and not is_video(p) and not is_photo(p):
                     raise ValueError(f"{p} is not a folder, a photo or a video")
@@ -170,7 +171,11 @@ class Library:
             paths = [p for p in paths if not is_photo(p)]
             chunk["adding"] = {"done": 0, "total": 0, "folder": next((p.name for p in [*picked, *paths]), "")}
             chunk.pop("problem", None)
-            project.save()  # So that the next start knows, should this one end midway.
+            try:
+                project.save()  # So that the next start knows, should this one end midway.
+            except OSError:
+                chunk.pop("adding")
+                raise
 
         def told(name: str):
             def progress(done: int, total: int) -> None:
@@ -204,11 +209,16 @@ class Library:
             except _Closing:
                 problems.append(INTERRUPTED)
             finally:
-                if problems:
-                    chunk["problem"] = "; ".join(problems)
-                chunk.pop("adding", None)
-                project.save()
-                self._adding.discard(threading.current_thread())
+                try:
+                    if problems:
+                        chunk["problem"] = "; ".join(problems)
+                    if INTERRUPTED not in problems:  # Else the next start has to know.
+                        chunk.pop("adding", None)
+                    project.save()
+                except OSError as error:
+                    chunk["problem"] = f"the project could not be saved: {error}"
+                finally:
+                    self._adding.discard(threading.current_thread())
             if not self.closing.is_set():
                 self._changed(project, chunk["id"])
         thread = threading.Thread(target=work, daemon=True, name="aertak-photos")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -145,3 +146,43 @@ def test_the_macs_window_takes_files_and_folders(monkeypatch, tmp_path, files):
     monkeypatch.setattr(AppKit, "NSOpenPanel", SimpleNamespace(openPanel=Panel))
     assert folder_dialog.choose_folders("Choose them", str(tmp_path), files=files) == []
     assert seen == {"files": files is not None, "folders": True, "several": True, "says": "Choose them"}
+
+
+def test_two_chunks_adding_folders_of_one_name_never_touch_the_originals(lib, tmp_path, monkeypatch):
+    """The second folder's photos are links to the originals; the first one, from another drive, is copied."""
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+    card, disk = tmp_path / "card" / "DCIM", tmp_path / "disk" / "DCIM"
+    photos(card, 40), photos(disk, 40)
+    for p in card.iterdir():
+        p.write_bytes(b"card")
+    before = {p: p.read_bytes() for p in disk.iterdir()}
+    link = os.link
+
+    def from_card_fails(src, dst, **how):
+        if "card" in Path(src).parts:
+            time.sleep(0.002)
+            if Path(dst).exists():
+                raise FileExistsError(dst)
+            raise OSError("another drive")
+        link(src, dst, **how)
+    monkeypatch.setattr(projects.os, "link", from_card_fails)
+    # Both look for a free name before either has made its folder.
+    exists, meet = Path.exists, threading.Barrier(2)
+
+    def together(path, *how, **named):
+        found = exists(path, *how, **named)
+        if path.name == "DCIM" and path.parent.name == "photos" and not found:
+            meet.wait(5)
+        return found
+    monkeypatch.setattr(Path, "exists", together)
+    project = lib.create("Roof")
+    with ThreadPoolExecutor(2) as pool:
+        entries = list(pool.map(lambda f: projects.add_photos(project, "chunk-1", f), (card, disk)))
+    assert {e["folder"] for e in entries} == {"photos/DCIM", "photos/DCIM 2"}
+    assert {p: p.read_bytes() for p in disk.iterdir()} == before
+
+
+def test_a_photo_given_twice_is_added_once(lib, tmp_path):
+    one = photos(tmp_path / "one", 2)
+    assert [e["count"] for e in added(lib, lib.create("Roof"), [one[0], one[0]])] == [1]

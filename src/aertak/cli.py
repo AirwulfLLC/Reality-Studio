@@ -133,7 +133,7 @@ def act(a: argparse.Namespace) -> int:
             print("The service is not running.")
         elif a.do == "stop":
             if found["busy"]:
-                print("Runs are going on; they continue when the service starts again.")
+                print("Runs continue when the service starts again. Photos that are being added have to be added again.")
             client.post("/shutdown")
             print("Stopped.")
         else:

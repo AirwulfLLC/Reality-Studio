@@ -237,8 +237,41 @@ def test_adding_is_work_that_is_not_lost_or_left_half_done(lib, tmp_path, monkey
         lib.remove_chunk(project, "chunk-1")
     assert "adding" in Project.open(project.file).chunk("chunk-1")      # the next start knows, also after a crash
     lib.close()
-    chunk = Project.open(project.file).chunk("chunk-1")
-    assert not lib.busy and "adding" not in chunk and chunk["problem"] == library.INTERRUPTED
+    assert not lib.busy and not any((project.folder / "photos").iterdir())
+    chunk = Library().find(project.id).chunk("chunk-1")
+    assert "adding" not in chunk and chunk["problem"] == library.INTERRUPTED
+
+
+def test_a_chunk_that_misses_photos_is_not_aligned_after_a_restart(lib):
+    project = lib.create("House")
+    other = project.add_chunk()["id"]
+    project.chunk("chunk-1")["adding"] = project.chunk(other)["adding"] = {"done": 0, "total": 0, "folder": "a"}
+    steps = [{"step": "align", "tool": "aertak-align", "settings": {}}]
+    for chunk in ("chunk-1", other):
+        lib.queue.add(project, chunk, [dict(s) for s in steps])
+    project.chunk(other).pop("adding")
+    project.save()
+    again = Library()
+    assert {r["chunk"]: r["state"] for r in again.queue.runs} == {"chunk-1": "failed", other: "queued"}
+
+
+@pytest.mark.parametrize("when", ["first", "last"])
+def test_a_project_that_cannot_be_saved_does_not_stay_busy(lib, tmp_path, monkeypatch, when):
+    project = lib.create("House")
+    real, calls = project.save, []
+
+    def save():
+        calls.append(1)
+        if len(calls) == (1 if when == "first" else 2):
+            raise PermissionError("in use")
+        real()
+    monkeypatch.setattr(project, "save", save)
+    if when == "first":
+        with pytest.raises(PermissionError):
+            add(lib, project, [clip(tmp_path / "a.mp4", 1.0)])
+    else:
+        assert "in use" in add(lib, project, [clip(tmp_path / "a.mp4", 1.0)])["problem"]
+    assert not lib.busy and "adding" not in project.chunk("chunk-1")
 
 
 def test_4k_is_read_by_fewer_processes_on_a_small_computer(monkeypatch):

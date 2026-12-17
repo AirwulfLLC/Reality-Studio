@@ -717,7 +717,9 @@ class StudioPanels:
 
     def _photo_list(self, st, d: dict) -> None:
         from imgui_bundle import imgui
-        groups = chosen(d["photos"])
+        if d.get("grouped") != d["photos"]:  # There may be thousands.
+            d["grouped"], d["groups"] = list(d["photos"]), chosen(d["photos"])
+        groups = d["groups"]
         for n, (folder, single) in enumerate(groups):
             imgui.push_id(n)
             if self._icon_button("XMARK", "remove", "Not these" if single else "Not this one"):

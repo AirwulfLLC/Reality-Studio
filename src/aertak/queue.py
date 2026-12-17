@@ -61,6 +61,13 @@ class Queue:
                         s["state"] = QUEUED
             self.runs.append(run)
 
+    def photos_missing(self, project: str, chunk: str, why: str) -> None:
+        """Do not align a chunk with only a part of its photos."""
+        for run in self.runs:
+            if (run["project"], run["chunk"], run["state"]) == (project, chunk, QUEUED) and any(
+                    s["step"] == ALIGN and s["state"] == QUEUED for s in run["steps"]):
+                self._end(run, FAILED, why)
+
     def start(self) -> None:
         threading.Thread(target=self._loop, daemon=True, name="aertak-queue").start()
 
