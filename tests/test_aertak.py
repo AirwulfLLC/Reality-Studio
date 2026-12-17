@@ -564,12 +564,15 @@ def test_training_in_a_region_keeps_the_points_behind_it():
     images = [SimpleNamespace(camera=c) for c in cameras]
     scene = SceneContext(ColmapDataset(images, Path(), points), 200, 200, 2, 9, 1.0, [0, 1], [], 8,
                          np.zeros(3), np.ones(3))
-    app = SimpleNamespace(region=here)
+    app = SimpleNamespace(region=here, refine_seed=None)
     app._around_region = partial(TrainingApplication._around_region, app)
     kept = TrainingApplication._apply_region(app, scene)
     assert kept.initial_gaussian_count == 6
     assert kept.colmapScene.initial_points["opacities"].tolist() == [0, 1, 2, 3, 4, 5]
     assert kept.morton_max[1] >= 8.0
+    # They stay coarse, unless the region is empty and everything is trained.
+    assert TrainingApplication._grows_only_inside(app, kept.colmapScene.initial_points)
+    assert not TrainingApplication._grows_only_inside(app, {"means": means[2:]})
 
     # Refining a model cut to the region needs them too, as new splats next to the trained ones.
     model = {"means": np.zeros((3, 3), np.float32), "opacities": np.full(3, 0.9, np.float32),
@@ -579,6 +582,7 @@ def test_training_in_a_region_keeps_the_points_behind_it():
     points["opacities"] = np.full(9, 0.5, np.float32)
     start = TrainingApplication._apply_refine(app, scene)
     seeds = start.colmapScene.initial_points
+    assert not TrainingApplication._grows_only_inside(app, seeds)   # the model has nothing behind it yet
     assert start.initial_gaussian_count == 7 and app.args.max_splats == 14
     assert np.array_equal(seeds["means"][3:], means[2:6]) and seeds["mip_kernel_size"] == 0.1
     assert seeds["opacity_logits"] == pytest.approx([2.2] * 3 + [0.0] * 4)

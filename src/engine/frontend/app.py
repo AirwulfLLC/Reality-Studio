@@ -570,8 +570,7 @@ class TrainingApplication:
             initial_state=scene.colmapScene.initial_points,
             slang_session=session,
         )
-        if self.region is not None and self.region.contains(np.asarray(scene.colmapScene.initial_points["means"])).any():
-            # What is around the region only has to be there: detail in it would be left out in the end.
+        if self._grows_only_inside(scene.colmapScene.initial_points):
             for densifier in (self._pipeline.simple_densifier, self._pipeline.structure_densifier):
                 if densifier is not None:
                     densifier.focus_on(*self.region.box)
@@ -579,6 +578,12 @@ class TrainingApplication:
         self._pipeline.rasterizer.natural_vignetting = self.args.natural_vignetting if strength is None else strength
         self._pipeline.mip_filter.set_cameras(
             [scene.colmapScene.images[i].camera for i in scene.train_indices])
+
+    def _grows_only_inside(self, points: dict) -> bool:
+        """Whether splats around the region stay as they are: detail in them would be left out in the end.
+        Not when refining: a finished model has nothing behind it yet, and would be spoiled to make up for it."""
+        return (self.region is not None and self.refine_seed is None
+                and bool(self.region.contains(np.asarray(points["means"])).any()))
 
     def _plan_memory(self, scene: SceneContext, session: Any) -> int:
         """Fit splat capacity to the VRAM budget and return it.
