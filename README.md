@@ -172,6 +172,9 @@ New versions are offered when the program opens, and keep your projects and sett
 | **System** | Windows 10 or 11, 64-bit |
 | **Graphics** | Vulkan or Direct3D 12 (Shader Model 6.6); 12 GB of video memory or more for large projects |
 
+On Apple Silicon Macs the studio runs natively on Metal, from the source for now — see
+[docs/macos.md](docs/macos.md) for what works, what is missing and how to run it.
+
 <details>
 <summary><b>Where it keeps files, updates, and what to do if it does not start</b></summary>
 

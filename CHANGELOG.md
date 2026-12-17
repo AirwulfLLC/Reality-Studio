@@ -2,6 +2,11 @@
 
 Each release's section here is the top of its release page on GitHub.
 
+## Unreleased
+
+**Better**
+- On Macs, newly trained models come out sharper: the trainer now adds up the tiny per-photo corrections in floating point, using a feature of Apple graphics chips, instead of rounding each one to a coarse grid. A bit over a third of a decibel of image quality on the test scene.
+
 ## 0.3.0
 
 **New**
