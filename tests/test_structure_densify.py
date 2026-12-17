@@ -368,7 +368,7 @@ def test_full_controller_tick_includes_mip_timing_and_queue(gpu_device) -> None:
     controller = DensificationController(
         pipeline=p, args=SimpleNamespace(reset_every=1200),
         densify_mode=DensificationMode.STRUCTURE_AWARE, densify_cfg=DensifyConfig(),
-        structure_cfg=StructureConfig(opacity_cap=0, max_split_factor=8), extent=1,
+        structure_cfg=StructureConfig(opacity_cap=0, max_split_factor=8), extent=1, center=(0, 0, 0),
         image_width=64, image_height=64,
         morton_world_min=np.array([-2, -2, 0], np.float32),
         morton_world_max=np.array([2, 2, 6], np.float32),

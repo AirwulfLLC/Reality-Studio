@@ -278,7 +278,7 @@ void ssimGradient(
     if (w_alpha > 0.0)
         grad_alpha = w_alpha * sign(rendered.a - target.a);
     else
-        grad_alpha = solidGrad(rendered.a, w_solid);
+        grad_alpha = solidGrad(rendered.a, target.rgb, w_solid);
 
     dL_dC[p] = float4(grad_rgb * stbn_scale, grad_alpha * stbn_scale);
 }

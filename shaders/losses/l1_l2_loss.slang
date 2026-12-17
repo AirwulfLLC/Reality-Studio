@@ -59,7 +59,7 @@ void computeLossGrad(
         grad_alpha = w_alpha * sign(A_rendered - A_target);
     }
     else
-        grad_alpha = solidGrad(rendered.a, w_solid);
+        grad_alpha = solidGrad(rendered.a, target.rgb, w_solid);
 
     dL_dC[p] = float4(grad_rgb * stbn_scale, grad_alpha * stbn_scale);
 }

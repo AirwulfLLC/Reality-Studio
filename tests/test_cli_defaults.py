@@ -55,7 +55,7 @@ EXPECTED_DEFAULTS = {
     "n_scoring_views": 10,
     "t_opacity": 0.005,
     "t_big_scale": 0.1,
-    "prune_scale3d": 1.0,
+    "prune_scale3d": 0.1,
     "prune_blend_weight": 0.2,
     "prune_blend_from": 900,
     "reset_every": 1200,

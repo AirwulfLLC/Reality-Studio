@@ -7,9 +7,10 @@ from _pipeline_testkit import TestPipeline
 from engine.config.config import AdamLRs, LossConfig
 from engine.data import sky
 from engine.data.dataset import simple_camera
+from engine.frontend.cli import build_parser
 
 SIZE = 48
-WEIGHT = 0.1
+WEIGHT = build_parser().get_default("w_solid")
 
 
 def _wall(device, ssim: float, weight: float, opacity: float = 0.2):
@@ -37,7 +38,8 @@ def test_only_learned_pixels_are_made_solid(gpu_device, ssim):
     gpu_device.wait_for_idle()
     drawn = pipe.buffers.raster.output_image.to_numpy()[..., 3]
     grad = pipe.buffers.loss.image_gradient.to_numpy()[..., 3]
-    np.testing.assert_allclose(grad[20:], WEIGHT * (drawn[20:] - 1.0), atol=1e-6)
+    dark = 1.0 - target[..., :3].max(-1) / 255.0    # Bright colours ask for opacity themselves.
+    np.testing.assert_allclose(grad[20:], (WEIGHT * np.maximum(0.1, dark ** 3) * (drawn - 1.0))[20:], atol=1e-6)
     assert (grad[:12][drawn[:12] > 0] > 0).all() and (grad[12:20] == 0).all()
 
 

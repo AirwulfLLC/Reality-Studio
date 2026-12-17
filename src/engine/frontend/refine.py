@@ -131,6 +131,7 @@ def refine_overrides(opts: RefineOptions, *, current_splats: int, downsample: in
         "stereo_init": False,
         "max_splats": budget,
         "reset_every": 0,
+        "prune_scale3d": 1.0,  # Nothing grows back outside the box.
         "extinction_hardness_warmup": -1,
         "sh_band_interval": 1,
         "stbn_warmup_iters": 0,

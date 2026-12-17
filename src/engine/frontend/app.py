@@ -747,6 +747,7 @@ class TrainingApplication:
             densify_cfg=config.densify,
             structure_cfg=config.structure,
             extent=scene.extent,
+            center=scene.camera_center(),
             image_width=scene.width,
             image_height=scene.height,
             morton_world_min=scene.morton_min,
