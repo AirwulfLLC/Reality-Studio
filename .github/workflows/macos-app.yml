@@ -32,11 +32,11 @@ jobs:
           python-version: "3.11"
       - name: SlangPy
         run: |
-          mkdir wheel
-          curl -fL --retry 3 -o "wheel/$(basename "$SLANGPY_URL")" "$SLANGPY_URL"
-          echo "$SLANGPY_SHA256  wheel/$(basename "$SLANGPY_URL")" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/wheel" && cd "$RUNNER_TEMP/wheel"  # Outside the checkout, whose files go into the app.
+          curl -fL --retry 3 -O "$SLANGPY_URL"
+          echo "$SLANGPY_SHA256  $(basename "$SLANGPY_URL")" | shasum -a 256 -c
       - name: Build
-        run: python installer/build_mac.py --slangpy wheel/*.whl
+        run: python installer/build_mac.py --slangpy "$RUNNER_TEMP"/wheel/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: Aertak-Reality-Studio-macos-arm64
@@ -68,7 +68,13 @@ jobs:
           screencapture -x out/studio.png || true
           cat "$AERTAK_HOME/studio.log"
           pgrep -fl aertak.studio
-          pkill -f aertak.studio || true
+      - name: The error window opens when Studio is killed
+        run: |
+          pkill -9 -f aertak.studio
+          sleep 15
+          pgrep -fl aertak.crash
+          screencapture -x out/error.png || true
+          pkill -f aertak.crash
       - name: Baseline photos
         run: |
           curl -fL --retry 3 -o charlie.zip https://studio.aertak.com/datasets/charlie-88-v1.zip
@@ -94,5 +100,6 @@ jobs:
           name: first-look
           path: |
             out/studio.png
+            out/error.png
             home/studio.log
             home/logs

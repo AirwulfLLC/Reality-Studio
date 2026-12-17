@@ -56,8 +56,8 @@ $env:AERTAK_FEEDBACK_URL = "http://127.0.0.1:9/none"
   write an invented one.
 - **Measure memory, do not guess it.** The work must also fit on small graphics cards.
 - **Settings, command line flags and project files are used by existing projects.** Keep old ones readable.
-- **Pinned versions change in `pyproject.toml`, `installer/requirements.lock` and `installer/requirements-linux.lock`
-  together.**
+- **Pinned versions change in `pyproject.toml`, `installer/requirements.lock`, `installer/requirements-linux.lock` and
+  `installer/requirements-macos.lock` together.**
 
 ## Tests
 

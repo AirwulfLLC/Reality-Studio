@@ -129,3 +129,18 @@ def test_gpu_check_survives_a_crashing_driver(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(gpucheck.subprocess, "run", lambda _args, **kw: run(crash, **kw))
     found = gpucheck.probe("vulkan")
     assert not found["ok"] and "exit code" in found["error"]
+
+
+def test_the_mac_app_tells_a_crash_from_a_normal_end(tmp_path, monkeypatch) -> None:
+    from aertak import config, crash
+    monkeypatch.setattr(config, "work_dir", lambda: tmp_path)
+    (tmp_path / "logs").mkdir()
+    marker, output = tmp_path / "logs" / "session.running", tmp_path / "studio.log"
+    output.write_text("[diagnostics] GPU: Apple M5 (Metal)\n[error] one step failed\n")
+    assert not crash.stopped(42, output)                            # It ended cleanly, whatever it printed before.
+    marker.write_text(json.dumps({"log": "x", "pid": 42}))
+    assert crash.stopped(42, output)
+    assert not crash.stopped(43, output)                            # Another Studio, which still runs.
+    marker.unlink()
+    output.write_text("Traceback (most recent call last):\n  x\nImportError: no slangpy\n")
+    assert crash.stopped(42, output)                                # It never got as far as a session.

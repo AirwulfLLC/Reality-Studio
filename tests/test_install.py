@@ -25,6 +25,13 @@ def test_both_systems_use_the_same_versions():
     assert {name: v for name, v in windows.items() if name not in only_windows} == linux
 
 
+def test_the_mac_app_uses_the_same_versions():
+    mac, linux = pins("requirements-macos.lock"), pins("requirements-linux.lock")
+    del linux["slangpy"]                                            # Our own build on Macs: macos-app.yml.
+    only_mac = {"pyobjc-core", "pyobjc-framework-Cocoa"}
+    assert only_mac <= set(mac) and {name: v for name, v in mac.items() if name not in only_mac} == linux
+
+
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_the_scripts_run_on_linux(name):
     script = ROOT / name

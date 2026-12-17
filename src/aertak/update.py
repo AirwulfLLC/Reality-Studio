@@ -88,8 +88,12 @@ def _asset(asset: dict | None) -> dict:
 
 
 def release(data: dict) -> dict:
-    """The parts of a GitHub release that matter here: the full installer and the code-only update."""
+    """The parts of a GitHub release that matter here: the full installer and the code-only update; on a Mac the
+    disk image."""
     assets = data.get("assets", [])
+    if sys.platform == "darwin":
+        image = next((a for a in assets if re.search(r"-macos-arm64\.dmg$", a["name"])), None)
+        return {"version": data["tag_name"].lstrip("vV"), "page": data.get("html_url") or PAGE, **_asset(image)}
     setup = next((a for a in assets if re.search(r"-Setup-[^/]*\.exe$", a["name"])), None)
     code = next((a for a in assets if re.search(r"-Update-[^/]*-r[0-9a-f]+\.exe$", a["name"])), None)
     found = {"version": data["tag_name"].lstrip("vV"), "page": data.get("html_url") or PAGE, **_asset(setup)}
@@ -122,6 +126,11 @@ def lines(text: str) -> list[tuple[str, str]]:
         line = re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", line).replace("**", "").replace("`", "")
         out.append((style, line.strip()))
     return out
+
+
+def for_us(found: dict) -> bool:
+    """Newer than this copy, and there for this system: a release may come without a Mac app."""
+    return newer(found["version"]) and (sys.platform != "darwin" or bool(found.get("installer")))
 
 
 def pick(found: dict) -> dict:
@@ -165,10 +174,10 @@ def check(force: bool = False, quiet: bool = True) -> dict | None:
         except (OSError, ValueError, KeyError, TypeError):
             if not quiet:
                 raise
-            return pick(found) if 0 <= age < DAY and newer(found["version"]) else None
+            return pick(found) if 0 <= age < DAY and for_us(found) else None
         config.HOME.mkdir(parents=True, exist_ok=True)
         config.write_json(cache, found)
-    return pick(found) if newer(found["version"]) else None
+    return pick(found) if for_us(found) else None
 
 
 def download(found: dict, progress=None) -> Path:

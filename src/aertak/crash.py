@@ -1,6 +1,7 @@
 """The window shown when Studio stops with an error: what happened, in plain words, its code and its log.
 
-    python -m aertak.crash <exit code> [other log]"""
+    python -m aertak.crash <exit code> [other log]
+    python -m aertak.crash --after <process> <other log>    only if that Studio did not end cleanly (the Mac app)"""
 from __future__ import annotations
 
 import json
@@ -15,7 +16,9 @@ from aertak import APP_NAME, config
 GROUND, PANEL, RAISED, TEXT, DIM = "#17191d", "#202329", "#2a2e36", "#e6e8ec", "#9aa2ae"
 BLUE, RED = "#4c8dff", "#ff8a8a"
 BUTTON_TEXT = "systemButtonText" if sys.platform == "darwin" else "#ffffff"  # Mac buttons keep their own colour.
-GPU_ADVICE = ("This usually comes from the graphics driver. Update it from the GPU maker's site "
+GPU_ADVICE = ("This usually comes from the graphics system. Install the latest macOS update and restart the Mac."
+              if sys.platform == "darwin" else
+              "This usually comes from the graphics driver. Update it from the GPU maker's site "
               "(NVIDIA, AMD or Intel), or start Studio on the other graphics API with the button below.")
 # Windows exit codes: what each means, and whether it points at the GPU.
 CODES = {
@@ -48,6 +51,16 @@ def find_log() -> Path | None:
         pass
     newest = sorted(logs().glob("aertak_*.log"), key=lambda p: p.stat().st_mtime)
     return newest[-1] if newest else None
+
+
+def stopped(pid: int, other: Path) -> bool:
+    """Whether the Studio that ran as ``pid`` crashed: its session is still marked as running, or it never began one
+    and its output ends in an error."""
+    try:
+        return json.loads((logs() / "session.running").read_text(encoding="utf-8"))["pid"] == pid
+    except (OSError, ValueError, KeyError, TypeError):
+        text = tail(other)
+        return "[diagnostics]" not in text and bool(last_error(text))
 
 
 def tail(path: Path | None, lines: int = 160) -> str:
@@ -108,18 +121,20 @@ def gpus() -> list[str]:
         return []
 
 
-def code_text(code: int) -> str:
+def code_text(code: int | None) -> str:
+    if code is None:
+        return "not known"
     code &= 0xFFFFFFFF
     return f"0x{code:08X}" if code > 0xFFFF else str(code)
 
 
 class Window:
-    def __init__(self, master: tk.Misc | None, code: int, other: Path | None = None) -> None:
+    def __init__(self, master: tk.Misc | None, code: int | None, other: Path | None = None) -> None:
         self.log = find_log()
         text = tail(self.log)
         if other is not None and not text.strip():
             self.log, text = other, tail(other)
-        self.what, self.advice, gpu = describe(code, text)
+        self.what, self.advice, gpu = describe(1 if code is None else code, text)
         self.code = code
         whole = tail(self.log, 1_000_000)
         gpu_line = next((ln.split("GPU:", 1)[1].strip() for ln in whole.splitlines() if "[diagnostics] GPU:" in ln), "")
@@ -142,7 +157,8 @@ class Window:
                  justify="left").pack(anchor="w", pady=(8, 0))
         tk.Label(top, text=self.advice, font=("Segoe UI", 10), bg=GROUND, fg=TEXT, wraplength=640,
                  justify="left").pack(anchor="w", pady=(6, 0))
-        facts = f"Error code {code_text(code)}" + (f"   ·   GPU: {gpu_line}" if gpu_line else "")
+        facts = "   ·   ".join([*([f"Error code {code_text(code)}"] if code is not None else []),
+                                *([f"GPU: {gpu_line}"] if gpu_line else [])])
         tk.Label(top, text=facts, font=("Segoe UI", 9), bg=GROUND, fg=DIM).pack(anchor="w", pady=(8, 0))
         tk.Label(top, text=f"Log: {self.log}" if self.log else "No log was written.", font=("Segoe UI", 9),
                  bg=GROUND, fg=DIM, wraplength=640, justify="left").pack(anchor="w")
@@ -205,7 +221,7 @@ class Window:
             os.startfile(str(folder))  # noqa: S606 - a local folder
         else:
             import subprocess
-            subprocess.Popen(["xdg-open", str(folder)])
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
 
     def switch(self, api: str, name: str) -> None:
         config.change(gpu_api=api)
@@ -223,6 +239,11 @@ def main() -> None:
     if os.name == "nt":
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    if sys.argv[1:2] == ["--after"]:
+        other = Path(sys.argv[3])
+        if stopped(int(sys.argv[2]), other):
+            Window(None, None, other).top.mainloop()
+        return
     code = int(sys.argv[1], 0) if len(sys.argv) > 1 else 1
     other = Path(sys.argv[2]) if len(sys.argv) > 2 else None
     Window(None, code, other).top.mainloop()

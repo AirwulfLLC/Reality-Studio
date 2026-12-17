@@ -95,8 +95,8 @@ For changes to speed or quality, give numbers from before and after on the same 
 
 ### Dependencies
 
-Versions are pinned. Change `pyproject.toml`, `installer/requirements.lock` and `installer/requirements-linux.lock`
-together, or the release build and the tests fail. SlangPy brings its own shader compiler, so a new version needs the full tests on Vulkan and Direct3D 12.
+Versions are pinned. Change `pyproject.toml`, `installer/requirements.lock`, `installer/requirements-linux.lock` and
+`installer/requirements-macos.lock` together, or the release build and the tests fail. SlangPy brings its own shader compiler, so a new version needs the full tests on Vulkan and Direct3D 12.
 
 ### AI coding tools
 

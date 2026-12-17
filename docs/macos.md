@@ -25,8 +25,11 @@ Metal Shading Language by the Slang compiler. No CUDA, no Rosetta, no MoltenVK.
 - **The app is new**: a disk image made by the "Build the Mac app" action (`installer/build_mac.py`), with
   everything inside and no Xcode needed. It is not signed by Apple: after the first try to open it, allow it
   under System Settings > Privacy & Security > Open Anyway. It needs macOS 26 or later.
-- Auto-update is Windows-only; timestamp query pools are unavailable in slang-rhi's Metal
-  backend (a profiler test fails, training is unaffected); the viewer's shader hot-reload
+- The app opens Studio directly. "Run in the background", for the web pages only, has no window yet: use
+  `aertak server` from source.
+- Updating: the update window opens the download page, and you replace the app yourself.
+- Timestamp query pools are unavailable in slang-rhi's Metal backend (no GPU timings in the profiler, training
+  is unaffected); the viewer's shader hot-reload
   is inert on every backend until slangpy fixes its file watcher.
 
 ## Running on macOS from source

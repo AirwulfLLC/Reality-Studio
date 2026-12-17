@@ -117,6 +117,8 @@ def build(slangpy: Path) -> Path:
     at = contents / "Resources" / "app"
     (contents / "MacOS").mkdir(parents=True)
     for name in app_files():
+        if (ROOT / name).resolve() == slangpy:
+            continue  # Installed below.
         copy = at / name
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, copy)
