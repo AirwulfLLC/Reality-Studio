@@ -30,7 +30,7 @@
 
 </div>
 
-Aertak Reality Studio takes a folder of photos, or a video, and does the rest: it finds where each one was taken, trains
+Reality Studio takes a folder of photos, or a video, and does the rest: it finds where each one was taken, trains
 a 3D model you can fly through, and makes the maps. Every one of those steps runs on the graphics card, with
 no CUDA. Use it in a window, from the command line or from a browser on your network; all three share the
 same projects and queue.
